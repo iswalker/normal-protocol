@@ -1996,6 +1996,16 @@
       outline: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       cursor: text;
     }
+    /* ── multi-select: items picked with the drag rectangle / Ctrl-click are darkened and outlined ── */
+    #tab-board .card.is-selected { box-shadow: inset 0 0 0 9999px rgba(23, 26, 28, .12), 0 1px 2px rgba(28, 36, 38, .06); outline: 2px solid var(--teal); outline-offset: -2px; }
+    #tab-board .card { -webkit-touch-callout: none; }
+    body.sb-selecting, body.sb-selecting * { -webkit-user-select: none !important; user-select: none !important; cursor: crosshair !important; }
+    #sel-rect { position: fixed; z-index: 260; pointer-events: none; display: none; border: 1.5px solid var(--teal); background: rgba(121, 189, 177, .18); border-radius: 3px; }
+    #sel-chip { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 150; display: none; align-items: center; gap: 8px;
+      background: var(--ink, #171a1c); color: #fff; font: 500 12.5px/1 var(--font-ui, system-ui); padding: 8px 8px 8px 14px; border-radius: 20px; box-shadow: 0 4px 16px rgba(23,26,28,.28); }
+    #sel-chip button { appearance: none; border: 0; background: rgba(255,255,255,.18); color: #fff; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; padding: 0; }
+    /* while several items are dragged together the dragged copy says how many */
+    #tab-board .card[data-multi]::after { content: attr(data-multi) ' items'; position: absolute; right: 8px; top: -9px; z-index: 5; background: var(--teal); color: #fff; font: 600 10.5px/1 var(--font-ui, system-ui); padding: 4px 8px; border-radius: 10px; pointer-events: none; }
     /* an item whose run-out numbers are being recalculated: its Supply metrics give way to a spinner */
     #tab-board .card.proj-loading .proj { position: relative; min-height: 18px; }
     #tab-board .card.proj-loading .proj > * { visibility: hidden; }
@@ -2626,6 +2636,8 @@
 </head>
 <body>
 
+<div id="sel-rect"></div>
+<div id="sel-chip"><span id="sel-chip-text"></span><button type="button" id="sel-chip-clear" title="Clear the selection (Esc)" aria-label="Clear the selection">&times;</button></div>
 <div id="sync-banner" class="sync-banner" style="display:none">
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
   <span class="sync-banner-msg">Data changed on another device — refresh to see the latest.</span>
@@ -3405,6 +3417,8 @@
   // same path as globalSearchQuery (see applyMonthSearch/initGlobalSearch),
   // matching everything with a saved Autoship link instead of a text query.
   // Mutually exclusive with it: turning one on clears the other.
+  // Multi-select: the ids of the selected items (cards; never dividers or projections). See initSelection.
+  const selected = new Set();
   let globalAutoshipOnly = false;
   // Header "Attention" button: hide every order and item, leaving just each month's
   // Needs Attention sections (and only the months that have one)
@@ -4786,6 +4800,7 @@
       monthEl.querySelector('.mcount').textContent = `${itemCount}`;
     });
     autoSortShipItems();
+    syncSelectionUI();
     renderWarnings();
     renderMonthSections();
     updateMonthVisibility();
@@ -7555,6 +7570,7 @@
       if (c && !c.ghostOf && c.recur) syncGhosts(cardEl.dataset.id);
     });
   }
+  let multiDrag = null; // { group: [cards], months: Set } while a multi-selection is being dragged
   const COMMON = {
     animation: 160, easing: 'cubic-bezier(.2,.7,.3,1)',
     // select wasn't filtered -- Sortable's touch handling treated a tap on
@@ -7583,6 +7599,18 @@
     // The clone uses position:fixed so overflow:hidden on .shipment doesn't clip it;
     // we additionally toggle .sb-dragging on body during drag to un-clip if needed.
     forceFallback: true, fallbackOnBody: false, swapThreshold: 0.65,
+    // Dragging one item of a multi-selection takes the whole selection with it: the badge says how many while
+    // dragging, and at the drop the others are placed right after the dragged one, in their old order.
+    onChoose: (evt) => {
+      multiDrag = null;
+      const it = evt.item;
+      if (!it || !it.classList.contains('card')) return;
+      if (selected.has(it.dataset.id)) {
+        const g = selectedCards();
+        if (g.length > 1) { multiDrag = { group: g, months: new Set(g.map((c) => c.closest('.month'))) }; it.dataset.multi = String(g.length); }
+      } else if (selected.size) clearSelection(); // picking up something that is not selected: back to one item
+    },
+    onUnchoose: (evt) => { if (evt.item) delete evt.item.dataset.multi; },
     onStart: () => {
       document.body.classList.add('sb-dragging');
       snapshotMirrors(); // see resolveMirrorDrop
@@ -7593,8 +7621,16 @@
       closeCtxMenu();
     },
     onEnd: (evt) => {
-      if (resolveMirrorDrop(evt)) return; // into / out of / within a preemptive mirror
+      if (evt.item) delete evt.item.dataset.multi;
+      if (resolveMirrorDrop(evt)) { multiDrag = null; return; } // into / out of / within a preemptive mirror
       document.body.classList.remove('sb-dragging');
+      if (multiDrag && multiDrag.group.includes(evt.item)) {
+        let anchor = evt.item;
+        multiDrag.group.forEach((c) => { if (c === evt.item) return; anchor.after(c); anchor = c; });
+        multiDrag.group.forEach((c) => { if (c !== evt.item) reconcileMovedRecurring(c); });
+        multiDrag.months.forEach((m) => reapplySearchTo(m));
+      }
+      multiDrag = null;
       reconcileMovedRecurring(evt.item);
       reapplySearchTo(evt.from?.closest('.month'));
       reapplySearchTo(evt.to?.closest('.month'));
@@ -9957,7 +9993,260 @@
     }
     return null;
   }
+  // ── multi-select ───────────────────────────────────────────────────────────────
+  // Items (cards -- not dividers, not projections) are picked by dragging a rectangle over them (mouse: drag on
+  // empty space; touch: press and hold, then drag), or one at a time with Ctrl/Cmd-click. Selected items are
+  // darkened. Using any of their handles then acts on all of them: dragging, and the item menu (bulk version).
+  const isSelectableCard = (c) => !!c && c.classList.contains('card') && !c.classList.contains('card--divider') && !c.classList.contains('card--ghost');
+  function selectedCards() {
+    return [...board.querySelectorAll('.card[data-id]')].filter((c) => selected.has(c.dataset.id) && isSelectableCard(c) && c.offsetParent !== null && !c.classList.contains('search-hide'));
+  }
+  function syncSelectionUI() {
+    if (!selected.size) { board.querySelectorAll('.card.is-selected').forEach((c) => c.classList.remove('is-selected')); const chip0 = document.getElementById('sel-chip'); if (chip0) chip0.style.display = 'none'; return; }
+    const live = new Set();
+    board.querySelectorAll('.card[data-id]').forEach((c) => {
+      const on = selected.has(c.dataset.id) && isSelectableCard(c);
+      if (on) live.add(c.dataset.id);
+      c.classList.toggle('is-selected', on);
+    });
+    [...selected].forEach((id) => { if (!live.has(id)) selected.delete(id); }); // (gone from the board, or no longer a plain item)
+    const chip = document.getElementById('sel-chip'), n = selectedCards().length;
+    if (chip) { chip.style.display = n ? 'flex' : 'none'; document.getElementById('sel-chip-text').textContent = n + (n === 1 ? ' item selected' : ' items selected'); }
+  }
+  function setSelection(ids) { selected.clear(); ids.forEach((id) => selected.add(id)); syncSelectionUI(); }
+  function clearSelection() { if (!selected.size) return; selected.clear(); syncSelectionUI(); }
+  function toggleSelected(cardEl) {
+    if (!isSelectableCard(cardEl)) return;
+    const id = cardEl.dataset.id;
+    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    syncSelectionUI();
+  }
+
+  function openBulkCtxMenu(cards, cardEl, e) {
+    e.preventDefault?.();
+    closeCtxMenu();
+    const n = cards.length;
+    const monthEl = cardEl.closest('.month');
+    const allMonths = [...board.querySelectorAll('.month')];
+    const monthIdx = allMonths.indexOf(monthEl);
+    const prevMonthEl = stepMonthEl(allMonths, monthIdx, -1), nextMonthEl = stepMonthEl(allMonths, monthIdx, 1);
+    const srcMonths = () => new Set(cards.map((c) => c.closest('.month')));
+    // where a card goes in another month: the order of the same name there (made if missing), or loose if it was loose
+    const destFor = (card, targetMonthEl) => {
+      const cont = card.parentElement;
+      if (cont.classList.contains('ship-body')) {
+        const shipEl = cont.closest('.shipment');
+        return findOrCreateShipInMonth(targetMonthEl, (STATE.shipmentData[shipEl.dataset.id] || {}).name || '');
+      }
+      return targetMonthEl.querySelector('.month-list');
+    };
+    const finish = (touched) => {
+      touched.forEach((m) => reapplySearchTo(m));
+      recalcAll(); persist();
+    };
+    const moveAllToMonth = (targetMonthEl) => {
+      const before = srcMonths();
+      [...cards].reverse().forEach((c) => destFor(c, targetMonthEl).prepend(c)); // (reversed + prepend keeps their order)
+      cards.forEach((c) => reconcileMovedRecurring(c));
+      before.add(targetMonthEl); finish(before);
+    };
+    const copyOne = (c) => { const id = uid('c_'); STATE.cardData[id] = Object.assign({}, STATE.cardData[c.dataset.id] || {}); return el(cardHTML(id)); };
+    const copyAllToMonth = (targetMonthEl) => {
+      [...cards].reverse().forEach((c) => { const nc = copyOne(c); destFor(c, targetMonthEl).prepend(nc); reconcileMovedRecurring(nc); });
+      finish([targetMonthEl]);
+    };
+    const moveAllToOrder = (shipEl) => {
+      const before = srcMonths();
+      [...cards].reverse().forEach((c) => shipEl.querySelector('.ship-body').prepend(c));
+      cards.forEach((c) => reconcileMovedRecurring(c));
+      finish(before);
+    };
+    const copyAllToOrder = (shipEl) => {
+      [...cards].reverse().forEach((c) => { const nc = copyOne(c); shipEl.querySelector('.ship-body').prepend(nc); reconcileMovedRecurring(nc); });
+      finish(srcMonths());
+    };
+    // "New Order": a sibling of the clicked item's own order (same name, status, notes) to move/copy the lot into
+    const newOrderLikeClicked = () => {
+      const cur = cardEl.closest('.shipment');
+      const src = cur ? (STATE.shipmentData[cur.dataset.id] || {}) : {};
+      const sid = uid('s_');
+      STATE.shipmentData[sid] = { name: src.name || '', notes: src.notes || '', ...(src.stage ? { stage: src.stage } : {}) };
+      const newEl = el(shipmentHTML({ type: 'shipment', id: sid, cards: [] }));
+      const list = monthEl.querySelector(':scope > .month-list');
+      if (cur) cur.after(newEl); else list.prepend(newEl);
+      makeShipSortable(newEl.querySelector('.ship-body'));
+      if (src.stage) { applyShipmentStage(newEl, src.stage); newEl.classList.remove('is-collapsed'); }
+      return newEl;
+    };
+    const orderPickRow = (caption, action) => {
+      const ships = sortShipsByName(monthEl.querySelectorAll(':scope > .month-list > .shipment')).filter((s) => !s.classList.contains('is-locked'));
+      const row = document.createElement('div');
+      row.className = 'ship-ctx-pick';
+      const cap = document.createElement('span'); cap.textContent = caption;
+      const sel = document.createElement('select');
+      sel.innerHTML = '<option value="">Order</option><option value="new">New Order</option>' + ships.map((s, i) => `<option value="${i}">${esc(formatOrderSummary(s))}</option>`).join('');
+      ['mousedown', 'click'].forEach((t) => sel.addEventListener(t, (ev) => ev.stopPropagation()));
+      sel.addEventListener('change', () => {
+        const target = sel.value === 'new' ? 'new' : ships[Number(sel.value)];
+        if (!target) return;
+        closeCtxMenu();
+        action(target === 'new' ? newOrderLikeClicked() : target);
+      });
+      row.append(cap, sel);
+      return row;
+    };
+    buildCtxMenu(e, (menu, ctxItem, ctxDivider, ctxMonthPick) => {
+      const head = ctxItem(n + ' items selected', true, () => {}); head.style.fontWeight = '600'; menu.appendChild(head);
+      menu.appendChild(ctxItem('Delete ' + n + ' items', false, () => {
+        if (!confirm('Delete these ' + n + ' items?')) return;
+        const doomed = cards.map((c) => c.dataset.id);
+        doomed.forEach((id) => { const d = STATE.cardData[id]; if (d && !d.ghostOf && d.recur) cleanGhostsForSource(id); });
+        removeCards(doomed);
+        clearSelection();
+        recalcAll(); persist();
+      }, 'ctx-danger'));
+      menu.appendChild(ctxDivider());
+      menu.appendChild(ctxItem('Move to Top', false, () => {
+        const by = new Map(); cards.forEach((c) => { if (!by.has(c.parentElement)) by.set(c.parentElement, []); by.get(c.parentElement).push(c); });
+        by.forEach((list, cont) => [...list].reverse().forEach((c) => cont.prepend(c)));
+        recalcAll(); persist();
+      }));
+      menu.appendChild(ctxItem('Move to End', false, () => {
+        cards.forEach((c) => c.parentElement.append(c));
+        recalcAll(); persist();
+      }));
+      menu.appendChild(ctxDivider());
+      menu.appendChild(ctxItem('Move to Next Month', !nextMonthEl, () => moveAllToMonth(nextMonthEl)));
+      menu.appendChild(ctxItem('Move to Previous Month', !prevMonthEl, () => moveAllToMonth(prevMonthEl)));
+      menu.appendChild(ctxMonthPick('Move to', monthEl, moveAllToMonth));
+      menu.appendChild(orderPickRow('Move to', moveAllToOrder));
+      menu.appendChild(ctxDivider());
+      menu.appendChild(ctxItem('Copy to Next Month', !nextMonthEl, () => copyAllToMonth(nextMonthEl)));
+      menu.appendChild(ctxItem('Copy to Previous Month', !prevMonthEl, () => copyAllToMonth(prevMonthEl)));
+      menu.appendChild(ctxMonthPick('Copy to', monthEl, copyAllToMonth));
+      menu.appendChild(orderPickRow('Copy to', copyAllToOrder));
+      menu.appendChild(ctxItem('Duplicate', false, () => {
+        cards.forEach((c) => { const nc = copyOne(c); c.after(nc); reconcileMovedRecurring(nc); });
+        recalcAll(); persist();
+      }));
+    });
+    activeCtxMenu._forBtn = cardEl;
+  }
+
+  (function initSelection() {
+    const scroller = document.getElementById('tab-board');
+    const rectEl = document.getElementById('sel-rect');
+    if (!scroller || !rectEl) return;
+    const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable], .card-grip, .ship-grip, .block-grip, .pre-host, .month-metrics, .sync-banner';
+    const isBlank = (t) => !!t && t.nodeType === 1 && !t.closest(INTERACTIVE);
+    let swallowClick = false;
+    const swallow = () => { swallowClick = true; setTimeout(() => { swallowClick = false; }, 0); };
+    document.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true); // (the click that ends a drag is not a click)
+
+    // which selectable items the rectangle touches
+    function hitIds(x1, y1, x2, y2) {
+      const l = Math.min(x1, x2), r = Math.max(x1, x2), t = Math.min(y1, y2), b = Math.max(y1, y2);
+      const out = [];
+      board.querySelectorAll('.card[data-id]').forEach((c) => {
+        if (!isSelectableCard(c) || c.classList.contains('search-hide') || c.offsetParent === null) return;
+        const q = c.getBoundingClientRect();
+        if (q.width > 0 && q.height > 0 && q.left <= r && q.right >= l && q.top <= b && q.bottom >= t) out.push(c.dataset.id);
+      });
+      return out;
+    }
+    function drawRect(x1, y1, x2, y2) {
+      Object.assign(rectEl.style, { display: 'block', left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' });
+    }
+    function endRect() { rectEl.style.display = 'none'; document.body.classList.remove('sb-selecting'); }
+
+    // ── mouse: drag on empty space ──
+    scroller.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || (e.ctrlKey || e.metaKey)) return;
+      if (!isBlank(e.target)) return;
+      const sb = scroller.getBoundingClientRect();
+      if (e.clientX > sb.left + scroller.clientWidth || e.clientY > sb.top + scroller.clientHeight) return; // (a scrollbar, not the board)
+      const x0 = e.clientX, y0 = e.clientY, base = e.shiftKey ? new Set(selected) : new Set();
+      let dragging = false;
+      const move = (m) => {
+        if (!dragging) {
+          if (Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
+          dragging = true; document.body.classList.add('sb-selecting'); window.getSelection()?.removeAllRanges();
+          closeCtxMenu();
+        }
+        drawRect(x0, y0, m.clientX, m.clientY);
+        setSelection([...base, ...hitIds(x0, y0, m.clientX, m.clientY)]);
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        if (dragging) { endRect(); swallow(); } else if (!e.shiftKey) clearSelection(); // a plain click on empty space: nothing selected any more
+      };
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+
+    // ── Ctrl / Cmd-click: add or remove one item ──
+    scroller.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return;
+      const card = e.target.closest && e.target.closest('.card[data-id]');
+      if (!card || !isSelectableCard(card)) return;
+      e.preventDefault(); e.stopPropagation(); // (no focus into the card's boxes, no drag start)
+      toggleSelected(card);
+      swallow();
+    }, true);
+
+    // ── touch: press and hold, then drag. Always additive (there is no Ctrl): tap a selected item to drop it, blank space to clear ──
+    let tTimer = null, tActive = false, tx0 = 0, ty0 = 0, tBase = null, tMoved = false;
+    const touchPoint = (ev) => ev.touches[0] || ev.changedTouches[0];
+    scroller.addEventListener('touchstart', (e) => {
+      clearTimeout(tTimer); tActive = false; tMoved = false;
+      if (e.touches.length !== 1 || !isBlank(e.target)) return;
+      const p = touchPoint(e); tx0 = p.clientX; ty0 = p.clientY;
+      tTimer = setTimeout(() => {
+        tActive = true; tBase = new Set(selected);
+        document.body.classList.add('sb-selecting'); window.getSelection()?.removeAllRanges(); closeCtxMenu();
+        try { navigator.vibrate?.(12); } catch { /* not everywhere */ }
+        drawRect(tx0, ty0, tx0, ty0);
+        setSelection([...tBase, ...hitIds(tx0, ty0, tx0, ty0)]); // (pressing on an item picks it)
+      }, 380);
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (tActive) {
+        e.preventDefault(); // (the board must not scroll under the rectangle)
+        const p = touchPoint(e);
+        drawRect(tx0, ty0, p.clientX, p.clientY);
+        setSelection([...tBase, ...hitIds(tx0, ty0, p.clientX, p.clientY)]);
+        tMoved = true;
+      } else if (tTimer) {
+        const p = touchPoint(e);
+        if (p && (Math.abs(p.clientX - tx0) > 10 || Math.abs(p.clientY - ty0) > 10)) { clearTimeout(tTimer); tTimer = null; } // a scroll or swipe, not a press-and-hold
+      }
+    }, { passive: false });
+    const touchEnd = () => {
+      clearTimeout(tTimer); tTimer = null;
+      if (tActive) { tActive = false; endRect(); swallow(); }
+    };
+    document.addEventListener('touchend', touchEnd);
+    document.addEventListener('touchcancel', touchEnd);
+    scroller.addEventListener('contextmenu', (e) => { if (tActive || tTimer) e.preventDefault(); }); // (a long press must not pop the browser's menu)
+    // with a selection up, a plain tap on an item's blank part toggles it, on empty space clears
+    scroller.addEventListener('click', (e) => {
+      if (!selected.size || e.pointerType === 'mouse' || e.detail > 1) return;
+      if (!window.matchMedia('(pointer: coarse)').matches) return;
+      if (!isBlank(e.target)) return;
+      const card = e.target.closest('.card[data-id]');
+      if (card) toggleSelected(card); else clearSelection();
+    });
+
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected.size) { const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('input, textarea, [contenteditable]'))) clearSelection(); } });
+    document.getElementById('sel-chip-clear')?.addEventListener('click', clearSelection);
+  })();
+
   function openCardCtxMenu(cardEl, e) {
+      // Handles of selected items act on ALL the selected items; the handle of anything else drops the selection first
+      if (selected.size) {
+        const group = selectedCards();
+        if (selected.has(cardEl.dataset.id) && group.length > 1 && group.includes(cardEl)) { openBulkCtxMenu(group, cardEl, e); return; }
+        clearSelection();
+      }
       e.preventDefault?.();
       closeCtxMenu();
       const container = cardEl.parentElement;

@@ -1966,6 +1966,123 @@ try {
     await nc.close();
   }
 
+  // ── multi-select: drag a rectangle (mouse) / press-hold-drag (touch) / Ctrl-click; handles then act on all of them ──
+  {
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    const crow = (id, name, oid, pos, ip) => ({ order_item_id: id, order_id: oid, month: 'Nov', year: 2026, block_position: pos, item_position: ip, supplement: name, price_per_bottle: 10, order_qty_bottles: 1, include_in_total: 1 });
+    const mkModel = () => ({
+      months: [{ month: 'Nov', year: 2026, position: 1 }, { month: 'Dec', year: 2026, position: 2 }],
+      orders: [
+        { order_id: 'ms_o1', month: 'Nov', year: 2026, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'ms_o2', month: 'Nov', year: 2026, merchant: 'Beta Co', position: 2, status: 'Staged', notes: null },
+      ],
+      items: [crow('ms_a1', 'Aone', 'ms_o1', 1, 1), crow('ms_a2', 'Atwo', 'ms_o1', 1, 2), crow('ms_a3', 'Athree', 'ms_o1', 1, 3), crow('ms_b1', 'Bone', 'ms_o2', 2, 1), crow('ms_b2', 'Btwo', 'ms_o2', 2, 2)],
+    });
+    const setup = async (ctx) => {
+      const model = mkModel(), patches = [];
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push('multi-select test: ' + String(e)));
+      await pg.route('**/api/orders', (r) => { if (r.request().method() === 'GET') return jf(r, model); const b = JSON.parse(r.request().postData() || '{}'); patches.push(b); applyPatch(model, b); return jf(r, { ok: true, updated_at: 'x' + patches.length, prev_updated_at: 'x' }); });
+      await pg.route('**/api/meta', (r) => jf(r, { updated_at: 'x' }));
+      await pg.route('**/api/board-settings', (r) => jf(r, { pinnedMerchants: [], dismissedWarnings: [] }));
+      await pg.route('**/api/inventory-items**', (r) => jf(r, []));
+      await pg.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+      await pg.goto(base, { waitUntil: 'load' });
+      await pg.waitForSelector('.card[data-id="ms_a1"]', { state: 'attached', timeout: 15000 });
+      await pg.waitForTimeout(1200);
+      return { pg, model, patches };
+    };
+    const box = (pg, id) => pg.locator('.card[data-id="' + id + '"]').boundingBox();
+    const sel = (pg) => pg.evaluate(() => [...document.querySelectorAll('.card.is-selected')].map((c) => c.dataset.id).sort());
+    const parentOf = (pg, id) => pg.evaluate((i) => document.querySelector('.card[data-id="' + i + '"]').closest('.shipment')?.dataset.id || '(loose)', id);
+
+    // ── desktop ──
+    const mc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const { pg, model } = await setup(mc);
+    pg.on('dialog', (d) => d.accept());
+    const a1 = await box(pg, 'ms_a1'), a2 = await box(pg, 'ms_a2'), a3 = await box(pg, 'ms_a3');
+    const dragRect = async (x1, y1, x2, y2) => { await pg.mouse.move(x1, y1); await pg.mouse.down(); for (let k = 1; k <= 8; k++) await pg.mouse.move(x1 + (x2 - x1) * k / 8, y1 + (y2 - y1) * k / 8); await pg.mouse.up(); };
+    await dragRect(8, a1.y + a1.height / 2, a2.x + a2.width / 2, a2.y + a2.height - 3);
+    check('Select: dragging a rectangle over items selects the ones it touches (and no others)', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2']), JSON.stringify(await sel(pg)));
+    const dark = await pg.evaluate(() => { const c = document.querySelector('.card[data-id="ms_a1"]'), o = document.querySelector('.card[data-id="ms_a3"]'); return { sel: getComputedStyle(c).boxShadow, other: getComputedStyle(o).boxShadow, chip: document.getElementById('sel-chip-text').textContent, rect: document.getElementById('sel-rect').style.display, search: document.getElementById('global-search-input').value }; });
+    check('Select: they are visibly darkened, the selection chip says how many, the rectangle is gone, and nothing else was triggered', /9999px/.test(dark.sel) && !/9999px/.test(dark.other) && dark.chip === '2 items selected' && dark.rect === 'none' && !dark.search, JSON.stringify(dark));
+    // Ctrl-click adds a non-adjacent item and toggles it off again
+    await pg.keyboard.down('Control'); await pg.locator('.card[data-id="ms_b1"] .card-name').click(); await pg.keyboard.up('Control');
+    check('Select: Ctrl-click adds one more item (no search is triggered by it)', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2', 'ms_b1']) && !(await pg.locator('#global-search-input').inputValue()), JSON.stringify(await sel(pg)));
+    await pg.keyboard.down('Control'); await pg.locator('.card[data-id="ms_b1"] .card-name').click(); await pg.keyboard.up('Control');
+    check('Select: Ctrl-click on a selected item takes it out again', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2']), JSON.stringify(await sel(pg)));
+    // the handle of a selected item opens a bulk menu
+    await pg.evaluate(() => document.querySelector('.card[data-id="ms_a1"] [data-act="open-card-menu"]').click());
+    await pg.waitForSelector('.ship-ctx-menu');
+    const items = await pg.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
+    check('Bulk menu: the item menu of a selected item says how many it acts on (Delete N items ...), without the single-item actions', items[0] === '2 items selected' && items.includes('Delete 2 items') && !items.some((x) => /Autoship|Divider/.test(x)), JSON.stringify(items));
+    await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'Order' }) }).last().locator('select').selectOption({ label: 'Beta Co (2) - $20.00' }).catch(async () => {
+      // (the label carries the order's live summary: pick whichever option names Beta Co)
+      const val = await pg.evaluate(() => { const row = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => [...r.querySelectorAll('option')].some((o) => o.textContent === 'New Order') && /Move to/.test(r.textContent)); const o = [...row.querySelectorAll('option')].find((x) => /Beta Co/.test(x.textContent)); return o && o.value; });
+      await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption(val);
+    });
+    await pg.waitForTimeout(600);
+    check('Bulk menu: "Move to [Order]" moves ALL the selected items into that order', (await parentOf(pg, 'ms_a1')) === 'ms_o2' && (await parentOf(pg, 'ms_a2')) === 'ms_o2' && (await parentOf(pg, 'ms_a3')) === 'ms_o1' && (await parentOf(pg, 'ms_b1')) === 'ms_o2', JSON.stringify([await parentOf(pg, 'ms_a1'), await parentOf(pg, 'ms_a2'), await parentOf(pg, 'ms_a3')]));
+    check('…and it is saved (the moved items belong to the new order in the database)', ['ms_a1', 'ms_a2'].every((id) => model.items.find((x) => x.order_item_id === id).order_id === 'ms_o2'));
+    check('…and they stay selected', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2']));
+    // dragging one selected item's handle takes them all
+    const g1 = await pg.locator('.card[data-id="ms_a1"] .card-grip').boundingBox();
+    const a3b = await box(pg, 'ms_a3');
+    await pg.mouse.move(g1.x + g1.width / 2, g1.y + g1.height / 2); await pg.mouse.down();
+    for (let k = 1; k <= 14; k++) { await pg.mouse.move(g1.x + g1.width / 2, g1.y + g1.height / 2 + (a3b.y + 6 - g1.y - g1.height / 2) * k / 14, { steps: 2 }); await pg.waitForTimeout(25); }
+    await pg.mouse.up(); await pg.waitForTimeout(700);
+    check('Drag: dragging the handle of one selected item moves ALL the selected items to where it lands', (await parentOf(pg, 'ms_a1')) === 'ms_o1' && (await parentOf(pg, 'ms_a2')) === 'ms_o1' && (await parentOf(pg, 'ms_b1')) === 'ms_o2', JSON.stringify([await parentOf(pg, 'ms_a1'), await parentOf(pg, 'ms_a2'), await parentOf(pg, 'ms_b1')]));
+    check('Drag: …and they keep their order relative to each other', await pg.evaluate(() => { const ids = [...document.querySelectorAll('.shipment[data-id="ms_o1"] > .ship-body > .card')].map((c) => c.dataset.id); return ids.indexOf('ms_a1') + 1 === ids.indexOf('ms_a2'); }));
+    // another item's handle drops the selection
+    await pg.evaluate(() => document.querySelector('.card[data-id="ms_b2"] [data-act="open-card-menu"]').click());
+    await pg.waitForSelector('.ship-ctx-menu');
+    const single = await pg.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
+    check('Using the handle of an item that is NOT selected clears the selection and gives the ordinary menu', (await sel(pg)).length === 0 && single.includes('Add Autoship') && !single.includes('2 items selected'), JSON.stringify(single));
+    await pg.keyboard.press('Escape'); await pg.mouse.click(700, 5); await pg.waitForTimeout(200);
+    // Escape and a click on empty space clear it; bulk delete
+    const c1 = await box(pg, 'ms_a1');
+    await pg.mouse.move(8, c1.y + c1.height / 2); await pg.mouse.down(); await pg.mouse.move(c1.x + 40, c1.y + c1.height / 2 + 3, { steps: 5 }); await pg.mouse.up();
+    check('Select: a one-item rectangle selects that item', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1']), JSON.stringify(await sel(pg)));
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(100);
+    check('Select: Escape clears the selection', (await sel(pg)).length === 0);
+    await dragRect(8, c1.y + 2, c1.x + 60, c1.y + c1.height * 2 - 4);
+    const nSel = (await sel(pg)).length;
+    await pg.mouse.click(8, 400); await pg.waitForTimeout(150);
+    check('Select: clicking empty space clears it', nSel >= 2 && (await sel(pg)).length === 0, String(nSel));
+    await dragRect(8, c1.y + 2, c1.x + 60, c1.y + c1.height * 2 - 4);
+    const toDelete = await sel(pg);
+    await pg.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), toDelete[0]);
+    await pg.waitForSelector('.ship-ctx-menu');
+    await pg.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /^Delete \d+ items$/ }).click(); await pg.waitForTimeout(700);
+    check('Bulk menu: Delete removes every selected item (one confirmation) and clears the selection', toDelete.length >= 2 && (await pg.evaluate((ids) => ids.every((id) => !document.querySelector('.card[data-id="' + id + '"]')), toDelete)) && (await sel(pg)).length === 0 && toDelete.every((id) => !model.items.some((x) => x.order_item_id === id)), JSON.stringify(toDelete));
+    await mc.close();
+
+    // ── touch: press and hold, then drag ──
+    const tc = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+    const { pg: tp } = await setup(tc);
+    const cdp = await tc.newCDPSession(tp);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    // (press on the item's name: a blank spot, away from the buttons the browser would snap a touch to)
+    const nm1 = await tp.locator('.card[data-id="ms_a1"] .card-name').boundingBox(), nm2 = await tp.locator('.card[data-id="ms_a2"] .card-name').boundingBox();
+    const t1 = { x: nm1.x + nm1.width / 2 - 3, y: nm1.y + nm1.height / 2 - nm1.height / 2, width: 0, height: nm1.height }, t2 = { x: 0, y: nm2.y + nm2.height / 2 - nm2.height / 2, width: 0, height: nm2.height };
+    // a quick swipe is a scroll, not a selection
+    await touch('touchStart', t1.x + 3, t1.y + t1.height / 2); await touch('touchMove', t1.x + 3, t1.y + t1.height / 2 + 40); await tp.waitForTimeout(500); await touch('touchEnd');
+    check('Touch: a quick swipe over the board is a scroll, it selects nothing', (await sel(tp)).length === 0, JSON.stringify(await sel(tp)));
+    await touch('touchStart', t1.x + 3, t1.y + t1.height / 2);
+    await tp.waitForTimeout(550); // press and hold
+    check('Touch: pressing and holding on an item selects it (the rectangle starts there)', JSON.stringify(await sel(tp)) === JSON.stringify(['ms_a1']), JSON.stringify(await sel(tp)));
+    for (let k = 1; k <= 6; k++) { await touch('touchMove', t1.x + 3, t1.y + t1.height / 2 + (t2.y + t2.height / 2 - t1.y - t1.height / 2) * k / 6); await tp.waitForTimeout(30); }
+    await touch('touchEnd'); await tp.waitForTimeout(200);
+    check('Touch: dragging on after the hold extends the rectangle over more items', JSON.stringify(await sel(tp)) === JSON.stringify(['ms_a1', 'ms_a2']) && (await tp.evaluate(() => document.getElementById('sel-rect').style.display)) === 'none', JSON.stringify(await sel(tp)));
+    // tapping a selected item's handle opens the bulk menu (the board's own tap-to-open)
+    const tg = await tp.locator('.card[data-id="ms_a1"] .card-grip').boundingBox();
+    await touch('touchStart', tg.x + tg.width / 2, tg.y + tg.height / 2); await tp.waitForTimeout(60); await touch('touchEnd');
+    await tp.waitForSelector('.ship-ctx-menu', { timeout: 4000 }).catch(() => {});
+    const tItems = await tp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
+    check('Touch: tapping the handle of a selected item opens the bulk menu', tItems[0] === '2 items selected' && tItems.includes('Delete 2 items'), JSON.stringify(tItems));
+    await tc.close();
+  }
+
   // ── saving writes only what changed; a stale tab can't undo another device ──
   {
     const wc = await browser.newContext({ viewport: { width: 1400, height: 900 }, realClock: true }); // (this one compares timestamps with the live clock)
