@@ -1481,7 +1481,11 @@ try {
     for (let k = 0; k < 9; k++) { const d = new Date(Y, 9 + k, 1); ymMonths.push({ month: MON3[d.getMonth()], year: d.getFullYear() }); if (d.getMonth() === 10) ymMonths.push({ month: 'Black Friday', year: d.getFullYear() }); if (d.getMonth() === 5) ymMonths.push({ month: 'Prime Day', year: d.getFullYear() }); }
     await yp.route('**/api/orders', (r) => jf(r, r.request().method() === 'GET' ? { months: ymMonths.map((m, p) => ({ ...m, position: p + 1, notes: '' })), orders: [], items: [] } : { ok: true, updated_at: 'x', prev_updated_at: 'x' }));
     await yp.route('**/api/meta', (r) => jf(r, { updated_at: 'x' }));
-    await yp.route('**/api/board-settings', (r) => jf(r, { pinnedMerchants: [], dismissedWarnings: [] }));
+    const catPosts = [];
+    await yp.route('**/api/board-settings', (r) => {
+      if (r.request().method() === 'GET') return jf(r, { pinnedMerchants: [], dismissedWarnings: [], ynabCategories: { bf: 'Black Friday Deals', pd: 'Prime Deals' } });
+      const b = JSON.parse(r.request().postData() || '{}'); if (b.action === 'ynab-categories-set') catPosts.push(b); return jf(r, { ok: true });
+    });
     await yp.route('**/api/inventory-items', (r) => jf(r, []));
     await yp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
     const p2 = (n) => String(n).padStart(2, '0');
@@ -1495,13 +1499,16 @@ try {
       { date: d(Y, 11, 26), amount: -999000, memo: '#blackFriday but not Health', category_id: 'c_f' },
       { date: d(Y, 11, 27), amount: -77000,  memo: '#blackFridayNope not the tag', category_id: 'c_h' },
       { date: d(Y + 1, 2, 5), amount: -40000, memo: '#blackFriday outside the three months', category_id: 'c_h' },
-      { date: d(Y + 1, 6, 10), amount: -40000, memo: '#primeDay gadget', category_id: 'c_f' }, // Prime Day, not a Health category
+      { date: d(Y + 1, 6, 10), amount: -40000, memo: '#primeDay gadget', category_id: 'c_f' }, // tagged, but not in the Health group: no
+      { date: d(Y, 12, 5), amount: -25000, memo: 'no tag at all', category_id: 'c_bfc' },        // in the Black Friday category: yes (rule 2)
+      { date: d(Y + 1, 6, 12), amount: -40000, memo: '', category_id: 'c_pdc' },                  // in the Prime Day category: yes (rule 2)
+      { date: d(Y + 1, 3, 12), amount: -10000, memo: '', category_id: 'c_bfc' },                  // Black Friday category but outside the window: no
     ];
     const activity = { [d(Y, 11, 1)]: -100000 - 200000 - 77000, [d(Y, 12, 1)]: -150000, [d(Y + 1, 1, 1)]: -20000 };
     let sinceDates = [], syncs = 0;
     await yp.route('https://api.ynab.com/v1/**', (r) => {
       const u = new URL(r.request().url()), path = u.pathname.replace('/v1', '');
-      if (path === '/budgets/b1/categories') return jf(r, { data: { category_groups: [{ name: 'Health', categories: [{ id: 'c_h' }] }, { name: 'Fun', categories: [{ id: 'c_f' }] }] } });
+      if (path === '/budgets/b1/categories') return jf(r, { data: { category_groups: [{ name: 'Health', categories: [{ id: 'c_h', name: 'Supplements' }] }, { name: 'Fun', categories: [{ id: 'c_f', name: 'Fun Money' }, { id: 'c_bfc', name: 'Black Friday Deals' }, { id: 'c_pdc', name: 'Prime Deals' }] }] } });
       if (path === '/budgets/b1/scheduled_transactions') return jf(r, { data: { scheduled_transactions: [{ date_next: d(Y, 11, 28), amount: -30000, memo: '#blackFriday scheduled', category_id: 'c_h' }] } });
       if (path === '/budgets/b1/transactions') { sinceDates.push(u.searchParams.get('since_date')); syncs++; return jf(r, { data: { transactions: txns } }); }
       const mm = /^\/budgets\/b1\/months\/(\d{4}-\d{2}-\d{2})$/.exec(path);
@@ -1513,9 +1520,9 @@ try {
     await yp.waitForTimeout(1500);
     const spent = (id) => yp.locator('.month[data-id="' + id + '"] .spentv').first().textContent().then((s) => parseFloat(s.replace(/[^0-9.-]/g, '')));
     const nov = await spent('Nov_' + Y), bfv = await spent('Black Friday_' + Y), dec = await spent('Dec_' + Y), jan = await spent('Jan_' + (Y + 1));
-    check('YNAB: Black Friday = every transaction tagged #blackFriday in Nov / Dec / Jan (any case, ANY category) plus the tagged scheduled one -- $200 Health + the $999 Fun one', bfv === 1199, String(bfv));
-    check('YNAB: only the tagged Health lines leave the ordinary month they were dated in (Nov $277 -- the Fun one was never counted there --, Dec $100, Jan $0)', nov === 277 && dec === 100 && jan === 0, JSON.stringify({ nov, dec, jan }));
-    check('YNAB: Prime Day takes a tagged transaction from ANY category too ($40 in Jun)', (await spent('Prime Day_' + (Y + 1))) === 40, String(await spent('Prime Day_' + (Y + 1))));
+    check('YNAB: Black Friday = (tag AND in the Health group) -- $170 posted + $30 scheduled -- OR in the Black Friday category ($25, no tag needed) = $225; a tag outside Health ($999 Fun) and a category line outside the window do not count', bfv === 225, String(bfv));
+    check('YNAB: only the Health lines leave the ordinary month they were dated in (Nov $277, Dec $100, Jan $0 -- the category-rule line was never in Health)', nov === 277 && dec === 100 && jan === 0, JSON.stringify({ nov, dec, jan }));
+    check('YNAB: Prime Day = its category too ($40 in the Prime Day category; the tagged non-Health $40 is not counted)', (await spent('Prime Day_' + (Y + 1))) === 40, String(await spent('Prime Day_' + (Y + 1))));
     check('YNAB: the transactions request reaches back to the first window (Nov 1) -- or further, to cover the last 10 days', sinceDates.length > 0 && sinceDates.every((s) => s <= d(Y, 11, 1)), JSON.stringify(sinceDates));
     // the settings dialog
     await yp.locator('#settings-btn').click();
@@ -1523,13 +1530,20 @@ try {
     await yp.waitForSelector('#ynab-cfg-group', { state: 'visible' });
     const cfgVals = await yp.evaluate(() => ({ g: document.getElementById('ynab-cfg-group').value, bf: document.getElementById('ynab-cfg-bf').value, pd: document.getElementById('ynab-cfg-pd').value }));
     check('Settings > Configure YNAB Matching: defaults are Health / #blackFriday / #primeDay', cfgVals.g === 'Health' && cfgVals.bf === '#blackFriday' && cfgVals.pd === '#primeDay', JSON.stringify(cfgVals));
+    const catVals = await yp.evaluate(() => ({ bf: document.getElementById('ynab-cfg-bfcat').value, pd: document.getElementById('ynab-cfg-pdcat').value, bfLabel: document.querySelector('label[for="ynab-cfg-bfcat"]').textContent }));
+    check('…and the two category fields hold the names stored in the database', catVals.bf === 'Black Friday Deals' && catVals.pd === 'Prime Deals' && /Black Friday \/ Cyber Monday/.test(catVals.bfLabel), JSON.stringify(catVals));
     await yp.locator('#ynab-cfg-bf').fill('BFRIDAY');
     await yp.locator('#ynab-cfg-save').click();
     await yp.waitForTimeout(1500);
     const stored = await yp.evaluate(() => ({ g: localStorage.getItem('np_ynab_group'), bf: localStorage.getItem('np_ynab_tag_bf'), pd: localStorage.getItem('np_ynab_tag_pd') }));
     check('…saving stores the group and the tags (a missing # is added) and re-syncs', stored.g === 'Health' && stored.bf === '#BFRIDAY' && stored.pd === '#primeDay' && syncs >= 2, JSON.stringify({ stored, syncs }));
     const nov2 = await spent('Nov_' + Y), bf2 = await spent('Black Friday_' + Y);
-    check('…and the new tag drives the matching (nothing carries #BFRIDAY: Black Friday $0, Nov back to $407 with its scheduled one)', bf2 === 0 && nov2 === 407, JSON.stringify({ nov2, bf2 }));
+    check('…and the new tag drives the matching (nothing carries #BFRIDAY, so only the category rule is left: Black Friday $25; Nov back to $407 with its scheduled one)', bf2 === 25 && nov2 === 407, JSON.stringify({ nov2, bf2 }));
+    check('…the category names are saved to the database too (unchanged here)', catPosts.length >= 1 && catPosts[catPosts.length - 1].bf === 'Black Friday Deals' && catPosts[catPosts.length - 1].pd === 'Prime Deals', JSON.stringify(catPosts));
+    await yp.locator('#settings-btn').click(); await yp.locator('#config-ynab').click();
+    await yp.locator('#ynab-cfg-bfcat').fill('Something Else');
+    await yp.locator('#ynab-cfg-save').click(); await yp.waitForTimeout(1500);
+    check('…changing the Black Friday category is saved to the database and drives the matching (now nothing matches: $0)', catPosts[catPosts.length - 1].bf === 'Something Else' && (await spent('Black Friday_' + Y)) === 0, JSON.stringify({ last: catPosts[catPosts.length - 1], bf: await spent('Black Friday_' + Y) }));
     await yc.close();
   }
 
@@ -1963,6 +1977,30 @@ try {
     check('Notes: typing is saved to the database (one debounced save with the whole text, line breaks kept)', notePosts.length >= 1 && notePosts[notePosts.length - 1].text === stored && /\nthird line/.test(stored) && /and a sixth line$/.test(stored) && stored.startsWith('Saved earlier\nsecond line'), JSON.stringify(notePosts.slice(-1)));
     await np.reload({ waitUntil: 'load' }); await np.waitForSelector('.month', { state: 'attached' }); await np.waitForTimeout(800);
     check('Notes: after a reload they are still there', await np.evaluate(() => document.getElementById('board-notes').value) === stored);
+    check('Notes: the placeholder reads "Board notes..."', await np.evaluate(() => document.getElementById('board-notes').placeholder) === 'Board notes...');
+    // selecting text with the mouse must never close the menu, even when the drag ends outside it
+    const isOpen = () => np.evaluate(() => document.getElementById('settings-panel').classList.contains('open'));
+    await np.locator('#settings-btn').click(); await np.waitForTimeout(150);
+    const nb = await np.locator('#board-notes').boundingBox();
+    await np.mouse.move(nb.x + 20, nb.y + 10); await np.mouse.down();
+    for (let k = 1; k <= 6; k++) await np.mouse.move(nb.x + 20 - k * 60, nb.y + 200 + k * 20); // out of the box, out of the menu
+    await np.mouse.up(); await np.waitForTimeout(200);
+    check('Settings: selecting text in the notes with a drag that ends outside the menu does NOT close it', await isOpen());
+    await np.locator('#board-notes').click(); await np.waitForTimeout(100);
+    check('Settings: clicking inside the menu never closes it', await isOpen());
+    // Esc closes it (from the box, and from anywhere else)
+    await np.keyboard.press('Escape'); await np.waitForTimeout(150);
+    check('Settings: Esc (typed in the notes box) closes the menu', !(await isOpen()));
+    await np.locator('#settings-btn').click(); await np.waitForTimeout(100);
+    await np.locator('#settings-panel .settings-panel-title').first().click(); await np.keyboard.press('Escape'); await np.waitForTimeout(150);
+    check('Settings: Esc with focus elsewhere in the menu closes it too', !(await isOpen()));
+    // Ctrl-Enter commits the notes right away and closes the menu
+    await np.locator('#settings-btn').click(); await np.waitForTimeout(100);
+    await np.locator('#board-notes').click(); await np.keyboard.press('Control+End'); await np.keyboard.type(' -- committed');
+    const postsBefore = posts.filter((p) => p.action === 'notes-set').length;
+    await np.keyboard.press('Control+Enter'); await np.waitForTimeout(250); // (well inside the 700ms typing delay)
+    const ceState = { open: await isOpen(), before: postsBefore, after: posts.filter((p) => p.action === 'notes-set').length, tail: stored.slice(-20) };
+    check('Settings: Ctrl-Enter saves the notes at once and closes the menu', !ceState.open && ceState.after === ceState.before + 1 && /-- committed$/.test(stored), JSON.stringify(ceState));
     await nc.close();
   }
 
@@ -2005,15 +2043,20 @@ try {
     await dragRect(8, a1.y + a1.height / 2, a2.x + a2.width / 2, a2.y + a2.height - 3);
     check('Select: dragging a rectangle over items selects the ones it touches (and no others)', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2']), JSON.stringify(await sel(pg)));
     const dark = await pg.evaluate(() => { const c = document.querySelector('.card[data-id="ms_a1"]'), o = document.querySelector('.card[data-id="ms_a3"]'); return { sel: getComputedStyle(c).boxShadow, other: getComputedStyle(o).boxShadow, chip: document.getElementById('sel-chip-text').textContent, rect: document.getElementById('sel-rect').style.display, search: document.getElementById('global-search-input').value }; });
-    check('Select: they are visibly darkened, the selection chip says how many, the rectangle is gone, and nothing else was triggered', /9999px/.test(dark.sel) && !/9999px/.test(dark.other) && dark.chip === '2 items selected' && dark.rect === 'none' && !dark.search, JSON.stringify(dark));
+    check('Select: the chip also shows Planned / Max for the selected items, like a section does ($20 / $20 for two $10 items)', (await pg.locator('#sel-chip-text').textContent()) === '2 items selected \u00b7 Planned $20 / Max $20', await pg.locator('#sel-chip-text').textContent());
+    check('Select: they are visibly darkened, the selection chip says how many, the rectangle is gone, and nothing else was triggered', /9999px/.test(dark.sel) && !/9999px/.test(dark.other) && /^2 items selected/.test(dark.chip) && dark.rect === 'none' && !dark.search, JSON.stringify(dark));
     // Ctrl-click adds a non-adjacent item and toggles it off again
     await pg.keyboard.down('Control'); await pg.locator('.card[data-id="ms_b1"] .card-name').click(); await pg.keyboard.up('Control');
+    check('Select: the chip\'s figures follow the selection (three items: $30 / $30)', (await pg.locator('#sel-chip-text').textContent()) === '3 items selected \u00b7 Planned $30 / Max $30', await pg.locator('#sel-chip-text').textContent());
     check('Select: Ctrl-click adds one more item (no search is triggered by it)', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2', 'ms_b1']) && !(await pg.locator('#global-search-input').inputValue()), JSON.stringify(await sel(pg)));
     await pg.keyboard.down('Control'); await pg.locator('.card[data-id="ms_b1"] .card-name').click(); await pg.keyboard.up('Control');
     check('Select: Ctrl-click on a selected item takes it out again', JSON.stringify(await sel(pg)) === JSON.stringify(['ms_a1', 'ms_a2']), JSON.stringify(await sel(pg)));
     // the handle of a selected item opens a bulk menu
-    await pg.evaluate(() => document.querySelector('.card[data-id="ms_a1"] [data-act="open-card-menu"]').click());
-    await pg.waitForSelector('.ship-ctx-menu');
+    const openGripMenu0 = (id) => pg.evaluate((i) => document.querySelector('.card[data-id="' + i + '"] [data-act="open-card-menu"]').click(), id);
+    await pg.mouse.move(700, 5); await pg.waitForTimeout(300); // (settle after the Ctrl-clicks: nothing hovering a handle, no click left to swallow)
+    await openGripMenu0('ms_a1');
+    if (!(await pg.locator('.ship-ctx-menu').count())) { await pg.waitForTimeout(400); await openGripMenu0('ms_a1'); }
+    await pg.waitForSelector('.ship-ctx-menu', { timeout: 5000 });
     const items = await pg.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
     check('Bulk menu: the item menu of a selected item says how many it acts on (Delete N items ...), without the single-item actions', items[0] === '2 items selected' && items.includes('Delete 2 items') && !items.some((x) => /Autoship|Divider/.test(x)), JSON.stringify(items));
     await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'Order' }) }).last().locator('select').selectOption({ label: 'Beta Co (2) - $20.00' }).catch(async () => {
@@ -2051,7 +2094,9 @@ try {
     check('Select: clicking empty space clears it', nSel >= 2 && (await sel(pg)).length === 0, String(nSel));
     await dragRect(8, c1.y + 2, c1.x + 60, c1.y + c1.height * 2 - 4);
     const toDelete = await sel(pg);
-    await pg.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), toDelete[0]);
+    const openGripMenu = (id) => pg.evaluate((i) => document.querySelector('.card[data-id="' + i + '"] [data-act="open-card-menu"]').click(), id);
+    await openGripMenu(toDelete[0]);
+    if (!(await pg.locator('.ship-ctx-menu').count())) { await pg.waitForTimeout(300); await openGripMenu(toDelete[0]); } // (a click toggles a menu a hover had already opened)
     await pg.waitForSelector('.ship-ctx-menu');
     await pg.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /^Delete \d+ items$/ }).click(); await pg.waitForTimeout(700);
     check('Bulk menu: Delete removes every selected item (one confirmation) and clears the selection', toDelete.length >= 2 && (await pg.evaluate((ids) => ids.every((id) => !document.querySelector('.card[data-id="' + id + '"]')), toDelete)) && (await sel(pg)).length === 0 && toDelete.every((id) => !model.items.some((x) => x.order_item_id === id)), JSON.stringify(toDelete));

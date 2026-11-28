@@ -2671,7 +2671,7 @@
         </button>
         <div class="settings-panel" id="settings-panel">
           <div class="settings-panel-title">Notes</div>
-          <textarea id="board-notes" class="settings-notes" rows="3" placeholder="Notes for the whole board..." spellcheck="false" aria-label="Board notes"></textarea>
+          <textarea id="board-notes" class="settings-notes" rows="3" placeholder="Board notes..." spellcheck="false" aria-label="Board notes"></textarea>
           <div class="settings-panel-title">Settings</div>
           <button class="settings-action-btn" id="update-ynab">Update YNAB API Key</button>
           <button class="settings-action-btn" id="config-ynab">Configure YNAB Matching</button>
@@ -2693,6 +2693,8 @@
           </div>
           <div class="settings-panel-title">Keyboard Shortcuts</div>
           <div class="settings-shortcut-row"><kbd>/</kbd> Focus the search bar</div>
+          <div class="settings-shortcut-row"><kbd>Esc</kbd> Close this menu</div>
+          <div class="settings-shortcut-row"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> in Notes: save and close</div>
         </div>
       </div>
     </span>
@@ -3067,9 +3069,14 @@
     const panel = document.getElementById('settings-panel');
     if (!btn || !panel) return;
     btn.addEventListener('click', (e) => { e.stopPropagation(); panel.classList.toggle('open'); });
+    let pressedInside = false;
+    document.addEventListener('pointerdown', (e) => { pressedInside = panel.contains(e.target) || e.target === btn; }, true);
     document.addEventListener('click', (e) => {
+      const startedInside = pressedInside; pressedInside = false;
+      if (startedInside) return; // clicks that began in the menu -- even a drag-select that ends outside it -- never close it
       if (!panel.contains(e.target) && e.target !== btn) panel.classList.remove('open');
     });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel.classList.contains('open')) panel.classList.remove('open'); });
   })();
 </script>
 
@@ -3467,19 +3474,24 @@
     clearTimeout(boardNotesTimer); boardNotesTimer = null;
     const ta = document.getElementById('board-notes');
     if (!ta || ta.value === boardNotesSaved) return;
-    const text = ta.value;
+    const text = ta.value, prev = boardNotesSaved;
+    boardNotesSaved = text; // (marked at once, so the blur that follows a Ctrl-Enter does not send the same text again)
     try {
       const r = await fetch('/api/board-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'notes-set', text }) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      boardNotesSaved = text;
-    } catch (e) { console.error('Board notes save failed:', e.message); }
+    } catch (e) { boardNotesSaved = prev; console.error('Board notes save failed:', e.message); }
   }
   (function initBoardNotes() {
     const ta = document.getElementById('board-notes');
     if (!ta) return;
     ta.addEventListener('input', () => { sizeBoardNotes(ta); clearTimeout(boardNotesTimer); boardNotesTimer = setTimeout(saveBoardNotes, 700); });
     ta.addEventListener('blur', saveBoardNotes);
-    ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') ta.blur(); e.stopPropagation(); }); // (keys typed here are text, not board shortcuts)
+    const closeSettings = () => document.getElementById('settings-panel')?.classList.remove('open');
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { saveBoardNotes(); ta.blur(); closeSettings(); }
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveBoardNotes(); ta.blur(); closeSettings(); } // commit the notes and close, in one go
+      e.stopPropagation(); // (keys typed here are text, not board shortcuts)
+    });
     document.getElementById('settings-btn')?.addEventListener('click', () => setTimeout(() => sizeBoardNotes(ta), 0)); // (it can only be measured once the panel is showing)
   })();
   async function loadPinnedMerchants() {
@@ -3493,6 +3505,8 @@
       dismissedWarnings = new Set(Array.isArray(data.dismissedWarnings) ? data.dismissedWarnings.filter((s) => typeof s === 'string') : []);
       setShorthandList(data.merchantShorthand);
       showBoardNotes(typeof data.notes === 'string' ? data.notes : '');
+      // (read by the YNAB sync in the other script block)
+      window.__YNAB_CATS = { bf: String((data.ynabCategories && data.ynabCategories.bf) || ''), pd: String((data.ynabCategories && data.ynabCategories.pd) || '') };
     } catch (e) {
       console.error('Board: /api/board-settings load failed —', e.message);
       pinnedMerchants = [];
@@ -4780,7 +4794,7 @@
           itemCount += sCount;
         } else if (node.classList.contains('card')) {
           const cost = updateCard(node);
-          node._max = cost; node._planned = countsTowardPlanned(STATE.cardData[node.dataset.id]) ? cost : 0;
+          node._cost = cost; node._max = cost; node._planned = countsTowardPlanned(STATE.cardData[node.dataset.id]) ? cost : 0;
           if (!node.classList.contains('search-hide')) {
             maxItems += cost;
             if (countsTowardPlanned(STATE.cardData[node.dataset.id])) plannedItems += cost;
@@ -10010,8 +10024,14 @@
       c.classList.toggle('is-selected', on);
     });
     [...selected].forEach((id) => { if (!live.has(id)) selected.delete(id); }); // (gone from the board, or no longer a plain item)
-    const chip = document.getElementById('sel-chip'), n = selectedCards().length;
-    if (chip) { chip.style.display = n ? 'flex' : 'none'; document.getElementById('sel-chip-text').textContent = n + (n === 1 ? ' item selected' : ' items selected'); }
+    const chip = document.getElementById('sel-chip'), picked = selectedCards(), n = picked.length;
+    if (chip) {
+      // the same two figures a section's label shows: Planned (items counted in the month's total) and Max (all of them)
+      let planned = 0, max = 0;
+      picked.forEach((c) => { const cost = Number(c._cost) || 0; max += cost; if (countsTowardPlanned(STATE.cardData[c.dataset.id])) planned += cost; });
+      chip.style.display = n ? 'flex' : 'none';
+      document.getElementById('sel-chip-text').textContent = n + (n === 1 ? ' item selected' : ' items selected') + ' \u00b7 Planned ' + SB.fmtMoney(planned) + ' / Max ' + SB.fmtMoney(max);
+    }
   }
   function setSelection(ids) { selected.clear(); ids.forEach((id) => selected.add(id)); syncSelectionUI(); }
   function clearSelection() { if (!selected.size) return; selected.clear(); syncSelectionUI(); }
@@ -10892,14 +10912,14 @@
   function getGroupName() { try { return localStorage.getItem(GROUP_KEY) || 'Health'; } catch { return 'Health'; } }
 
   // ── Black Friday / Prime Day ("pseudo-months") ──
-  // Their Spent is not a calendar month's activity: it is every transaction (in ANY
-  // category) whose Memo carries the period's tag, taken from a
+  // Their Spent is not a calendar month's activity: it is the transactions that either carry
+  // the period's tag (in the category group) or sit in the period's own category, taken from a
   // 3-month window around it -- Black Friday N: Nov N, Dec N, Jan N+1; Prime Day N:
   // May, Jun, Jul N. Those transactions are then left out of the ordinary month
   // they were dated in, so nothing is counted twice.
   const PSEUDO = {
-    'Black Friday': { tagKey: 'np_ynab_tag_bf', defTag: '#blackFriday', yearOf: (y, m) => (m >= 11 ? y : m === 1 ? y - 1 : null), firstMonth: '11' },
-    'Prime Day':    { tagKey: 'np_ynab_tag_pd', defTag: '#primeDay',    yearOf: (y, m) => (m >= 5 && m <= 7 ? y : null),        firstMonth: '05' },
+    'Black Friday': { tagKey: 'np_ynab_tag_bf', catKey: 'bf', defTag: '#blackFriday', yearOf: (y, m) => (m >= 11 ? y : m === 1 ? y - 1 : null), firstMonth: '11' },
+    'Prime Day':    { tagKey: 'np_ynab_tag_pd', catKey: 'pd', defTag: '#primeDay',    yearOf: (y, m) => (m >= 5 && m <= 7 ? y : null),        firstMonth: '05' },
   };
   const normTag = (s, def) => { const v = String(s || '').trim().replace(/\s+/g, ''); return v ? (v[0] === '#' ? v : '#' + v) : def; };
   function getTag(pname) {
@@ -10939,11 +10959,13 @@
   // give a category_id but not the category_group_name the per-month
   // /months/{month} categories conveniently include, so this builds that
   // mapping once up front instead of guessing at an undocumented field.
+  let categoryNameMap = {}; // category id -> its own name (filled by fetchCategoryGroupMap)
   async function fetchCategoryGroupMap(budgetId, token) {
     const data = await ynabFetch(`/budgets/${budgetId}/categories`, token);
     const map = {};
+    categoryNameMap = {};
     for (const group of data.data.category_groups || []) {
-      for (const cat of group.categories || []) map[cat.id] = group.name;
+      for (const cat of group.categories || []) { map[cat.id] = group.name; categoryNameMap[cat.id] = cat.name || ''; }
     }
     return map;
   }
@@ -10956,9 +10978,9 @@
   // already counted in activityMilliunits below. A split scheduled
   // transaction carries its real categorization on subtransactions, not
   // the parent (same shape as a regular split transaction).
-  // Returns EVERY categorised line (any category), flagged with whether it is in the configured group:
-  //   { date: 'YYYY-MM-DD', amount, memo, inGroup }. Black Friday / Prime Day match on tag + date whatever the
-  // category; the ordinary months' Spent and the order matching only ever use the in-group ones.
+  // Returns EVERY categorised line (any category), flagged with whether it is in the configured group and with its
+  // category's name: { date: 'YYYY-MM-DD', amount, memo, inGroup, catName }. Black Friday / Prime Day pick lines two ways
+  // (see bucketTagged); the ordinary months' Spent and the order matching only ever use the in-group ones.
   async function fetchScheduledLines(budgetId, token, groupName, categoryGroupMap) {
     const data = await ynabFetch(`/budgets/${budgetId}/scheduled_transactions`, token);
     const out = [];
@@ -10969,7 +10991,7 @@
         : [st];
       for (const line of lines) {
         if (!line.category_id || st.transfer_account_id) continue; // a transfer, or nothing categorised: not spending
-        out.push({ date: st.date_next, amount: line.amount || 0, memo: [line.memo, st.memo].filter(Boolean).join(' '), inGroup: categoryGroupMap[line.category_id] === groupName });
+        out.push({ date: st.date_next, amount: line.amount || 0, memo: [line.memo, st.memo].filter(Boolean).join(' '), inGroup: categoryGroupMap[line.category_id] === groupName, catName: categoryNameMap[line.category_id] || '' });
       }
     }
     return out;
@@ -10987,7 +11009,7 @@
         : [tx];
       for (const line of lines) {
         if (!line.category_id || tx.transfer_account_id) continue; // a transfer, or nothing categorised: not spending
-        out.push({ date: tx.date, amount: line.amount || 0, memo: [line.memo, tx.memo].filter(Boolean).join(' '), txId: tx.id, payee: tx.payee_name || '', txMemo: tx.memo || '', inGroup: categoryGroupMap[line.category_id] === groupName });
+        out.push({ date: tx.date, amount: line.amount || 0, memo: [line.memo, tx.memo].filter(Boolean).join(' '), txId: tx.id, payee: tx.payee_name || '', txMemo: tx.memo || '', inGroup: categoryGroupMap[line.category_id] === groupName, catName: categoryNameMap[line.category_id] || '' });
       }
     }
     return out;
@@ -11017,7 +11039,14 @@
       const y = Number(line.date.slice(0, 4)), m = Number(line.date.slice(5, 7));
       for (const pname of Object.keys(PSEUDO)) {
         const py = PSEUDO[pname].yearOf(y, m);
-        if (py == null || !memoHasTag(line.memo, getTag(pname))) continue;
+        if (py == null) continue;
+        // Two ways in (the date window above applies to both):
+        //   1. the tag in the Memo AND the line is in the configured category group, or
+        //   2. the line is in the category named in Settings (a category, not a group), tag or no tag
+        const wantCat = String(((window.__YNAB_CATS || {})[PSEUDO[pname].catKey]) || '').trim().toLowerCase();
+        const byTag = line.inGroup && memoHasTag(line.memo, getTag(pname));
+        const byCat = !!wantCat && String(line.catName || '').trim().toLowerCase() === wantCat;
+        if (!byTag && !byCat) continue;
         const id = pname + '_' + py;
         if (!pseudoIds.has(id)) break; // no such column on the board: it stays in its own month
         pseudoTotals[id] = (pseudoTotals[id] || 0) + line.amount;
@@ -11167,11 +11196,13 @@
       cfgOv.innerHTML = `
         <div class="scan-modal shorthand-modal">
           <div class="scan-modal-head"><span>YNAB Matching</span><button class="scan-close-btn" id="ynab-cfg-close" aria-label="Close">×</button></div>
-          <div class="sh-hint">Spent adds up the category group below. Black Friday and Prime Day count every transaction (any category) whose Memo contains their tag, from the three months around them (Nov–Jan and May–Jul); the part of those in the category group leaves the ordinary month it was dated in.</div>
+          <div class="sh-hint">Spent adds up the category group below. Black Friday and Prime Day take, from the three months around them (Nov–Jan and May–Jul), the transactions that EITHER carry their tag in the Memo AND are in the category group, OR are in the category named for them below (a category name, not a group; leave blank to skip that way). The part of those in the category group leaves the ordinary month it was dated in.</div>
           <div class="snm-fields">
             <div class="snm-field full"><label for="ynab-cfg-group">Category Group name</label><input id="ynab-cfg-group" type="text" autocomplete="off" placeholder="Health"></div>
             <div class="snm-field"><label for="ynab-cfg-bf">Black Friday tag</label><input id="ynab-cfg-bf" type="text" autocomplete="off" placeholder="#blackFriday"></div>
             <div class="snm-field"><label for="ynab-cfg-pd">Prime Day tag</label><input id="ynab-cfg-pd" type="text" autocomplete="off" placeholder="#primeDay"></div>
+            <div class="snm-field"><label for="ynab-cfg-bfcat">Black Friday / Cyber Monday category</label><input id="ynab-cfg-bfcat" type="text" autocomplete="off" placeholder="category name"></div>
+            <div class="snm-field"><label for="ynab-cfg-pdcat">Prime Day category</label><input id="ynab-cfg-pdcat" type="text" autocomplete="off" placeholder="category name"></div>
           </div>
           <div class="snm-footer">
             <button type="button" class="snm-cancel" id="ynab-cfg-cancel">Cancel</button>
@@ -11193,8 +11224,13 @@
           localStorage.setItem(PSEUDO['Black Friday'].tagKey, bf);
           localStorage.setItem(PSEUDO['Prime Day'].tagKey, pd);
         } catch {}
+        // the two category names are kept in the database (every device uses the same ones)
+        const cats = { bf: cfgOv.querySelector('#ynab-cfg-bfcat').value.trim(), pd: cfgOv.querySelector('#ynab-cfg-pdcat').value.trim() };
+        window.__YNAB_CATS = cats;
         close();
-        if (getToken()) runSync(); // the new settings apply straight away
+        fetch('/api/board-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ynab-categories-set', bf: cats.bf, pd: cats.pd }) })
+          .catch((e) => console.error('YNAB categories save failed:', e.message))
+          .finally(() => { if (getToken()) runSync(); }); // the new settings apply straight away
       };
       cfgOv.querySelector('#ynab-cfg-save').addEventListener('click', save);
       cfgOv.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); save(); } });
@@ -11202,6 +11238,8 @@
     cfgOv.querySelector('#ynab-cfg-group').value = getGroupName();
     cfgOv.querySelector('#ynab-cfg-bf').value = getTag('Black Friday');
     cfgOv.querySelector('#ynab-cfg-pd').value = getTag('Prime Day');
+    cfgOv.querySelector('#ynab-cfg-bfcat').value = (window.__YNAB_CATS || {}).bf || '';
+    cfgOv.querySelector('#ynab-cfg-pdcat').value = (window.__YNAB_CATS || {}).pd || '';
     cfgOv.style.display = 'flex';
     cfgOv.querySelector('#ynab-cfg-group').focus();
   }

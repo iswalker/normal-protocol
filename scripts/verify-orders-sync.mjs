@@ -153,6 +153,11 @@ check('a PUT that fails part-way changes nothing', pr.status === 502 && q('SELEC
   check('board notes: clearing them saves an empty note', (await bsGet()).notes === '' && (await bsGet()).pinnedMerchants.includes('Amazon'));
   await bsPost({ action: 'notes-set', text: 'x'.repeat(25000) });
   check('board notes: capped at 20,000 characters', (await bsGet()).notes.length === 20000);
+  // the YNAB categories for Black Friday / Prime Day
+  check('YNAB categories: blank to begin with', JSON.stringify((await bsGet()).ynabCategories) === JSON.stringify({ bf: '', pd: '' }));
+  const cs = await bsPost({ action: 'ynab-categories-set', bf: '  Black Friday Deals ', pd: 'Prime Deals' });
+  check('YNAB categories: saved (trimmed) and read back', cs.status === 200 && JSON.stringify((await bsGet()).ynabCategories) === JSON.stringify({ bf: 'Black Friday Deals', pd: 'Prime Deals' }), JSON.stringify(await bsGet()));
+  check('YNAB categories: leave the notes and pins alone', (await bsGet()).notes.length === 20000 && (await bsGet()).pinnedMerchants.includes('Amazon'));
 }
 
 await t.close();

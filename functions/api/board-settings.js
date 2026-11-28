@@ -78,6 +78,8 @@ async function ensureSchema(env) {
   await pipeline(env, [CREATE]);
   try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN dismissed_warnings TEXT")]); } catch { /* already exists */ }
   try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN merchant_shorthand TEXT")]); } catch { /* already exists */ }
+  // the YNAB category whose transactions make up Black Friday / Prime Day (JSON { bf, pd }) -- shared by every device
+  try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN ynab_categories TEXT")]); } catch { /* already exists */ }
   // free-text notes for the whole board (Settings > Notes)
   try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN notes TEXT")]); } catch { /* already exists */ }
   schemaEnsured = true;
@@ -111,11 +113,13 @@ function parseShorthand(cell) {
 export async function onRequestGet({ env }) {
   try {
     await ensureSchema(env);
-    const results = await pipeline(env, [exec("SELECT pinned_merchants, dismissed_warnings, merchant_shorthand, notes FROM board_settings WHERE id = 1")]);
+    const results = await pipeline(env, [exec("SELECT pinned_merchants, dismissed_warnings, merchant_shorthand, notes, ynab_categories FROM board_settings WHERE id = 1")]);
     const row = results[0].response.result.rows[0] || [];
     const notes = row[3] && row[3].type !== "null" ? String(row[3].value) : "";
+    let ynabCategories = { bf: "", pd: "" };
+    try { const v = row[4] && row[4].type !== "null" ? JSON.parse(row[4].value) : null; if (v && typeof v === "object") ynabCategories = { bf: String(v.bf || ""), pd: String(v.pd || "") }; } catch { /* corrupt: blank */ }
     return Response.json(
-      { pinnedMerchants: parseList(row[0]), dismissedWarnings: parseList(row[1]), merchantShorthand: parseShorthand(row[2]), notes },
+      { pinnedMerchants: parseList(row[0]), dismissedWarnings: parseList(row[1]), merchantShorthand: parseShorthand(row[2]), notes, ynabCategories },
     );
   } catch (e) {
     return Response.json({ error: String(e && e.message || e) }, { status: 502 });
@@ -162,12 +166,26 @@ async function setNotes(env, text) {
   }
 }
 
+// "Black Friday / Cyber Monday" and "Prime Day" category names (Settings > Configure YNAB Matching)
+async function setYnabCategories(env, bf, pd) {
+  const value = JSON.stringify({ bf: String(bf == null ? "" : bf).trim().slice(0, 200), pd: String(pd == null ? "" : pd).trim().slice(0, 200) });
+  try {
+    await ensureSchema(env);
+    await pipeline(env, [SEED, exec("UPDATE board_settings SET ynab_categories = ? WHERE id = 1", [T(value)])]);
+    const updated_at = await touchSyncMeta(env);
+    return Response.json({ ok: true, ynabCategories: JSON.parse(value), updated_at });
+  } catch (e) {
+    return Response.json({ error: String(e && e.message || e) }, { status: 502 });
+  }
+}
+
 export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }); }
   const action = body.action;
   if (action === "dismiss" || action === "undismiss") return mutateDismissed(env, action, String(body.key || "").trim());
   if (action === "notes-set") return setNotes(env, body.text);
+  if (action === "ynab-categories-set") return setYnabCategories(env, body.bf, body.pd);
   if (action === "shorthand-set" || action === "shorthand-clear") return mutateShorthand(env, action, String(body.name || "").trim(), String(body.short || "").trim());
   const name = String(body.name || "").trim();
   if (action !== "pin" && action !== "unpin") return Response.json({ error: "action must be 'pin', 'unpin', 'dismiss', 'undismiss', 'shorthand-set' or 'shorthand-clear'" }, { status: 400 });
