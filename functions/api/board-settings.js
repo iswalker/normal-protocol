@@ -78,6 +78,8 @@ async function ensureSchema(env) {
   await pipeline(env, [CREATE]);
   try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN dismissed_warnings TEXT")]); } catch { /* already exists */ }
   try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN merchant_shorthand TEXT")]); } catch { /* already exists */ }
+  // free-text notes for the whole board (Settings > Notes)
+  try { await pipeline(env, [exec("ALTER TABLE board_settings ADD COLUMN notes TEXT")]); } catch { /* already exists */ }
   schemaEnsured = true;
 }
 
@@ -109,10 +111,11 @@ function parseShorthand(cell) {
 export async function onRequestGet({ env }) {
   try {
     await ensureSchema(env);
-    const results = await pipeline(env, [exec("SELECT pinned_merchants, dismissed_warnings, merchant_shorthand FROM board_settings WHERE id = 1")]);
+    const results = await pipeline(env, [exec("SELECT pinned_merchants, dismissed_warnings, merchant_shorthand, notes FROM board_settings WHERE id = 1")]);
     const row = results[0].response.result.rows[0] || [];
+    const notes = row[3] && row[3].type !== "null" ? String(row[3].value) : "";
     return Response.json(
-      { pinnedMerchants: parseList(row[0]), dismissedWarnings: parseList(row[1]), merchantShorthand: parseShorthand(row[2]) },
+      { pinnedMerchants: parseList(row[0]), dismissedWarnings: parseList(row[1]), merchantShorthand: parseShorthand(row[2]), notes },
     );
   } catch (e) {
     return Response.json({ error: String(e && e.message || e) }, { status: 502 });
@@ -145,11 +148,26 @@ export async function onRequestPut({ request, env }) {
 // a brand-new board that's never called PUT.
 const SEED = exec("INSERT INTO board_settings (id, pinned_merchants) VALUES (1, '[]') ON CONFLICT(id) DO NOTHING");
 
+// The board-wide Notes text (Settings > Notes): replaced as a whole, capped so a paste can't bloat the row.
+const MAX_NOTES = 20000;
+async function setNotes(env, text) {
+  const value = String(text == null ? "" : text).slice(0, MAX_NOTES);
+  try {
+    await ensureSchema(env);
+    await pipeline(env, [SEED, exec("UPDATE board_settings SET notes = ? WHERE id = 1", [T(value)])]);
+    const updated_at = await touchSyncMeta(env);
+    return Response.json({ ok: true, updated_at });
+  } catch (e) {
+    return Response.json({ error: String(e && e.message || e) }, { status: 502 });
+  }
+}
+
 export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }); }
   const action = body.action;
   if (action === "dismiss" || action === "undismiss") return mutateDismissed(env, action, String(body.key || "").trim());
+  if (action === "notes-set") return setNotes(env, body.text);
   if (action === "shorthand-set" || action === "shorthand-clear") return mutateShorthand(env, action, String(body.name || "").trim(), String(body.short || "").trim());
   const name = String(body.name || "").trim();
   if (action !== "pin" && action !== "unpin") return Response.json({ error: "action must be 'pin', 'unpin', 'dismiss', 'undismiss', 'shorthand-set' or 'shorthand-clear'" }, { status: 400 });

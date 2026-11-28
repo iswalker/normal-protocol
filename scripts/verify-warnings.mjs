@@ -22,7 +22,11 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 // ── dates ──
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const now = new Date(); now.setHours(0, 0, 0, 0);
+// The calendar day the whole suite runs on: the 10th of the real current month, so fixtures a few days out never spill
+// into the next month (or a bunch of checks would fail in the last days of every month). The pages are pinned to it too.
+const realNow = new Date();
+const now = new Date(realNow.getFullYear(), realNow.getMonth(), 10);
+const PAGE_TIME = new Date(now.getFullYear(), now.getMonth(), 10, 12, 0, 0);
 const plusDays = (n) => { const d = new Date(now); d.setDate(d.getDate() + n); return d; };
 const monthAt = (off) => { const d = new Date(now.getFullYear(), now.getMonth() + off, 1); return { month: MON[d.getMonth()], year: d.getFullYear(), start: d }; };
 const M0 = monthAt(0), M1 = monthAt(1), M2 = monthAt(2), M3 = monthAt(3);
@@ -191,7 +195,7 @@ const base = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
 // Items inside an order now sort themselves by default (Settings > "Sort Items Manually" off). Most of these checks
 // assume items stay where the fixture put them, so their pages start with the setting ON; the sort tests below switch it off.
-{ const nc = browser.newContext.bind(browser); browser.newContext = async (o) => { const c = await nc(o); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); } catch {} }); return c; }; }
+{ const nc = browser.newContext.bind(browser); browser.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); } catch {} }); return c; }; }
 const errors = [];
 
 async function openBoard(viewport, setup) {
@@ -1512,7 +1516,7 @@ try {
     check('YNAB: Black Friday = every transaction tagged #blackFriday in Nov / Dec / Jan (any case, ANY category) plus the tagged scheduled one -- $200 Health + the $999 Fun one', bfv === 1199, String(bfv));
     check('YNAB: only the tagged Health lines leave the ordinary month they were dated in (Nov $277 -- the Fun one was never counted there --, Dec $100, Jan $0)', nov === 277 && dec === 100 && jan === 0, JSON.stringify({ nov, dec, jan }));
     check('YNAB: Prime Day takes a tagged transaction from ANY category too ($40 in Jun)', (await spent('Prime Day_' + (Y + 1))) === 40, String(await spent('Prime Day_' + (Y + 1))));
-    check('YNAB: the transactions request starts at the first window (Nov 1)', sinceDates.length > 0 && sinceDates.every((s) => s === d(Y, 11, 1)), JSON.stringify(sinceDates));
+    check('YNAB: the transactions request reaches back to the first window (Nov 1) -- or further, to cover the last 10 days', sinceDates.length > 0 && sinceDates.every((s) => s <= d(Y, 11, 1)), JSON.stringify(sinceDates));
     // the settings dialog
     await yp.locator('#settings-btn').click();
     await yp.locator('#config-ynab').click();
@@ -1926,9 +1930,45 @@ try {
     await qc.close();
   }
 
+  // ── Settings > Notes: a free-text box for the whole board, first in the menu, saved to the database ──
+  {
+    const nc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const np = await nc.newPage();
+    np.on('pageerror', (e) => errors.push('notes test: ' + String(e)));
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    let stored = 'Saved earlier\nsecond line';
+    const posts = [];
+    await np.route('**/api/orders', (r) => jf(r, r.request().method() === 'GET' ? { months: [{ month: 'Nov', year: 2026, position: 1 }], orders: [], items: [] } : { ok: true, updated_at: 'x', prev_updated_at: 'x' }));
+    await np.route('**/api/meta', (r) => jf(r, { updated_at: 'x' }));
+    await np.route('**/api/board-settings', (r) => {
+      if (r.request().method() === 'GET') return jf(r, { pinnedMerchants: [], dismissedWarnings: [], notes: stored });
+      const b = JSON.parse(r.request().postData() || '{}'); posts.push(b); if (b.action === 'notes-set') stored = b.text; return jf(r, { ok: true, updated_at: 'x' });
+    });
+    await np.route('**/api/inventory-items**', (r) => jf(r, []));
+    await np.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await np.goto(base, { waitUntil: 'load' });
+    await np.waitForSelector('.month', { state: 'attached' }); await np.waitForTimeout(1000);
+    await np.locator('#settings-btn').click(); await np.waitForTimeout(200);
+    const first = await np.evaluate(() => { const p = document.getElementById('settings-panel'); const kids = [...p.children]; return { firstTitle: kids[0].textContent.trim(), second: kids[1].id, val: document.getElementById('board-notes').value }; });
+    check('Settings: the first section is Notes (a text box), loaded from the saved value', first.firstTitle === 'Notes' && first.second === 'board-notes' && first.val === 'Saved earlier\nsecond line', JSON.stringify(first));
+    const h0 = await np.evaluate(() => document.getElementById('board-notes').getBoundingClientRect().height);
+    await np.locator('#board-notes').click();
+    await np.keyboard.press('Control+End');
+    await np.keyboard.type('\nthird line that is quite long so that it has to wrap onto another line inside the narrow settings box, and then some more words to be sure');
+    await np.keyboard.press('Enter'); await np.keyboard.type('and a fifth'); await np.keyboard.press('Enter'); await np.keyboard.type('and a sixth line');
+    await np.waitForTimeout(1200);
+    const h1 = await np.evaluate(() => document.getElementById('board-notes').getBoundingClientRect().height);
+    check('Notes: wraps long lines and grows as more is typed', h1 > h0 + 30, JSON.stringify({ h0, h1 }));
+    const notePosts = posts.filter((p) => p.action === 'notes-set');
+    check('Notes: typing is saved to the database (one debounced save with the whole text, line breaks kept)', notePosts.length >= 1 && notePosts[notePosts.length - 1].text === stored && /\nthird line/.test(stored) && /and a sixth line$/.test(stored) && stored.startsWith('Saved earlier\nsecond line'), JSON.stringify(notePosts.slice(-1)));
+    await np.reload({ waitUntil: 'load' }); await np.waitForSelector('.month', { state: 'attached' }); await np.waitForTimeout(800);
+    check('Notes: after a reload they are still there', await np.evaluate(() => document.getElementById('board-notes').value) === stored);
+    await nc.close();
+  }
+
   // ── saving writes only what changed; a stale tab can't undo another device ──
   {
-    const wc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const wc = await browser.newContext({ viewport: { width: 1400, height: 900 }, realClock: true }); // (this one compares timestamps with the live clock)
     const wp = await wc.newPage();
     const ten = Array.from({ length: 10 }, (_, i) => monthAt(i));
     const wBody = {
@@ -2480,7 +2520,7 @@ try {
   // ── a lapsed Cloudflare Access sign-in must not look like "server down" ──
   // (localhost has no Access in front, so use a fake non-local hostname mapped to this server)
   const b2 = await chromium.launch({ args: ['--host-resolver-rules=MAP np.test 127.0.0.1'] });
-  { const nc = b2.newContext.bind(b2); b2.newContext = async (o) => { const c = await nc(o); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); } catch {} }); return c; }; } // (same as the main browser: items stay where the fixture put them)
+  { const nc = b2.newContext.bind(b2); b2.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); } catch {} }); return c; }; } // (same as the main browser: items stay where the fixture put them)
   try {
     const host = `http://np.test:${server.address().port}`;
     // (1) page load while /api/orders is unreachable -- what a lapsed sign-in looks like to fetch(): ONE reload (to reach the login page), no loop

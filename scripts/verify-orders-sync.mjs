@@ -15,6 +15,7 @@
 
 import { startFakeTurso } from './fake-turso.mjs';
 import { onRequestGet, onRequestPatch, onRequestPut } from '../functions/api/orders.js';
+import * as boardSettings from '../functions/api/board-settings.js';
 
 const checks = [];
 const check = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail });
@@ -135,6 +136,24 @@ check('PUT replaces the whole board', pr.status === 200 && q('SELECT count(*) AS
 const dupMonth = { ...full, months: [{ month: 'Jun', year: 2026, position: 1 }, { month: 'Jun', year: 2026, position: 2 }] };
 pr = await onRequestPut({ request: { json: async () => dupMonth }, env });
 check('a PUT that fails part-way changes nothing', pr.status === 502 && q('SELECT count(*) AS n FROM order_items')[0].n === 1 && q('SELECT count(*) AS n FROM order_months')[0].n === 2, String(pr.status));
+
+// ── Settings > Notes: free text for the whole board, kept in board_settings.notes ──
+{
+  const bsGet = async () => (await boardSettings.onRequestGet({ env })).json();
+  const bsPost = async (b) => { const r = await boardSettings.onRequestPost({ request: { json: async () => b }, env }); return { status: r.status, body: await r.json() }; };
+  check('board notes: empty to begin with', (await bsGet()).notes === '');
+  const text = 'First line\nSecond line, a bit longer than the first\n\nafter a blank line';
+  const saved = await bsPost({ action: 'notes-set', text });
+  check('board notes: saved (HTTP 200)', saved.status === 200 && saved.body.ok === true, JSON.stringify(saved));
+  check('board notes: read back exactly, line breaks and all', (await bsGet()).notes === text);
+  await bsPost({ action: 'pin', name: 'Amazon' });
+  const after = await bsGet();
+  check('board notes: pinning a merchant afterwards leaves them alone (and the pin is there)', after.notes === text && after.pinnedMerchants.includes('Amazon'), JSON.stringify(after));
+  await bsPost({ action: 'notes-set', text: '' });
+  check('board notes: clearing them saves an empty note', (await bsGet()).notes === '' && (await bsGet()).pinnedMerchants.includes('Amazon'));
+  await bsPost({ action: 'notes-set', text: 'x'.repeat(25000) });
+  check('board notes: capped at 20,000 characters', (await bsGet()).notes.length === 20000);
+}
 
 await t.close();
 let fail = 0;
