@@ -1530,8 +1530,9 @@ try {
     await yp.waitForSelector('#ynab-cfg-group', { state: 'visible' });
     const cfgVals = await yp.evaluate(() => ({ g: document.getElementById('ynab-cfg-group').value, bf: document.getElementById('ynab-cfg-bf').value, pd: document.getElementById('ynab-cfg-pd').value }));
     check('Settings > Configure YNAB Matching: defaults are Health / #blackFriday / #primeDay', cfgVals.g === 'Health' && cfgVals.bf === '#blackFriday' && cfgVals.pd === '#primeDay', JSON.stringify(cfgVals));
-    const catVals = await yp.evaluate(() => ({ bf: document.getElementById('ynab-cfg-bfcat').value, pd: document.getElementById('ynab-cfg-pdcat').value, bfLabel: document.querySelector('label[for="ynab-cfg-bfcat"]').textContent }));
-    check('…and the two category fields hold the names stored in the database', catVals.bf === 'Black Friday Deals' && catVals.pd === 'Prime Deals' && /Black Friday \/ Cyber Monday/.test(catVals.bfLabel), JSON.stringify(catVals));
+    const catVals = await yp.evaluate(() => ({ bf: document.getElementById('ynab-cfg-bfcat').value, pd: document.getElementById('ynab-cfg-pdcat').value, labels: [...document.querySelectorAll('#ynab-cfg-overlay label')].map((l) => l.textContent.trim()), placeholders: [...document.querySelectorAll('#ynab-cfg-overlay input')].map((i) => i.placeholder) }));
+    check('…and the two category fields hold the names stored in the database', catVals.bf === 'Black Friday Deals' && catVals.pd === 'Prime Deals', JSON.stringify(catVals));
+    check('YNAB Matching dialog: every label is in proper case ("Black Friday Category", "... Tag", "... Name")', JSON.stringify(catVals.labels) === JSON.stringify(['Category Group Name', 'Black Friday Tag', 'Prime Day Tag', 'Black Friday Category', 'Prime Day Category']) && catVals.placeholders.every((p) => p === p.replace(/\b[a-z]/g, (c) => c) && !/\bcategory name\b/.test(p)), JSON.stringify(catVals));
     await yp.locator('#ynab-cfg-bf').fill('BFRIDAY');
     await yp.locator('#ynab-cfg-save').click();
     await yp.waitForTimeout(1500);
@@ -1544,6 +1545,16 @@ try {
     await yp.locator('#ynab-cfg-bfcat').fill('Something Else');
     await yp.locator('#ynab-cfg-save').click(); await yp.waitForTimeout(1500);
     check('…changing the Black Friday category is saved to the database and drives the matching (now nothing matches: $0)', catPosts[catPosts.length - 1].bf === 'Something Else' && (await spent('Black Friday_' + Y)) === 0, JSON.stringify({ last: catPosts[catPosts.length - 1], bf: await spent('Black Friday_' + Y) }));
+    // selecting text with a drag that ends outside the dialog must not close it; only a click that begins on the backdrop does
+    await yp.locator('#settings-btn').click(); await yp.locator('#config-ynab').click();
+    await yp.waitForSelector('#ynab-cfg-group', { state: 'visible' });
+    const gb = await yp.locator('#ynab-cfg-group').boundingBox();
+    await yp.mouse.move(gb.x + 30, gb.y + gb.height / 2); await yp.mouse.down();
+    for (let k = 1; k <= 6; k++) await yp.mouse.move(gb.x + 30 - k * 40, gb.y + gb.height / 2 + k * 30);
+    await yp.mouse.up(); await yp.waitForTimeout(250);
+    check('YNAB Matching dialog: dragging to select text in a box and letting go outside the dialog does NOT close it', await yp.locator('#ynab-cfg-overlay').isVisible());
+    await yp.mouse.click(5, 300); await yp.waitForTimeout(250);
+    check('…while a plain click on the dark backdrop still closes it', !(await yp.locator('#ynab-cfg-overlay').isVisible()));
     await yc.close();
   }
 

@@ -3063,6 +3063,18 @@
   // start the board once all scripts (incl. the board itself) have parsed
   document.addEventListener("DOMContentLoaded", initBoardOnce);
 
+  // Dialogs (.scan-overlay) and the Inventory window (.inv-modal-ov) close when their dark backdrop is clicked. A click that
+  // STARTED inside the dialog -- dragging to select text in a box, released outside it -- is reported on the backdrop
+  // too, and used to close the dialog. Such a click is now swallowed before the dialog's own handler sees it.
+  (function guardBackdropClicks() {
+    let downOn = null;
+    document.addEventListener('pointerdown', (e) => { downOn = e.target; }, true);
+    document.addEventListener('click', (e) => {
+      const t = e.target, began = downOn; downOn = null;
+      if (began && t && t.nodeType === 1 && began !== t && (t.classList.contains('scan-overlay') || t.classList.contains('inv-modal-ov'))) { e.stopPropagation(); e.stopImmediatePropagation(); }
+    }, true);
+  })();
+
   // settings gear popout toggle
   (function () {
     const btn = document.getElementById('settings-btn');
@@ -11198,11 +11210,11 @@
           <div class="scan-modal-head"><span>YNAB Matching</span><button class="scan-close-btn" id="ynab-cfg-close" aria-label="Close">×</button></div>
           <div class="sh-hint">Spent adds up the category group below. Black Friday and Prime Day take, from the three months around them (Nov–Jan and May–Jul), the transactions that EITHER carry their tag in the Memo AND are in the category group, OR are in the category named for them below (a category name, not a group; leave blank to skip that way). The part of those in the category group leaves the ordinary month it was dated in.</div>
           <div class="snm-fields">
-            <div class="snm-field full"><label for="ynab-cfg-group">Category Group name</label><input id="ynab-cfg-group" type="text" autocomplete="off" placeholder="Health"></div>
-            <div class="snm-field"><label for="ynab-cfg-bf">Black Friday tag</label><input id="ynab-cfg-bf" type="text" autocomplete="off" placeholder="#blackFriday"></div>
-            <div class="snm-field"><label for="ynab-cfg-pd">Prime Day tag</label><input id="ynab-cfg-pd" type="text" autocomplete="off" placeholder="#primeDay"></div>
-            <div class="snm-field"><label for="ynab-cfg-bfcat">Black Friday / Cyber Monday category</label><input id="ynab-cfg-bfcat" type="text" autocomplete="off" placeholder="category name"></div>
-            <div class="snm-field"><label for="ynab-cfg-pdcat">Prime Day category</label><input id="ynab-cfg-pdcat" type="text" autocomplete="off" placeholder="category name"></div>
+            <div class="snm-field full"><label for="ynab-cfg-group">Category Group Name</label><input id="ynab-cfg-group" type="text" autocomplete="off" placeholder="Health"></div>
+            <div class="snm-field"><label for="ynab-cfg-bf">Black Friday Tag</label><input id="ynab-cfg-bf" type="text" autocomplete="off" placeholder="#blackFriday"></div>
+            <div class="snm-field"><label for="ynab-cfg-pd">Prime Day Tag</label><input id="ynab-cfg-pd" type="text" autocomplete="off" placeholder="#primeDay"></div>
+            <div class="snm-field"><label for="ynab-cfg-bfcat">Black Friday Category</label><input id="ynab-cfg-bfcat" type="text" autocomplete="off" placeholder="Category Name"></div>
+            <div class="snm-field"><label for="ynab-cfg-pdcat">Prime Day Category</label><input id="ynab-cfg-pdcat" type="text" autocomplete="off" placeholder="Category Name"></div>
           </div>
           <div class="snm-footer">
             <button type="button" class="snm-cancel" id="ynab-cfg-cancel">Cancel</button>
