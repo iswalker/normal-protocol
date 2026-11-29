@@ -2093,6 +2093,49 @@ try {
     const single = await pg.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
     check('Using the handle of an item that is NOT selected clears the selection and gives the ordinary menu', (await sel(pg)).length === 0 && single.includes('Add Autoship') && !single.includes('2 items selected'), JSON.stringify(single));
     await pg.keyboard.press('Escape'); await pg.mouse.click(700, 5); await pg.waitForTimeout(200);
+    // "New Order" from the bulk menu: takes the source order's Preemptive setting, clears the selection, scrolls to the new order
+    {
+      const preBtn = (id) => pg.evaluate((i) => document.querySelector('.shipment[data-id="' + i + '"] > .ship-head > .ship-preempt').classList.contains('is-on'), id);
+      const ships = () => pg.evaluate(() => [...document.querySelectorAll('.shipment')].map((s) => s.dataset.id));
+      const bulkNewOrder = async (verb, ids) => {
+        const b0 = await box(pg, ids[0]), b1 = await box(pg, ids[ids.length - 1]);
+        await dragRect(8, b0.y + b0.height / 2, b0.x + b0.width / 2, b1.y + b1.height - 3);
+        await pg.mouse.move(700, 5); await pg.waitForTimeout(300);
+        await openGripMenu0(ids[0]);
+        if (!(await pg.locator('.ship-ctx-menu').count())) { await pg.waitForTimeout(400); await openGripMenu0(ids[0]); }
+        await pg.waitForSelector('.ship-ctx-menu', { timeout: 5000 });
+        await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: verb }).filter({ has: pg.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+        await pg.waitForTimeout(150);
+      };
+      const preO1 = () => pg.locator('.shipment[data-id="ms_o1"] > .ship-head > .ship-preempt');
+      if (!(await preBtn('ms_o1'))) { await preO1().click(); await pg.waitForTimeout(300); }
+      const known = await ships();
+      await bulkNewOrder('Move to', ['ms_a1', 'ms_a2']);
+      const flashed = await pg.evaluate(() => !!document.querySelector('.shipment.warn-flash'));
+      await pg.waitForTimeout(900);
+      const created1 = (await ships()).find((s) => !known.includes(s));
+      const st1 = await pg.evaluate((id) => { const s = document.querySelector('.shipment[data-id="' + id + '"]'), r = s.getBoundingClientRect(); return { cards: [...s.querySelectorAll(':scope > .ship-body > .card')].map((c) => c.dataset.id), inView: r.top >= 0 && r.bottom <= innerHeight + 2 }; }, created1);
+      check('New Order (bulk Move): the new order is Preemptive because the source order was', !!created1 && (await preBtn(created1)) === true && (await preBtn('ms_o1')) === true, String(created1));
+      check('…it holds the moved items, the selection is cleared, and the board has scrolled to it (in view, flashed)', JSON.stringify(st1.cards) === JSON.stringify(['ms_a1', 'ms_a2']) && (await sel(pg)).length === 0 && st1.inView && flashed, JSON.stringify({ st1, flashed }));
+      // source NOT preemptive -> the new order is not either
+      await preO1().click(); await pg.waitForTimeout(300);
+      const known2 = await ships();
+      await bulkNewOrder('Copy to', ['ms_a3']);
+      await pg.waitForTimeout(900);
+      const created2 = (await ships()).find((s) => !known2.includes(s));
+      check('New Order (bulk Copy): the source order is not Preemptive, so neither is the new one', !!created2 && (await preBtn('ms_o1')) === false && (await preBtn(created2)) === false && (await sel(pg)).length === 0, String(created2));
+      const savedPre = model.orders.find((o) => o.order_id === created1);
+      check('…and the new order has its Preemptive flag saved', !!savedPre && Number(savedPre.preemptive) === 1, JSON.stringify(savedPre));
+      // single-item menu: same rules
+      await preO1().click(); await pg.waitForTimeout(300); // on again
+      const known3 = await ships();
+      await pg.evaluate(() => document.querySelector('.card[data-id="ms_a3"] [data-act="open-card-menu"]').click());
+      await pg.waitForSelector('.ship-ctx-menu');
+      await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+      await pg.waitForTimeout(1000);
+      const created3 = (await ships()).find((s) => !known3.includes(s));
+      check('New Order (single item menu): inherits Preemptive on and the board scrolls to it', !!created3 && (await preBtn(created3)) === true && await pg.evaluate((id) => { const r = document.querySelector('.shipment[data-id="' + id + '"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 2; }, created3), String(created3));
+    }
     // Escape and a click on empty space clear it; bulk delete
     const c1 = await box(pg, 'ms_a1');
     await pg.mouse.move(8, c1.y + c1.height / 2); await pg.mouse.down(); await pg.mouse.move(c1.x + 40, c1.y + c1.height / 2 + 3, { steps: 5 }); await pg.mouse.up();

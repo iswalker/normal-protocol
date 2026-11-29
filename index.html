@@ -4738,6 +4738,27 @@
     }
   }
 
+  // A "New Order" made from the item menus (Move to / Copy to > New Order). It starts as a sibling of the order the
+  // items came from, so it takes that order's Launch Preemptively setting (on if the source's was, else off -- worked out
+  // BEFORE the items leave it, in wantPreempt), and then the board scrolls to it. Called once the items are in.
+  function finishNewOrder(newEl) {
+    const s = STATE.shipmentData[newEl.dataset.id];
+    if (s && typeof newEl._wantPreempt === 'boolean') {
+      const want = newEl._wantPreempt;
+      delete newEl._wantPreempt;
+      // stored only when it differs from what the order's own dates imply (see toggleShipPreempt); a pinned column has no automatic state
+      s.preemptive = newEl.closest('.month--pseudo') ? (want ? true : null) : (want === shipAutoPreemptive(newEl) ? null : want);
+      recalcAll(); persist();
+    }
+    requestAnimationFrame(() => {
+      scrollElementIntoBoardView(newEl);
+      newEl.classList.remove('warn-flash');
+      void newEl.offsetWidth;
+      newEl.classList.add('warn-flash');
+      setTimeout(() => newEl.classList.remove('warn-flash'), 1500);
+    });
+  }
+
   // Bumped by every recalc: the Needs Attention rows are a pure function of the
   // board's data (the filter only chooses which to show), so renderWarnings can
   // reuse its last computation until this moves (see renderWarnings(reuse)).
@@ -10104,6 +10125,7 @@
       const sid = uid('s_');
       STATE.shipmentData[sid] = { name: src.name || '', notes: src.notes || '', ...(src.stage ? { stage: src.stage } : {}) };
       const newEl = el(shipmentHTML({ type: 'shipment', id: sid, cards: [] }));
+      newEl._wantPreempt = cur ? isShipPreemptive(cur) : false;
       const list = monthEl.querySelector(':scope > .month-list');
       if (cur) cur.after(newEl); else list.prepend(newEl);
       makeShipSortable(newEl.querySelector('.ship-body'));
@@ -10122,7 +10144,12 @@
         const target = sel.value === 'new' ? 'new' : ships[Number(sel.value)];
         if (!target) return;
         closeCtxMenu();
-        action(target === 'new' ? newOrderLikeClicked() : target);
+        if (target === 'new') {
+          const newEl = newOrderLikeClicked();
+          action(newEl);
+          clearSelection(); // (the lot has been dealt with)
+          finishNewOrder(newEl);
+        } else action(target);
       });
       row.append(cap, sel);
       return row;
@@ -10361,6 +10388,7 @@
         const sid = uid('s_');
         STATE.shipmentData[sid] = { name: src.name || '', notes: src.notes || '', ...(src.stage ? { stage: src.stage } : {}) };
         const newEl = el(shipmentHTML({ type: 'shipment', id: sid, cards: [] }));
+        newEl._wantPreempt = curShipEl ? isShipPreemptive(curShipEl) : false;
         const list = monthEl.querySelector(':scope > .month-list');
         if (curShipEl) curShipEl.after(newEl); else list.prepend(newEl);
         makeShipSortable(newEl.querySelector('.ship-body'));
@@ -10383,7 +10411,11 @@
           const target = sel.value === 'new' ? 'new' : ships[Number(sel.value)];
           if (!target) return;
           closeCtxMenu();
-          action(target === 'new' ? newOrderLikeCurrent() : target);
+          if (target === 'new') {
+            const newEl = newOrderLikeCurrent();
+            action(newEl);
+            finishNewOrder(newEl);
+          } else action(target);
         });
         row.append(cap, sel);
         return row;
