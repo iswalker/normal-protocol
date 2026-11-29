@@ -1469,6 +1469,63 @@ try {
     await rc.close();
   }
 
+  // ── "Mark as Received" on one item: logs its receipt, moves a recurring series on, takes it off the board ──
+  {
+    const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const rp = await rc.newPage();
+    const logged = [], patched = [], cons = [];
+    rp.on('console', (m) => cons.push(m.text())); rp.on('pageerror', (e) => cons.push('PAGEERR ' + e));
+    const rBody = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [{ order_id: 'o_e', month: M0.month, year: M0.year, merchant: 'Evvy Co', position: 1, status: 'Staged', notes: null }],
+      items: [
+        card('oi_ev', 'o_e', M0, 1, 1, 'Evvy', { price_per_bottle: 10, order_qty_bottles: 2, recur: 6 }),
+        card('oi_plain', 'o_e', M0, 1, 2, 'Plainy', { price_per_bottle: 5, order_qty_bottles: 1 }),
+      ],
+    };
+    const rItems = [{ id: 31, name: 'Evvy', bottle_size: 60, daily_dose: 1 }, { id: 32, name: 'Plainy', bottle_size: 30, daily_dose: 1 }];
+    const rLog = [{ id: 31, item: 'Evvy', type: 'Reset', amount: 10, logged_on: iso(now), order_id: null }, { id: 32, item: 'Plainy', type: 'Reset', amount: 10, logged_on: iso(now), order_id: null }];
+    await rp.route('**/api/orders', (r) => { if (r.request().method() === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rBody) }); patched.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, updated_at: 'e' + patched.length, prev_updated_at: 'e' }) }); });
+    await rp.route('**/api/inventory-items', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rItems) }));
+    await rp.route((u) => new URL(u).pathname === '/api/inventory', (r) => {
+      const m = r.request().method();
+      if (m === 'POST') { logged.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
+      if (m === 'GET' && !r.request().url().includes('order_id=')) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rLog) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: m === 'GET' ? '[]' : '{"ok":true}' });
+    });
+    await rp.goto(base, { waitUntil: 'load' });
+    await rp.waitForSelector('.card[data-id="oi_ev"]', { state: 'attached', timeout: 15000 });
+    await rp.waitForTimeout(1500);
+    const before = await rp.evaluate(() => { const g = [...document.querySelectorAll('.card[data-id]')].filter((c) => c.dataset.ghostOf === 'oi_ev'); return { n: g.length, ghostMonths: g.map((c) => c.closest('.month').dataset.id) }; });
+    await rp.evaluate(() => document.querySelector('.card[data-id="oi_ev"] [data-act="open-card-menu"]').click());
+    await rp.waitForSelector('.ship-ctx-menu');
+    const items = await rp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
+    check('Mark as Received: the item menu lists it right under Delete', items[0] === 'Delete' && items[1] === 'Mark as Received', JSON.stringify(items.slice(0, 4)));
+    check('...and the recurring item has later projections to hand the series to', before.n >= 1, JSON.stringify(before));
+    await rp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Mark as Received' }).click();
+    await rp.waitForSelector('#recv-confirm-body tr .rc-after', { timeout: 10000 });
+    const prev = await rp.evaluate(() => Object.fromEntries([...document.querySelectorAll('#recv-confirm-body tr')].map((tr) => [tr.querySelector('.rc-name')?.textContent.trim(), tr.querySelector('.rc-after')?.textContent.split(/ +/).join(' ').trim()])));
+    check('Mark as Received: the Confirm Receive preview shows just that item (2 bottles of 60: 10 -> 130)', JSON.stringify(Object.keys(prev)) === JSON.stringify(['Evvy']) && /130/.test(prev.Evvy || ''), JSON.stringify(prev));
+    check('...and nothing has happened yet while it is open', (await rp.locator('.card[data-id="oi_ev"]').count()) === 1);
+    await rp.locator('#recv-confirm-approve-btn').click();
+    await rp.waitForTimeout(900);
+    const after = await rp.evaluate(() => ({ evGone: !document.querySelector('.card[data-id="oi_ev"]'), plain: !!document.querySelector('.card[data-id="oi_plain"]'), plainInOrder: document.querySelector('.card[data-id="oi_plain"]')?.closest('.shipment')?.dataset.id }));
+    check('Mark as Received: the item leaves the board and the rest of its order stays', after.evGone && after.plain && after.plainInOrder === 'o_e', JSON.stringify(after));
+    const newRoot = await rp.evaluate((ghostMonths) => { const m = document.querySelector('.month[data-id="' + ghostMonths[0] + '"]'); return [...m.querySelectorAll('.card[data-id]')].filter((c) => !c.dataset.ghostOf && /Evvy/.test(c.textContent)).length; }, before.ghostMonths);
+    check('...and the series moved on: the next copy (6 months out) is now the real item, no longer a projection', newRoot === 1, String(newRoot));
+    const rcv = logged.find((l) => l.item === 'Evvy' && l.type === 'Received');
+    check('...inventory logs a Received of 120 for Evvy, under the item own id', !!rcv && rcv.amount === 120 && rcv.order_id === 'oi_ev', JSON.stringify(logged) + ' | ' + cons.slice(-8).join(' ; '));
+    check('...and only that item was logged (not the rest of the order)', logged.every((l) => l.item === 'Evvy'), JSON.stringify(logged));
+    check('...and it is saved', patched.length > 0 && patched.some((p) => JSON.stringify(p).includes('oi_ev')), String(patched.length));
+    await rp.evaluate(() => document.querySelector('.card[data-id="oi_plain"] [data-act="open-card-menu"]').click());
+    await rp.waitForSelector('.ship-ctx-menu');
+    await rp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Mark as Received' }).click();
+    await rp.waitForSelector('#recv-confirm-body tr');
+    await rp.locator('#recv-confirm-cancel-btn').click(); await rp.waitForTimeout(400);
+    check('Mark as Received: Cancel leaves the item and the inventory log alone', (await rp.locator('.card[data-id="oi_plain"]').count()) === 1 && !logged.some((l) => l.item === 'Plainy'));
+    await rc.close();
+  }
+
   // ── Black Friday / Prime Day: Spent comes from YNAB memo tags, and the settings dialog controls them ──
   {
     const Y = now.getMonth() <= 10 ? now.getFullYear() : now.getFullYear() + 1; // year of the next Nov

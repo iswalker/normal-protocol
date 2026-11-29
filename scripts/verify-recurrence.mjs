@@ -292,6 +292,59 @@ try {
   }
 
   {
+    // "Add End Date" from the item menu: a month dropdown ("Continue Through"), saved with the item; a * after "ev N mo" marks it
+    const { ctx, page } = await fresh();
+    let s = await series(page);
+    const total = s.length;
+    const menuItems = async () => {
+      await page.evaluate(() => document.querySelector('.card[data-id="oi_root"] [data-act="open-card-menu"]').click());
+      await page.waitForSelector('.ship-ctx-menu');
+      return page.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
+    };
+    let items = await menuItems();
+    const ai = items.indexOf('Add Autoship');
+    check('End Date: a recurring item\'s menu has "Add End Date" right above "Add Autoship"', ai > 0 && items[ai - 1] === 'Add End Date', JSON.stringify(items));
+    check('End Date: ...and a ghost (projection) has no such entry', await (async () => { await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await page.waitForTimeout(200); await page.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), s[1].id); await page.waitForSelector('.ship-ctx-menu'); const it = await page.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim())); await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await page.waitForTimeout(200); return !it.includes('Add End Date') && !it.includes('Edit End Date'); })());
+    await menuItems();
+    await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add End Date' }).click();
+    await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    const dlg = await page.evaluate(() => ({ label: document.querySelector('#series-end-overlay label').textContent, first: document.querySelector('#series-end-month option:nth-child(2)').textContent, cleared: document.getElementById('series-end-clear').style.display === 'none' }));
+    check('End Date: the dialog offers "Continue Through" with a month dropdown (starting at the item\'s own month), no Clear yet', dlg.label === 'Continue Through' && dlg.first.startsWith(lab(0)) && dlg.cleared, JSON.stringify(dlg));
+    await page.selectOption('#series-end-month', { index: 4 }); // +3 months
+    await page.click('#series-end-save');
+    await settle(page);
+    s = await series(page);
+    check('End Date: choosing a month lets the series recur in it but not after (root + 3 more)', s.length === 4 && s[3].mi - s[0].mi === 3, JSON.stringify(s.map((c) => c.mi)));
+    check('...it is written to the item\'s note (Ends after <month>) and saved to the database', (await rootNotes(page)) === 'Ends after ' + lab(3) && dbItems().some((i) => String(i.notes || '').startsWith('Ends after ' + lab(3))), JSON.stringify({ n: await rootNotes(page), db: dbItems().map((i) => i.notes) }));
+    const star = await page.evaluate(() => { const b = document.querySelector('.card[data-id="oi_root"] .recur-end'); return { shown: getComputedStyle(b).display !== 'none', title: b.title, text: b.textContent }; });
+    check('End Date: a * appears after "ev N mo", and hovering it names the month', star.shown && star.text === '*' && star.title.includes(lab(3)), JSON.stringify(star));
+    check('...and the projections carry it too', (await series(page)).every((c) => c.notes === 'Ends after ' + lab(3)));
+    await page.click('.card[data-id="oi_root"] .recur-end');
+    await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    const re = await page.evaluate(() => ({ sel: document.getElementById('series-end-month').selectedOptions[0].textContent, clear: document.getElementById('series-end-clear').style.display !== 'none' }));
+    check('End Date: clicking the * opens the dialog on the current end, with Clear End Date', re.sel.startsWith(lab(3)) && re.clear, JSON.stringify(re));
+    await page.click('#series-end-clear');
+    await settle(page);
+    s = await series(page);
+    check('End Date: Clear End Date puts the series back to indefinite, note and * gone', s.length === total && (await rootNotes(page)) === '' && !(await page.evaluate(() => getComputedStyle(document.querySelector('.card[data-id="oi_root"] .recur-end')).display !== 'none')), JSON.stringify({ n: s.length, total }));
+    items = await menuItems();
+    check('End Date: the menu says "Add End Date" again after clearing', items.includes('Add End Date') && !items.includes('Edit End Date'), JSON.stringify(items.slice(0, 5)));
+    await page.keyboard.press('Escape'); await page.mouse.click(5, 5);
+    // an end already in place reads "Edit End Date"; text typed in the note keeps its place
+    await page.click('.card[data-id="oi_root"] .card-notes');
+    await page.keyboard.type('Buy in bulk'); await blur(page); await settle(page);
+    await menuItems();
+    await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add End Date' }).click();
+    await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    await page.selectOption('#series-end-month', { index: 2 });
+    await page.keyboard.press('Enter'); await settle(page);
+    check('End Date: Enter saves; existing note text stays after the prefix', (await rootNotes(page)) === 'Ends after ' + lab(1) + '.  Buy in bulk' && (await series(page)).length === 2, JSON.stringify(await rootNotes(page)));
+    await menuItems();
+    check('End Date: with one set the item menu reads "Edit End Date"', (await page.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()))).includes('Edit End Date'));
+    await ctx.close();
+  }
+
+  {
     // an every-2-months series: the label is the last occurrence, not the deleted month
     const { ctx, page } = await fresh((b) => { b.items[0].recur = 2; });
     let s = await series(page);

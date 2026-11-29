@@ -815,6 +815,12 @@
       width: 100%; box-sizing: border-box;
     }
     .snm-field input:focus { border-color: var(--teal); }
+    .snm-field select {
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px;
+      font-size: 13px; font-family: inherit; background: #fff; color: var(--ink); outline: none;
+      width: 100%; box-sizing: border-box;
+    }
+    .snm-field select:focus { border-color: var(--teal); }
     .snm-field.full { grid-column: 1 / -1; }
     @media (max-width: 480px) {
       .snm-fields { grid-template-columns: 1fr; }
@@ -1990,6 +1996,10 @@
     #tab-board .recur-ctl-n::-webkit-inner-spin-button,
     #tab-board .recur-ctl-n::-webkit-outer-spin-button { display: none; }
     #tab-board .recur-ctl-n:focus { outline: 1px solid var(--accent); border-color: transparent; outline-offset: 0; }
+    /* the * after "ev N mo": this series has an end date (hover for the month, click to change / clear it) */
+    #tab-board .recur-end { display: none; border: 0; background: none; padding: 0 1px; margin: 0; font: inherit; font-weight: 700; color: var(--teal); cursor: pointer; line-height: 1; }
+    #tab-board .recur-end.is-on { display: inline; }
+    #tab-board .card--ghost .recur-end { cursor: default; }
     /* card notes field — sits after the toggle, at card-end's trailing edge */
     #tab-board .card-notes {
       flex: 1 1 0; min-width: 80px; font-size: 12px; color: #222; padding-left: 10px;
@@ -3960,7 +3970,7 @@
         </div>
         <div class="card-end">
           <button class="incl-toggle" data-act="toggle-include" title="Count this item in the month's Planned total" aria-label="Count in Planned total"><span class="sw"><i></i></span></button>
-          <span class="recur-ctl" title="Repeat every N months">ev<input class="recur-ctl-n" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="—" value="${c.recur || ''}"${isGhost ? ' disabled' : ''}>mo</span>
+          <span class="recur-ctl" title="Repeat every N months">ev<input class="recur-ctl-n" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="—" value="${c.recur || ''}"${isGhost ? ' disabled' : ''}>mo<button type="button" class="recur-end" data-act="edit-series-end" aria-label="Series end date">*</button></span>
           <button type="button" class="card-grip block-grip" data-act="open-card-menu" title="Drag to reorder, or open menu" aria-label="Card menu">${ICON.menu}</button>
           <button class="notes-toggle" data-act="toggle-notes" title="Notes" aria-label="Toggle notes">${ICON.notes}</button>
           <span class="card-notes" contenteditable="true" spellcheck="false" placeholder="notes...">${esc(c.notes || '')}</span>
@@ -4182,6 +4192,16 @@
     const compact = board.classList.contains('layout-compact');
     const df = compact ? SB.fmtDateShort : SB.fmtDate;
 
+    { // the series' end date (the "Ends after ..." note prefix), marked by a * after "ev N mo"
+      const endBtn = cardEl.querySelector('.recur-end');
+      if (endBtn) {
+        const m = c.recur ? SERIES_END_RE.exec(c.notes || '') : null;
+        const label = m ? m[1].slice(0, 1).toUpperCase() + m[1].slice(1).toLowerCase() + (m[2] ? ' ' + m[2] : '') : '';
+        endBtn.classList.toggle('is-on', !!m);
+        const title = m ? 'Continues through ' + label + (c.ghostOf ? '' : ' \u2014 click to change or clear') : '';
+        if (endBtn.title !== title) endBtn.title = title;
+      }
+    }
     cardEl.classList.toggle('tier-reorder', hasInv && tier === 'ok' && r.curDaysLeft > 0 && r.curDaysLeft <= 45);
     cardEl.classList.toggle('tier-soon', tier === 'soon');
     cardEl.classList.toggle('tier-out', tier === 'out');
@@ -6891,6 +6911,78 @@
     cardEl.classList.toggle('notes-open', !!text.trim());
   }
 
+  // ── "Add End Date" / the * after "ev N mo": a dialog with a month dropdown ("Continue Through"). The end is the same
+  // "Ends after <Mon>" note prefix that deleting a projection writes (see planEndSeries) -- so it is saved with the item's
+  // notes, projections stop (or resume) at it, and the series' next live copy inherits it.
+  let endOv = null;
+  function openSeriesEndDialog(cardId) {
+    const clicked = STATE.cardData[cardId];
+    if (!clicked) return;
+    const rootId = clicked.ghostOf && STATE.cardData[clicked.ghostOf] && !STATE.cardData[clicked.ghostOf].ghostOf ? clicked.ghostOf : cardId;
+    const root = STATE.cardData[rootId];
+    if (!root || root.ghostOf || !root.recur) return;
+    const rootMi = findCardLocation(rootId).monthIdx;
+    const rootOrd = rootMi >= 0 ? monthOrd(rootMi) : null;
+    if (rootOrd == null) return;
+    if (!endOv) {
+      endOv = document.createElement('div');
+      endOv.id = 'series-end-overlay'; endOv.className = 'scan-overlay'; endOv.style.display = 'none';
+      endOv.innerHTML = `
+        <div class="scan-modal">
+          <div class="scan-modal-head">
+            <span>End Date \u2014 <span id="series-end-name"></span></span>
+            <button class="scan-close-btn" id="series-end-close">\u00d7</button>
+          </div>
+          <div class="snm-fields">
+            <div class="snm-field full"><label for="series-end-month">Continue Through</label><select id="series-end-month"></select></div>
+          </div>
+          <div class="scan-status-msg" id="series-end-msg"></div>
+          <div class="snm-footer">
+            <button class="autoship-clear-btn" id="series-end-clear" style="display:none">Clear End Date</button>
+            <button class="snm-cancel" id="series-end-cancel">Cancel</button>
+            <button class="snm-confirm" id="series-end-save">Save</button>
+          </div>
+        </div>`;
+      document.body.appendChild(endOv);
+    }
+    const sel = endOv.querySelector('#series-end-month');
+    const cur = seriesEndOrd(root, rootOrd);
+    const opts = [];
+    for (let o = rootOrd; o <= rootOrd + MAX_RECUR_MONTHS; o++) opts.push(o);
+    if (cur != null && !opts.includes(cur)) opts.push(cur);
+    sel.innerHTML = '<option value="">Month</option>' + opts.map((o) => `<option value="${o}">${MONTH_NAMES[o % 12]} '${String(Math.floor(o / 12)).slice(-2)}</option>`).join('');
+    sel.value = cur != null ? String(cur) : '';
+    endOv.querySelector('#series-end-name').textContent = root.name || 'Item';
+    endOv.querySelector('#series-end-clear').style.display = cur != null ? '' : 'none';
+    endOv.querySelector('#series-end-msg').textContent = '';
+    endOv.style.display = 'flex';
+    const close = () => { endOv.style.display = 'none'; document.removeEventListener('keydown', onKey); };
+    const apply = (label) => {
+      const r = STATE.cardData[rootId];
+      if (!r) return close();
+      r.notes = withSeriesEnd(r.notes, label);
+      showCardNotes(rootId);
+      propagateFieldToGhosts(rootId, 'notes', r.notes); // the projections still ahead carry it too
+      syncGhosts(rootId);                               // and any past the new end go (or the ones it now allows appear)
+      persist();
+      close();
+    };
+    const onSave = () => {
+      if (sel.value === '') { endOv.querySelector('#series-end-msg').textContent = 'Pick the last month this item should recur in.'; return; }
+      const o = Number(sel.value);
+      apply(MONTH_NAMES[o % 12] + (o - rootOrd >= 12 ? ' ' + Math.floor(o / 12) : '')); // (a year only when "Dec" alone would be ambiguous)
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+      else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); onSave(); }
+    };
+    const bind = (id, fn) => { const b = endOv.querySelector(id); b.onclick = fn; };
+    bind('#series-end-close', close); bind('#series-end-cancel', close); bind('#series-end-save', onSave); bind('#series-end-clear', () => apply(''));
+    endOv.onclick = (e) => { if (e.target === endOv) close(); };
+    document.addEventListener('keydown', onKey);
+    setTimeout(() => sel.focus(), 50);
+  }
+
   // What deleting this projection would do, or null when it isn't a pure
   // projection (a real placed order, or no longer linked to a live root).
   function planEndSeries(ghostId) {
@@ -6979,6 +7071,34 @@
     }
     removeCards([id]);
     recalcAll(); persist();
+  }
+
+  // "Mark as Received" on ONE item: the Receive flow of a whole order (confirm the On Hand change, log it, move a recurring
+  // series on, clear it off the board), for just this item. A recurring "ev 6 mo" item in January hands the series to its
+  // July copy and leaves the board; its Inventory receipt is logged under the item's own id, and -- if the order had already
+  // been placed -- the item's "Ordered" row in that order is zeroed so the quantity is not counted twice.
+  function receiveCard(cardEl) {
+    const id = cardEl.dataset.id, c = STATE.cardData[id];
+    if (!c || c.name === '__divider__') return;
+    const shipEl = cardEl.closest('.shipment');
+    const shipId = shipEl ? shipEl.dataset.id : '';
+    const placed = !!(shipEl && (STATE.shipmentData[shipId] || {}).stage);
+    const rec = { name: c.name || '', bottleSize: c.bottleSize || 0, qty: Number(c.qty) || 0, price: c.price, dose: c.dose, loggedOn: c.loggedOn, untracked: !!c.untracked };
+    const InvW = window.InventoryWriter;
+    const commit = () => {
+      if (!c.ghostOf && c.recur) {
+        promoteFirstGhost(id); // the earliest later copy becomes the series' live item
+        // (the old root is now a projection of the new one, so the series' own sync may already have dropped it)
+        if (STATE.cardData[id] && !STATE.cardData[id].ghostOf) cleanGhostsForSource(id); // (no later copy to hand over to: the series ends here)
+      }
+      removeCards([id]);
+      // a placed order whose last item arrived is done; a staged one stays (an empty order is a placeholder there)
+      if (placed && shipEl && !shipEl.querySelector(':scope > .ship-body > .card[data-id]')) { shipEl.remove(); delete STATE.shipmentData[shipId]; }
+      recalcAll(); persist();
+      if (InvW && InvW.receiveItem && !rec.untracked) InvW.receiveItem({ shipId: placed ? shipId : '', cardId: id, card: rec });
+    };
+    if (InvW && InvW.confirmReceive) InvW.confirmReceive({ orderId: id, merchantName: rec.name || 'Item', cards: rec.untracked ? [] : [rec] }).then((ok) => { if (ok) commit(); });
+    else commit();
   }
 
   // Shared by deleteShipment (the context menu's Delete item) and the
@@ -8535,6 +8655,12 @@
       e.stopPropagation();
       if (activeCtxMenu && activeCtxMenu._forBtn === act) { closeCtxMenu(); return; }
       openMonthOrderSummary(act);
+      return;
+    }
+    if (a === 'edit-series-end') {
+      e.preventDefault(); e.stopPropagation();
+      const cardEl = act.closest('.card[data-id]');
+      if (cardEl && !cardEl.classList.contains('card--ghost')) openSeriesEndDialog(cardEl.dataset.id);
       return;
     }
     if (a === 'open-autoship-link') {
@@ -10450,6 +10576,7 @@
         // opener (the card-grip button) replaced it, so the action itself
         // moved here as its own leading section instead.
         menu.appendChild(ctxItem('Delete', false, () => deleteCard(cardEl), 'ctx-danger'));
+        menu.appendChild(ctxItem('Mark as Received', !cData.name || cData.name === '__divider__', () => receiveCard(cardEl)));
         menu.appendChild(ctxDivider());
         // Two unrelated cards for the same item never share a link, and
         // this one's own recurring ghosts inherit it via syncGhosts, same
@@ -10459,6 +10586,8 @@
         // now (see isGhostCard above).
         const rootData = autoshipSourceOf(cardEl.dataset.id, cData);
         const autoshipDisabled = !cData.name || cData.name === '__divider__';
+        // a recurring item (its live copy, not a projection) can be given a last month
+        if (cData.recur && !cData.ghostOf) menu.appendChild(ctxItem(SERIES_END_RE.test(cData.notes || '') ? 'Edit End Date' : 'Add End Date', false, () => openSeriesEndDialog(cardEl.dataset.id)));
         menu.appendChild(ctxItem(
           rootData.autoshipLink ? 'Edit Autoship' : 'Add Autoship',
           autoshipDisabled,
@@ -11347,6 +11476,28 @@
     return 0; // negative Price (credit/discount) -- no on-hand change
   }
 
+  // ONE item received (the board's "Mark as Received"). Logs its receipt dated today under its own id, so it is counted
+  // once however its order is later handled. If the item sat in an order that was already placed, that order's "Ordered"
+  // row for it (matched by item, preferring the one with the same amount) is zeroed -- it has been replaced by this receipt.
+  async function receiveItem({ shipId, cardId, card }) {
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    try {
+      const key = String(card.name || '').trim().toLowerCase();
+      const delta = receiveDelta(card);
+      if (shipId && key) {
+        const r = await fetch('/api/inventory?order_id=' + encodeURIComponent(shipId));
+        const rows = r.ok ? await r.json() : [];
+        const mine = rows.filter((row) => (row.type || '').toLowerCase() === 'ordered' && String(row.item || '').trim().toLowerCase() === key);
+        const row = mine.find((x) => Number(x.amount) === delta) || mine[0];
+        if (row) await fetch('/api/inventory?id=' + encodeURIComponent(row.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: 0 }) });
+      }
+      if (card.name && card.qty > 0) await postToTurso({ item: card.name, amount: delta, type: 'Received', logged_on: today, order_id: cardId });
+      await fetchLogAndApply();
+    } catch (e) {
+      console.error('[Inventory] receiveItem failed:', e.message);
+    }
+  }
+
   async function writeShipment({ orderId, cards, newStage, oldStage }) {
     if (!newStage) return;
     // LOCAL date -- toISOString() alone is UTC, which from ~8pm Eastern is already tomorrow
@@ -11953,7 +12104,7 @@
   });
 
   // Exposed so the board's set-stage handler and Inventory tab can use these
-  window.InventoryWriter = { writeShipment, run, writeBarcodeToTurso, addItemToTurso, syncBoard, confirmReceive, openAutoshipModal };
+  window.InventoryWriter = { writeShipment, receiveItem, run, writeBarcodeToTurso, addItemToTurso, syncBoard, confirmReceive, openAutoshipModal };
 })();
 </script>
 
