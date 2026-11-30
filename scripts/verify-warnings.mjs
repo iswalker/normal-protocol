@@ -1500,7 +1500,7 @@ try {
     const menu = async (id) => { await rp.evaluate((i) => document.querySelector('.card[data-id="' + i + '"] [data-act="open-card-menu"]').click(), id); await rp.waitForSelector('.ship-ctx-menu'); return rp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => ({ t: e.textContent.trim(), off: e.classList.contains('ctx-disabled') }))); };
     const closeMenu = async () => { await rp.keyboard.press('Escape'); await rp.mouse.click(5, 5); await rp.waitForTimeout(200); };
     let items = await menu('oi_plain');
-    check('Punt: a NON-recurring item has Punt greyed out (nothing to kick it to)', items[1].t === 'Punt' && items[1].off, JSON.stringify(items.slice(0, 3)));
+    check('Punt: a NON-recurring item has no Punt entry at all', !items.some((i) => i.t === 'Punt'), JSON.stringify(items.slice(0, 3)));
     await closeMenu();
     items = await menu('oi_ev');
     check('Punt: a recurring item lists Punt right under Delete, enabled', items[0].t === 'Delete' && items[1].t === 'Punt' && !items[1].off && !items.some((i) => /Mark as Received/.test(i.t)), JSON.stringify(items.slice(0, 3)));

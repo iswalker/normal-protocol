@@ -10575,8 +10575,8 @@
         // opener (the card-grip button) replaced it, so the action itself
         // moved here as its own leading section instead.
         menu.appendChild(ctxItem('Delete', false, () => deleteCard(cardEl), 'ctx-danger'));
-        // (only a recurring item's live copy with a later occurrence to be kicked to)
-        menu.appendChild(ctxItem('Punt', !(cData.recur && !cData.ghostOf && hasLaterCopy(cardEl.dataset.id)), () => puntCard(cardEl)));
+        // only a recurring item's live copy has it; greyed out when the series has no later occurrence to kick it to
+        if (cData.recur && !cData.ghostOf) menu.appendChild(ctxItem('Punt', !hasLaterCopy(cardEl.dataset.id), () => puntCard(cardEl)));
         menu.appendChild(ctxDivider());
         // Two unrelated cards for the same item never share a link, and
         // this one's own recurring ghosts inherit it via syncGhosts, same
