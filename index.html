@@ -12583,6 +12583,13 @@
       if (mode !== 'bottles') parsed = Math.round(parsed * 10) / 10;
       const newCaps  = mode === 'bottles' && bs > 0 ? parsed * bs : parsed;
       const itemName = (itemMap[key] || {}).name || key;
+      // A changed On Hand moves the run-out, same as a dose edit: until the board has re-read it (when Inventory
+      // closes), this item's numbers there show a spinner instead of the old figures
+      const onHandMoves = Math.abs(newCaps - caps) > 1e-9;
+      if (onHandMoves) {
+        (window._INV_STALE_ITEMS = window._INV_STALE_ITEMS || new Set()).add(itemName);
+        window.SupplementBoard?.setItemLoading?.(itemName, true);
+      }
       // Optimistic in-place update — no stutter
       refreshRow(key, newCaps, today, itemMap);
       try {
@@ -12592,8 +12599,11 @@
           body: JSON.stringify({ item: itemName, amount: newCaps, type: 'Reset', logged_on: today }),
         });
         if (r.ok) cacheLogRow({ item: itemName, amount: newCaps, type: 'Reset', logged_on: today });
+        else if (onHandMoves) { window._INV_STALE_ITEMS?.delete(itemName); window.SupplementBoard?.setItemLoading?.(itemName, false); } // (nothing was saved: the board's figures stand)
       } catch (e) {
         console.error('Inventory save failed:', e);
+        window._INV_STALE_ITEMS?.delete(itemName);
+        window.SupplementBoard?.setItemLoading?.(itemName, false);
         renderInventory(); // full reload on error to restore true state
       }
     };

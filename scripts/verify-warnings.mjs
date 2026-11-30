@@ -1846,6 +1846,25 @@ try {
     await sp.locator('#inv-modal-close').click(); await sp.waitForTimeout(1500);
     const done = await sp.evaluate(() => ({ stuck: document.querySelectorAll('.card.proj-loading').length, dose: document.querySelector('.card[data-id="sb_b"] .dose-tag')?.textContent }));
     check('…and once the board has the new numbers the spinner is gone and the figures show the new dose (2x)', done.stuck === 0 && done.dose === '2x', JSON.stringify(done));
+    // an On Hand edit: same spinner on the board until the new run-out is computed
+    await sp.locator('#inv-search-link').click();
+    await sp.waitForSelector('#inv-modal-ov.open'); await sp.waitForTimeout(500);
+    await sp.locator('#inv-body tr[data-key="plain item"] .inv-onhand').click();
+    await sp.locator('#inv-body tr[data-key="plain item"] input.inv-edit-input').fill('77');
+    await sp.locator('#inv-body tr[data-key="plain item"] input.inv-edit-input').press('Enter');
+    await sp.waitForTimeout(800);
+    const duringOh = await sp.evaluate(() => { const c = document.querySelector('.card[data-id="sb_b"]'); return { boardLoading: c.classList.contains('proj-loading'), spinner: getComputedStyle(c.querySelector('.proj'), '::after').content, hidden: getComputedStyle(c.querySelector('.proj > *')).visibility, otherItemLoading: document.querySelector('.card[data-id="sb_a"]').classList.contains('proj-loading') }; });
+    check('On Hand edit: the item\'s run-out metrics on the board are replaced by a spinner (old figures hidden), other items untouched', duringOh.boardLoading && duringOh.spinner !== 'none' && duringOh.hidden === 'hidden' && !duringOh.otherItemLoading, JSON.stringify(duringOh));
+    await sp.locator('#inv-modal-close').click(); await sp.waitForTimeout(1500);
+    check('…and the spinner is gone once the board has the new numbers', await sp.evaluate(() => document.querySelectorAll('.card.proj-loading').length === 0));
+    // re-saving the SAME On Hand changes nothing, so no spinner
+    await sp.locator('#inv-search-link').click();
+    await sp.waitForSelector('#inv-modal-ov.open'); await sp.waitForTimeout(500);
+    await sp.locator('#inv-body tr[data-key="plain item"] .inv-onhand').click();
+    await sp.locator('#inv-body tr[data-key="plain item"] input.inv-edit-input').press('Enter');
+    await sp.waitForTimeout(600);
+    check('On Hand: saving it unchanged does not start a spinner', await sp.evaluate(() => document.querySelectorAll('.card.proj-loading').length === 0));
+    await sp.locator('#inv-modal-close').click(); await sp.waitForTimeout(800);
     // Add Item: the checkbox right of the Item Name
     await sp.locator('#inv-search-link').click();
     await sp.waitForSelector('#inv-modal-ov.open'); await sp.waitForTimeout(500);
