@@ -7088,33 +7088,17 @@
     recalcAll(); persist();
   }
 
-  // "Mark as Received" on ONE item: the Receive flow of a whole order (confirm the On Hand change, log it, move a recurring
-  // series on, clear it off the board), for just this item. A recurring "ev 6 mo" item in January hands the series to its
-  // July copy and leaves the board; its Inventory receipt is logged under the item's own id, and -- if the order had already
-  // been placed -- the item's "Ordered" row in that order is zeroed so the quantity is not counted twice.
-  function receiveCard(cardEl) {
+  // "Punt" on ONE recurring item: what a Receive does to its series -- the earliest later copy becomes the live item and
+  // this one leaves the board -- without touching Inventory. An "ev 6 mo" item in January is kicked to July.
+  function puntCard(cardEl) {
     const id = cardEl.dataset.id, c = STATE.cardData[id];
-    if (!c || c.name === '__divider__') return;
-    const shipEl = cardEl.closest('.shipment');
-    const shipId = shipEl ? shipEl.dataset.id : '';
-    const placed = !!(shipEl && (STATE.shipmentData[shipId] || {}).stage);
-    const rec = { name: c.name || '', bottleSize: c.bottleSize || 0, qty: Number(c.qty) || 0, price: c.price, dose: c.dose, loggedOn: c.loggedOn, untracked: !!c.untracked };
-    const InvW = window.InventoryWriter;
-    const commit = () => {
-      if (!c.ghostOf && c.recur) {
-        promoteFirstGhost(id); // the earliest later copy becomes the series' live item
-        // (the old root is now a projection of the new one, so the series' own sync may already have dropped it)
-        if (STATE.cardData[id] && !STATE.cardData[id].ghostOf) cleanGhostsForSource(id); // (no later copy to hand over to: the series ends here)
-      }
-      removeCards([id]);
-      // a placed order whose last item arrived is done; a staged one stays (an empty order is a placeholder there)
-      if (placed && shipEl && !shipEl.querySelector(':scope > .ship-body > .card[data-id]')) { shipEl.remove(); delete STATE.shipmentData[shipId]; }
-      recalcAll(); persist();
-      if (InvW && InvW.receiveItem && !rec.untracked) InvW.receiveItem({ shipId: placed ? shipId : '', cardId: id, card: rec });
-    };
-    if (InvW && InvW.confirmReceive) InvW.confirmReceive({ orderId: id, merchantName: rec.name || 'Item', cards: rec.untracked ? [] : [rec] }).then((ok) => { if (ok) commit(); });
-    else commit();
+    if (!c || c.ghostOf || !c.recur || !hasLaterCopy(id)) return;
+    promoteFirstGhost(id);
+    // (the old root is now a projection of the new one, so the series' own sync may already have dropped it)
+    removeCards([id]);
+    recalcAll(); persist();
   }
+  const hasLaterCopy = (id) => Object.keys(STATE.cardData).some((gid) => STATE.cardData[gid]?.ghostOf === id);
 
   // Shared by deleteShipment (the context menu's Delete item) and the
   // auto-delete-on-Received automation -- a recurring root living in the
@@ -10591,7 +10575,8 @@
         // opener (the card-grip button) replaced it, so the action itself
         // moved here as its own leading section instead.
         menu.appendChild(ctxItem('Delete', false, () => deleteCard(cardEl), 'ctx-danger'));
-        menu.appendChild(ctxItem('Mark as Received', !cData.name || cData.name === '__divider__', () => receiveCard(cardEl)));
+        // (only a recurring item's live copy with a later occurrence to be kicked to)
+        menu.appendChild(ctxItem('Punt', !(cData.recur && !cData.ghostOf && hasLaterCopy(cardEl.dataset.id)), () => puntCard(cardEl)));
         menu.appendChild(ctxDivider());
         // Two unrelated cards for the same item never share a link, and
         // this one's own recurring ghosts inherit it via syncGhosts, same
@@ -11491,28 +11476,6 @@
     return 0; // negative Price (credit/discount) -- no on-hand change
   }
 
-  // ONE item received (the board's "Mark as Received"). Logs its receipt dated today under its own id, so it is counted
-  // once however its order is later handled. If the item sat in an order that was already placed, that order's "Ordered"
-  // row for it (matched by item, preferring the one with the same amount) is zeroed -- it has been replaced by this receipt.
-  async function receiveItem({ shipId, cardId, card }) {
-    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    try {
-      const key = String(card.name || '').trim().toLowerCase();
-      const delta = receiveDelta(card);
-      if (shipId && key) {
-        const r = await fetch('/api/inventory?order_id=' + encodeURIComponent(shipId));
-        const rows = r.ok ? await r.json() : [];
-        const mine = rows.filter((row) => (row.type || '').toLowerCase() === 'ordered' && String(row.item || '').trim().toLowerCase() === key);
-        const row = mine.find((x) => Number(x.amount) === delta) || mine[0];
-        if (row) await fetch('/api/inventory?id=' + encodeURIComponent(row.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: 0 }) });
-      }
-      if (card.name && card.qty > 0) await postToTurso({ item: card.name, amount: delta, type: 'Received', logged_on: today, order_id: cardId });
-      await fetchLogAndApply();
-    } catch (e) {
-      console.error('[Inventory] receiveItem failed:', e.message);
-    }
-  }
-
   async function writeShipment({ orderId, cards, newStage, oldStage }) {
     if (!newStage) return;
     // LOCAL date -- toISOString() alone is UTC, which from ~8pm Eastern is already tomorrow
@@ -12119,7 +12082,7 @@
   });
 
   // Exposed so the board's set-stage handler and Inventory tab can use these
-  window.InventoryWriter = { writeShipment, receiveItem, run, writeBarcodeToTurso, addItemToTurso, syncBoard, confirmReceive, openAutoshipModal };
+  window.InventoryWriter = { writeShipment, run, writeBarcodeToTurso, addItemToTurso, syncBoard, confirmReceive, openAutoshipModal };
 })();
 </script>
 

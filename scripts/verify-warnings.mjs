@@ -1469,12 +1469,12 @@ try {
     await rc.close();
   }
 
-  // ── "Mark as Received" on one item: logs its receipt, moves a recurring series on, takes it off the board ──
+  // ── "Punt" on one recurring item: its series moves on to the next occurrence, Inventory is untouched ──
   {
     const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const rp = await rc.newPage();
-    const logged = [], patched = [], cons = [];
-    rp.on('console', (m) => cons.push(m.text())); rp.on('pageerror', (e) => cons.push('PAGEERR ' + e));
+    const logged = [], patched = [], errs = [];
+    rp.on('pageerror', (e) => errs.push(String(e)));
     const rBody = {
       months: [{ month: M0.month, year: M0.year, position: 1 }],
       orders: [{ order_id: 'o_e', month: M0.month, year: M0.year, merchant: 'Evvy Co', position: 1, status: 'Staged', notes: null }],
@@ -1489,40 +1489,30 @@ try {
     await rp.route('**/api/inventory-items', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rItems) }));
     await rp.route((u) => new URL(u).pathname === '/api/inventory', (r) => {
       const m = r.request().method();
-      if (m === 'POST') { logged.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
-      if (m === 'GET' && !r.request().url().includes('order_id=')) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rLog) });
-      return r.fulfill({ status: 200, contentType: 'application/json', body: m === 'GET' ? '[]' : '{"ok":true}' });
+      if (m !== 'GET') { logged.push(m); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
+      if (!r.request().url().includes('order_id=')) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rLog) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     });
     await rp.goto(base, { waitUntil: 'load' });
     await rp.waitForSelector('.card[data-id="oi_ev"]', { state: 'attached', timeout: 15000 });
     await rp.waitForTimeout(1500);
     const before = await rp.evaluate(() => { const g = [...document.querySelectorAll('.card[data-id]')].filter((c) => c.dataset.ghostOf === 'oi_ev'); return { n: g.length, ghostMonths: g.map((c) => c.closest('.month').dataset.id) }; });
-    await rp.evaluate(() => document.querySelector('.card[data-id="oi_ev"] [data-act="open-card-menu"]').click());
-    await rp.waitForSelector('.ship-ctx-menu');
-    const items = await rp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
-    check('Mark as Received: the item menu lists it right under Delete', items[0] === 'Delete' && items[1] === 'Mark as Received', JSON.stringify(items.slice(0, 4)));
-    check('...and the recurring item has later projections to hand the series to', before.n >= 1, JSON.stringify(before));
-    await rp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Mark as Received' }).click();
-    await rp.waitForSelector('#recv-confirm-body tr .rc-after', { timeout: 10000 });
-    const prev = await rp.evaluate(() => Object.fromEntries([...document.querySelectorAll('#recv-confirm-body tr')].map((tr) => [tr.querySelector('.rc-name')?.textContent.trim(), tr.querySelector('.rc-after')?.textContent.split(/ +/).join(' ').trim()])));
-    check('Mark as Received: the Confirm Receive preview shows just that item (2 bottles of 60: 10 -> 130)', JSON.stringify(Object.keys(prev)) === JSON.stringify(['Evvy']) && /130/.test(prev.Evvy || ''), JSON.stringify(prev));
-    check('...and nothing has happened yet while it is open', (await rp.locator('.card[data-id="oi_ev"]').count()) === 1);
-    await rp.locator('#recv-confirm-approve-btn').click();
+    const menu = async (id) => { await rp.evaluate((i) => document.querySelector('.card[data-id="' + i + '"] [data-act="open-card-menu"]').click(), id); await rp.waitForSelector('.ship-ctx-menu'); return rp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => ({ t: e.textContent.trim(), off: e.classList.contains('ctx-disabled') }))); };
+    const closeMenu = async () => { await rp.keyboard.press('Escape'); await rp.mouse.click(5, 5); await rp.waitForTimeout(200); };
+    let items = await menu('oi_plain');
+    check('Punt: a NON-recurring item has Punt greyed out (nothing to kick it to)', items[1].t === 'Punt' && items[1].off, JSON.stringify(items.slice(0, 3)));
+    await closeMenu();
+    items = await menu('oi_ev');
+    check('Punt: a recurring item lists Punt right under Delete, enabled', items[0].t === 'Delete' && items[1].t === 'Punt' && !items[1].off && !items.some((i) => /Mark as Received/.test(i.t)), JSON.stringify(items.slice(0, 3)));
+    check('...and it has later copies to be kicked to', before.n >= 1, JSON.stringify(before));
+    await rp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Punt' }).click();
     await rp.waitForTimeout(900);
+    check('Punt: no Receive confirmation opens, and Inventory is not written to', !(await rp.locator('#recv-confirm-overlay').isVisible().catch(() => false)) && (await rp.locator('#recv-confirm-body').isVisible().catch(() => false)) === false && logged.length === 0, JSON.stringify(logged));
     const after = await rp.evaluate(() => ({ evGone: !document.querySelector('.card[data-id="oi_ev"]'), plain: !!document.querySelector('.card[data-id="oi_plain"]'), plainInOrder: document.querySelector('.card[data-id="oi_plain"]')?.closest('.shipment')?.dataset.id }));
-    check('Mark as Received: the item leaves the board and the rest of its order stays', after.evGone && after.plain && after.plainInOrder === 'o_e', JSON.stringify(after));
+    check('Punt: the item leaves its month and the rest of its order stays', after.evGone && after.plain && after.plainInOrder === 'o_e', JSON.stringify(after));
     const newRoot = await rp.evaluate((ghostMonths) => { const m = document.querySelector('.month[data-id="' + ghostMonths[0] + '"]'); return [...m.querySelectorAll('.card[data-id]')].filter((c) => !c.dataset.ghostOf && /Evvy/.test(c.textContent)).length; }, before.ghostMonths);
     check('...and the series moved on: the next copy (6 months out) is now the real item, no longer a projection', newRoot === 1, String(newRoot));
-    const rcv = logged.find((l) => l.item === 'Evvy' && l.type === 'Received');
-    check('...inventory logs a Received of 120 for Evvy, under the item own id', !!rcv && rcv.amount === 120 && rcv.order_id === 'oi_ev', JSON.stringify(logged) + ' | ' + cons.slice(-8).join(' ; '));
-    check('...and only that item was logged (not the rest of the order)', logged.every((l) => l.item === 'Evvy'), JSON.stringify(logged));
-    check('...and it is saved', patched.length > 0 && patched.some((p) => JSON.stringify(p).includes('oi_ev')), String(patched.length));
-    await rp.evaluate(() => document.querySelector('.card[data-id="oi_plain"] [data-act="open-card-menu"]').click());
-    await rp.waitForSelector('.ship-ctx-menu');
-    await rp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Mark as Received' }).click();
-    await rp.waitForSelector('#recv-confirm-body tr');
-    await rp.locator('#recv-confirm-cancel-btn').click(); await rp.waitForTimeout(400);
-    check('Mark as Received: Cancel leaves the item and the inventory log alone', (await rp.locator('.card[data-id="oi_plain"]').count()) === 1 && !logged.some((l) => l.item === 'Plainy'));
+    check('...and it is saved, with no page errors', patched.some((p) => JSON.stringify(p).includes('oi_ev')) && errs.length === 0, JSON.stringify({ n: patched.length, errs }));
     await rc.close();
   }
 
