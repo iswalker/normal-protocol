@@ -4802,6 +4802,7 @@
   // never toward Planned or Spent (shipment, section and month totals alike).
   const isSepBudget = (c) => !!(c && INV_MAP[String(c.name || '').trim().toLowerCase()]?.separateBudget);
   const countsTowardPlanned = (c) => !!(c && c.includeInMonthTotal && !isSepBudget(c));
+  let resortDepth = 0;
   function recalcAll() { warnRev++; return withPreemptMemo(recalcAllImpl); }
   function recalcAllImpl() {
     applyShortNames();
@@ -4881,7 +4882,10 @@
       monthEl.querySelector('.maxv').textContent = SB.fmtMoney(spent + maxItems);
       monthEl.querySelector('.mcount').textContent = `${itemCount}`;
     });
-    autoSortShipItems();
+    // The run-out chain (applyEffectiveMap) follows the order the cards sit in. A sort that moves items (a toggle
+    // turned ON now sorts above the OFF ones) changes who comes first, so the figures are worked out again for the
+    // new order -- otherwise the item that now follows another still showed the start it had before the sort.
+    if (autoSortShipItems() && !resortDepth) { resortDepth++; try { recalcAllImpl(); } finally { resortDepth--; } return; }
     syncSelectionUI();
     renderWarnings();
     renderMonthSections();
@@ -4907,6 +4911,7 @@
     const ae = document.activeElement;
     if (ae && ae.closest && ae.closest('.ship-body') && ae.matches('input, [contenteditable]')) { sortPending = true; return; }
     sortPending = false;
+    let moved = false;
     const keyOf = (cardEl) => {
       const c = STATE.cardData[cardEl.dataset.id] || {};
       const cost = Number(cardEl._cost) || 0;
@@ -4933,7 +4938,9 @@
       flush();
       if (out.every((el, i) => el === cards[i])) return;
       out.forEach((el) => body.appendChild(el));
+      moved = true;
     });
+    return moved;
   }
   board.addEventListener('focusout', () => {
     if (!sortPending) return;

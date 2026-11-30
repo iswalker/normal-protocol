@@ -1469,6 +1469,42 @@ try {
     await rc.close();
   }
 
+  // ── two cards of one supplement in an order: the one that sorts BELOW (a toggled-OFF one) runs on from the one above it ──
+  {
+    const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await rc.addInitScript(() => { try { localStorage.setItem('np_sort_manual', '0'); } catch {} }); // (items sort themselves)
+    const rp = await rc.newPage();
+    const errs = [];
+    rp.on('pageerror', (e) => errs.push(String(e)));
+    const rBody = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [{ order_id: 'o_b', month: M0.month, year: M0.year, merchant: 'Beta Co', position: 1, status: 'Staged', notes: null }],
+      items: [
+        card('oi_b_off', 'o_b', M0, 1, 1, 'Betaglu', { price_per_bottle: 26, order_qty_bottles: 2, include_in_total: 0 }),
+        card('oi_b_on', 'o_b', M0, 1, 2, 'Betaglu', { price_per_bottle: 26, order_qty_bottles: 1, include_in_total: 1 }),
+      ],
+    };
+    await rp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rBody) }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, updated_at: 'b', prev_updated_at: 'b' }) })));
+    await rp.route('**/api/inventory-items', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 41, name: 'Betaglu', bottle_size: 36, daily_dose: 1 }]) }));
+    await rp.route((u) => new URL(u).pathname === '/api/inventory', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: r.request().method() === 'GET' ? JSON.stringify([{ id: 41, item: 'Betaglu', type: 'Reset', amount: 36, logged_on: iso(now), order_id: null }]) : '{"ok":true}' }));
+    await rp.goto(base, { waitUntil: 'load' });
+    await rp.waitForSelector('.card[data-id="oi_b_on"]:not(.no-proj)', { timeout: 15000 });
+    await rp.waitForTimeout(1200);
+    const dates = () => rp.evaluate(() => Object.fromEntries(['oi_b_on', 'oi_b_off'].map((id) => { const c = document.querySelector('.card[data-id="' + id + '"]'); return [id, { order: [...c.parentElement.children].indexOf(c), d: (c.querySelector('.proj').textContent.match(/\d+\/\d+(?:\/\d+)?/g) || []) }]; })));
+    let d = await dates();
+    check('Run-out chain: the toggled-ON item sorts above the OFF one', d.oi_b_on.order < d.oi_b_off.order, JSON.stringify(d));
+    check('...and the item below starts from the run-out date the one above ends on (not from the same start)', d.oi_b_on.d.length >= 2 && d.oi_b_off.d.length >= 2 && d.oi_b_off.d[0] === d.oi_b_on.d[d.oi_b_on.d.length - 1] && d.oi_b_off.d[0] !== d.oi_b_on.d[0], JSON.stringify(d));
+    // toggling the other one ON swaps who runs first: the figures follow at once
+    // (read in the same tick as the click: the figures must be right straight away, not after a later refresh)
+    d = await rp.evaluate(() => {
+      document.querySelector('.card[data-id="oi_b_off"] [data-act="toggle-include"]').click();
+      return Object.fromEntries(['oi_b_on', 'oi_b_off'].map((id) => { const c = document.querySelector('.card[data-id="' + id + '"]'); return [id, { order: [...c.parentElement.children].indexOf(c), d: (c.querySelector('.proj').textContent.match(/\d+\/\d+(?:\/\d+)?/g) || []) }]; }));
+    });
+    check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
+    check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
+    await rc.close();
+  }
+
   // ── "Punt" on one recurring item: its series moves on to the next occurrence, Inventory is untouched ──
   {
     const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
