@@ -964,14 +964,17 @@ try {
   await page.locator('#global-search-input').fill('Later Placement');
   await page.waitForTimeout(500);
   const farAway = await page.evaluate(() => [...document.querySelectorAll('#board .month')].find((m) => m.offsetParent !== null).dataset.id);
+  const farRectOf = () => page.evaluate((id) => { const r = document.querySelector('#board .month[data-id="' + id + '"]').getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top) }; }, farAway);
+  const farBefore = await farRectOf();
   await page.locator('#global-search-clear').click();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(700);
+  const farAfter = await farRectOf();
   const atRoot = await page.evaluate(() => { const s = document.getElementById('tab-board').getBoundingClientRect(); const fe = [...document.querySelectorAll('#board .month')].find((m) => m.offsetParent !== null); const f = fe.getBoundingClientRect(); return { first: fe.dataset.id, dx: Math.round(f.left - s.left), dy: Math.round(f.top - s.top) }; });
-  check('clearing a search jumps back to the first month (not wherever the board was scrolled)', farAway === monthIdOfM2 && atRoot.first !== farAway && Math.abs(atRoot.dx) < 40 && Math.abs(atRoot.dy) < 40, JSON.stringify({ farAway, atRoot }));
+  check('clearing a search keeps the month you were focused on exactly where it is (no jump back to the first month), the others appear around it', farAway === monthIdOfM2 && atRoot.first !== farAway && Math.abs(farAfter.l - farBefore.l) <= 2 && Math.abs(farAfter.t - farBefore.t) <= 2, JSON.stringify({ farAway, farBefore, farAfter, atRoot }));
   check('clearing the search brings every item back', (await page.evaluate(() => [...document.querySelectorAll('#board .card')].filter((c) => c.offsetParent !== null).length)) > 3);
 
   // ── filtering must not confuse which month is "current", and the board scrolls sideways on a held middle button ──
-  await page.evaluate(() => { const i = document.getElementById('global-search-input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.evaluate(() => { const i = document.getElementById('global-search-input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('tab-board').scrollTo({ left: 0, top: 0, behavior: 'instant' }); }); // (back to the start, so filtering has somewhere to glide from)
   await page.waitForTimeout(500);
   const glide = await page.evaluate(() => {
     const i = document.getElementById('global-search-input');

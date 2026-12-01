@@ -9138,6 +9138,12 @@
     setTimeout(() => els.forEach((e) => e.classList.remove('sb-fresh')), 340);
   }
   function refreshBoardFilters(toStart, keepId) {
+    // Clearing a filter (toStart === true) used to throw the view back to the first month. It now keeps the month the user
+    // is focused on (the one at the leading edge) exactly where it is, and the newly visible months appear around it.
+    if (toStart === true && !keepId) {
+      keepId = document.querySelector('.month-strip-cell.is-current')?.dataset.monthId || '';
+      if (keepId) toStart = false;
+    }
     const before = captureMonthRects();
     freshList = [];
     try { withPreemptMemo(() => refreshBoardFiltersImpl(toStart, keepId)); }
