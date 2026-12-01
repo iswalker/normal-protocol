@@ -279,15 +279,16 @@ try {
   };
   const layerOrder = () => turso.db.prepare('SELECT name FROM stack_layers ORDER BY sort_order, id').all().map((r) => r.name).join(',');
   await dragLayer(1, 0, false);
-  check('Dragging a layer by its grip re-orders it (the stack text and the saved order follow)', (await card.locator('.st-text').textContent()) === '4% loyalty + 10% sale' && layerOrder() === 'loyalty,sale' && (await card.locator('.st-name').first().inputValue()) === 'loyalty', (await card.locator('.st-text').textContent()) + ' | ' + layerOrder());
+  check('Dragging a layer by its grip re-orders it (the stack text and the saved order follow)', (await card.locator('.st-text').textContent()) === '13.6%: 4% loyalty + 10% sale' && layerOrder() === 'loyalty,sale' && (await card.locator('.st-name').first().inputValue()) === 'loyalty', (await card.locator('.st-text').textContent()) + ' | ' + layerOrder());
   await dragLayer(0, 1, true);
-  check('...and back again', (await card.locator('.st-text').textContent()) === '10% sale + 4% loyalty' && layerOrder() === 'sale,loyalty', (await card.locator('.st-text').textContent()) + ' | ' + layerOrder());
-  check('The stack reads as its layers joined with +', (await card.locator('.st-text').textContent()) === '10% sale + 4% loyalty', await card.locator('.st-text').textContent());
+  check('...and back again', (await card.locator('.st-text').textContent()) === '13.6%: 10% sale + 4% loyalty' && layerOrder() === 'sale,loyalty', (await card.locator('.st-text').textContent()) + ' | ' + layerOrder());
+  check('The stack reads as its layers joined with +', (await card.locator('.st-text').textContent()) === '13.6%: 10% sale + 4% loyalty', await card.locator('.st-text').textContent());
   await page.keyboard.press('Escape');
   check('Escape closes only the stack window', !(await page.locator('#stack-overlay').isVisible()) && (await page.locator('#price-overlay').isVisible()));
+  check('A stack made from a record is picked for that record straight away (and shows the total % first)', (await srow.locator('.pr-stack').evaluate((s) => s.options[s.selectedIndex].textContent)) === '13.6%: 10% sale + 4% loyalty' && dbRecs()[0].payment_stack_id != null && (await srow.locator('.pr-monthly').textContent()) === '$103.68');
   const optsNow = await srow.locator('.pr-stack option').allTextContents();
-  check('The record\'s stack list now offers it', optsNow.includes('10% sale + 4% loyalty') && optsNow.includes('Edit stacks\u2026'), JSON.stringify(optsNow));
-  await srow.locator('.pr-stack').selectOption({ label: '10% sale + 4% loyalty' });
+  check('The record\'s stack list now offers it', optsNow.includes('13.6%: 10% sale + 4% loyalty') && optsNow.includes('Edit stacks\u2026'), JSON.stringify(optsNow));
+  await srow.locator('.pr-stack').selectOption({ label: '13.6%: 10% sale + 4% loyalty' });
   await page.waitForTimeout(300);
   check('Picking it saves on the record; unit price is $86.40 / 100 = $0.8640 and Monthly = x dose 4 x 30 = $103.68', dbRecs()[0].payment_stack_id != null && (await srow.locator('.pr-unit').textContent()) === '$0.8640' && (await srow.locator('.pr-monthly').textContent()) === '$103.68', (await srow.locator('.pr-unit').textContent()) + ' ' + (await srow.locator('.pr-monthly').textContent()));
   await page.locator('#pr-done').click();
@@ -307,7 +308,7 @@ try {
   check('Changing the record\'s merchant lets go of the old merchant\'s stack (back to the plain price: $120.00)', dbRecs()[0].payment_stack_id === null && (await mrow.locator('.pr-stack').inputValue()) === '' && (await mrow.locator('.pr-monthly').textContent()) === '$120.00', (await mrow.locator('.pr-monthly').textContent()));
   await mrow.locator('[data-f="merchant"]').fill('Amazon'); await mrow.locator('[data-f="merchant"]').press('Enter');
   await page.waitForTimeout(250);
-  await mrow.locator('.pr-stack').selectOption({ label: '10% sale + 4% loyalty' });
+  await mrow.locator('.pr-stack').selectOption({ label: '13.6%: 10% sale + 4% loyalty' });
   await page.waitForTimeout(250);
   // delete the stack from the editor
   await mrow.locator('.pr-stack').selectOption('__manage');

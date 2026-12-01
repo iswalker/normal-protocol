@@ -13166,7 +13166,12 @@
       const stackSel = e.target.closest('.pr-stack');
       if (stackSel) {
         const tr = stackSel.closest('tr'), r = recOfRow(tr); if (!r) return;
-        if (stackSel.value === '__manage') { paintStackSelect(tr); openStackModal(r.merchant, stacksChanged); return; }
+        if (stackSel.value === '__manage') {
+          paintStackSelect(tr);
+          // a stack made here is picked for this record straight away
+          openStackModal(r.merchant, stacksChanged, (stackId) => { r.payment_stack_id = stackId; savePatch(r.id, { payment_stack_id: stackId }); });
+          return;
+        }
         r.payment_stack_id = stackSel.value === '' ? null : Number(stackSel.value);
         paintCalc(tr); refreshPriceCells(key);
         savePatch(r.id, { payment_stack_id: r.payment_stack_id });
@@ -13260,10 +13265,22 @@
   const stacksFor = (merchant) => { const k = merchKey(merchant); return k ? stacksAll().filter((s) => merchKey(s.merchant) === k) : []; };
   const layerPct = (l) => (Number(l.percent) > 0 ? Number(l.percent) : 0);
   const fmtPct = (n) => String(+Number(n).toFixed(2));
+  // The total % a stack takes off the base price. The layers that come off the subtotal are worth a little less than their
+  // face value, because the ticked layers have already taken a bite out of what they are a % of: 4% off after a 10% sale is
+  // 4% of 90% = 3.6% of the base, so 13.6% in all (not 14%).
+  function stackTotalPct(s) {
+    const layers = (s && s.layers) || [];
+    const sub = layers.filter((l) => l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
+    const post = layers.filter((l) => !l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
+    const kept = Math.max(0, 1 - sub / 100) * (1 - post / 100);
+    return Math.min(100, Math.max(0, (1 - kept) * 100));
+  }
+  // "13.6%: 10% sale + 4% loyalty" -- the total, then the layers as entered
   function stackText(s) {
     if (!s || !Array.isArray(s.layers)) return '';
-    return s.layers.filter((l) => l.percent != null || (l.name || '').trim())
-      .map((l) => ((l.percent != null ? fmtPct(l.percent) + '% ' : '') + (l.name || '').trim()).trim()).join(' + ');
+    const parts = s.layers.filter((l) => l.percent != null || (l.name || '').trim())
+      .map((l) => ((l.percent != null ? fmtPct(l.percent) + '% ' : '') + (l.name || '').trim()).trim());
+    return parts.length ? fmtPct(stackTotalPct(s)) + '%: ' + parts.join(' + ') : '';
   }
   function stackNet(base, s) {
     const layers = (s && s.layers) || [];
@@ -13283,7 +13300,7 @@
 
   // The Payment Stacks window for one merchant. onChange runs whenever a stack or layer was changed.
   let stOv = null;
-  function openStackModal(merchant, onChange) {
+  function openStackModal(merchant, onChange, onCreate) {
     merchant = String(merchant || '').trim();
     if (!merchant) return;
     if (!stOv) {
@@ -13370,6 +13387,7 @@
             if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, layers: [vals] }).then((j) => {
               const s = { id: j.id, merchant, sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
               stacksAll().push(s);
+              if (onCreate) { try { onCreate(s.id); } catch (e) { console.error(e); } } // (the record this was started from takes it)
               card.dataset.id = j.id; delete card.dataset.draft; row.dataset.id = j.layer_ids[0]; delete row.dataset.draft;
             }).finally(() => { card._making = null; });
             await card._making;
