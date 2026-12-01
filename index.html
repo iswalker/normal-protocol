@@ -15,7 +15,7 @@
     (function () {
       const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       window._INV_LOADING = true; // cleared once the first load has been applied
-      window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory'), prices: getJson('/api/price-records') };
+      window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory'), prices: getJson('/api/price-records'), stacks: getJson('/api/payment-stacks') };
     })();
   </script>
   <!-- Favicon, top-left logo (see .brand img below), apple-touch-icon, and
@@ -641,7 +641,25 @@
     #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
     .inv-card-val.inv-price { cursor: pointer; }
-    .scan-overlay > .scan-modal.pr-modal { width: min(980px, calc(100vw - 24px)); max-width: none; }
+    .scan-overlay > .scan-modal.pr-modal { width: min(1180px, calc(100vw - 24px)); max-width: none; }
+    .pr-stack {
+      width: 100%; min-width: 190px; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 6px;
+      font: inherit; font-size: 12.5px; background: #fff; color: var(--ink);
+    }
+    .pr-stack:focus { outline: none; border-color: var(--teal); }
+    .pr-stack:disabled { color: var(--ink-60); background: var(--cream); }
+    .scan-overlay > .scan-modal.st-modal { width: min(720px, calc(100vw - 24px)); max-width: none; }
+    .st-list { display: flex; flex-direction: column; gap: 12px; max-height: min(56vh, 480px); overflow: auto; margin-bottom: 4px; }
+    .st-card { border: 1.5px solid var(--ink-12); border-radius: 9px; padding: 8px 10px 10px; background: #fff; }
+    .st-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .st-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st-delstack { background: none; border: none; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--ink-60); padding: 2px 6px; border-radius: 4px; }
+    @media (hover: hover) { .st-delstack:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
+    .st-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px auto 28px; gap: 6px; align-items: center; margin-bottom: 5px; }
+    .st-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-60); white-space: nowrap; cursor: pointer; }
+    .st-chk input { accent-color: var(--teal); width: 15px; height: 15px; margin: 0; cursor: pointer; }
+    .st-addlayer { background: none; border: none; cursor: pointer; font: inherit; font-size: 12px; color: #3f8f87; padding: 2px 2px; }
+    @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
     .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
@@ -12266,6 +12284,7 @@
     try { if (Array.isArray(items) && items.length > 0) buildMapsFromItems(items); } catch {}
     // the price records (a failed read leaves whatever was loaded before; Inventory works without them)
     try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) window._INV_PRICE_RECORDS = prices; } catch {}
+    try { const stacks = await ((pre && pre.stacks) || getJson('/api/payment-stacks')); if (Array.isArray(stacks)) window._INV_STACKS = stacks; } catch {}
     await fetchLogAndApply(logP);
   }
 
@@ -12975,7 +12994,7 @@
   const fmtUsd = (n) => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const recBestPrice = (r) => { const c = [r.price, r.autoship_price].map(Number).filter((v) => v > 0); return c.length ? Math.min(...c) : null; };
   function recUnitPrice(r, fallbackBottleSize) {
-    const best = recBestPrice(r);
+    const best = recNetPrice(r); // (the lowest price, less its Payment Stack)
     const bs = Number(r.bottle_size) > 0 ? Number(r.bottle_size) : (Number(fallbackBottleSize) > 0 ? Number(fallbackBottleSize) : 0);
     const pack = Number(r.pack_count) > 0 ? Number(r.pack_count) : 1;
     return best != null && bs > 0 ? best / (bs * pack) : null;
@@ -12987,7 +13006,7 @@
   }
   function priceLabel(meta) {
     const rec = selectedRecord(meta);
-    if (rec) { const b = recBestPrice(rec); return (rec.merchant || 'Price') + (b != null ? ' · ' + fmtUsd(b) : ''); }
+    if (rec) { const b = recNetPrice(rec); return (rec.merchant || 'Price') + (b != null ? ' · ' + fmtUsd(b) : ''); }
     const n = meta && meta._id ? recordsOf(meta._id).length : 0;
     return n ? n + (n === 1 ? ' record' : ' records') : '—';
   }
@@ -12997,6 +13016,8 @@
     const parts = [rec.merchant || 'Price record'];
     if (rec.price > 0) parts.push('price ' + fmtUsd(rec.price));
     if (rec.autoship_price > 0) parts.push('autoship ' + fmtUsd(rec.autoship_price));
+    const st = stackById(rec.payment_stack_id);
+    if (st && stackText(st)) parts.push('after ' + stackText(st));
     return parts.join(' · ') + ' — click to manage price records';
   }
   const monthlyText = (meta) => { const m = recMonthlyCost(selectedRecord(meta), meta); return m == null ? '—' : fmtUsd(m); };
@@ -13031,7 +13052,7 @@
             <table class="pr-table">
               <thead><tr>
                 <th class="pr-th-use" title="Use this record for the item’s Monthly Cost">Use</th><th>Merchant</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
-                <th>Bottle Size</th><th>Pack Count</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
+                <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
               </tr></thead>
               <tbody id="pr-body"></tbody>
             </table>
@@ -13064,8 +13085,22 @@
       '<td><input class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
+      '<td><select class="pr-stack" aria-label="Payment Stack">' + stackOptions(r) + '</select></td>' +
       '<td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
       '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
+    // the stacks this record's merchant has (plus None, and a way into the stack editor)
+    const stackOptions = (r) => {
+      const list = stacksFor(r.merchant);
+      return '<option value="">None</option>' + list.map((s) => '<option value="' + s.id + '"' + (Number(r.payment_stack_id) === Number(s.id) ? ' selected' : '') + '>' + escHtml(stackText(s) || '(empty stack)') + '</option>').join('') +
+        '<option value="__manage">' + (list.length ? 'Edit stacks\u2026' : '+ New stack\u2026') + '</option>';
+    };
+    const paintStackSelect = (tr) => {
+      const sel = tr.querySelector('.pr-stack'); if (!sel) return;
+      const r = tr.dataset.draft ? null : recOfRow(tr);
+      sel.innerHTML = stackOptions(r || { merchant: '' });
+      sel.disabled = !r || !merchKey(r.merchant);
+      sel.title = sel.disabled ? 'Enter a merchant first (stacks belong to a merchant)' : 'The Payment Stack this record is paid through';
+    };
     const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
     const paintCalc = (tr) => {
       if (tr.dataset.draft) { tr.querySelector('.pr-unit').textContent = '\u2014'; tr.querySelector('.pr-monthly').textContent = '\u2014'; return; }
@@ -13083,7 +13118,7 @@
     const renderRows = () => {
       const recs = recordsOf(meta._id);
       tbody.innerHTML = (recs.length ? recs : [draftRec()]).map(rowHtml).join('');
-      tbody.querySelectorAll('tr').forEach(paintCalc);
+      tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); });
       emptyEl.style.display = 'none';
     };
     const savePatch = (id, patch) => fetch('/api/price-records?id=' + encodeURIComponent(id), {
@@ -13120,14 +13155,30 @@
       }
       return draftMaking;
     };
+    const stacksChanged = () => { tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); }); refreshAllPriceCells(); };
     // an edit: Autoship % and Autoship $ follow each other (5% off $100 = $95; setting $92.10 makes it 7.9%)
     tbody.onchange = async (e) => {
+      const stackSel = e.target.closest('.pr-stack');
+      if (stackSel) {
+        const tr = stackSel.closest('tr'), r = recOfRow(tr); if (!r) return;
+        if (stackSel.value === '__manage') { paintStackSelect(tr); openStackModal(r.merchant, stacksChanged); return; }
+        r.payment_stack_id = stackSel.value === '' ? null : Number(stackSel.value);
+        paintCalc(tr); refreshPriceCells(key);
+        savePatch(r.id, { payment_stack_id: r.payment_stack_id });
+        return;
+      }
       const inp = e.target.closest('.pr-in'); if (!inp) return;
       const tr = inp.closest('tr');
       if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
       const r = recOfRow(tr); if (!r) return;
       const f = inp.dataset.f, patch = {};
-      if (f === 'merchant') { r.merchant = inp.value.trim(); patch.merchant = r.merchant; }
+      if (f === 'merchant') {
+        r.merchant = inp.value.trim(); patch.merchant = r.merchant;
+        // a stack belongs to a merchant: moving the record to another one lets go of it
+        const st = stackById(r.payment_stack_id);
+        if (st && merchKey(st.merchant) !== merchKey(r.merchant)) { r.payment_stack_id = null; patch.payment_stack_id = null; }
+        paintStackSelect(tr);
+      }
       else {
         const v = prParse(inp.value);
         if (Number.isNaN(v) || (v != null && v < 0)) { inp.value = f === 'autoship_rate' ? prFmt.rate(r[f]) : (f === 'price' || f === 'autoship_price') ? prFmt.money(r[f]) : prFmt.qty(r[f]); return; }
@@ -13181,7 +13232,7 @@
       finally { btn.disabled = false; }
     };
     const close = () => { prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    const onKey = (e) => { if (e.key === 'Escape' && document.getElementById('stack-overlay')?.style.display !== 'flex') { e.preventDefault(); e.stopPropagation(); close(); } };
     prOv.querySelector('#pr-close').onclick = close;
     prOv.querySelector('#pr-done').onclick = close;
     prOv.onclick = (e) => { if (e.target === prOv) close(); };
@@ -13189,6 +13240,177 @@
     renderRows();
     prOv.style.display = 'flex';
     setTimeout(() => (tbody.querySelector('.pr-merchant') || prOv.querySelector('#pr-add')).focus(), 40);
+  }
+
+  // ── Payment Stacks ────────────────────────────────────────────────────────
+  // A merchant's stackable discounts ("10% Black Friday sale + 4% loyalty + 3% card"), attached to a Price Record. Each layer
+  // is a name, a % off, and "Affects Subtotal":
+  //   ticked   -> taken off the record's lowest price (Price or Autoship Price); these add up against that price
+  //   unticked -> taken off the SUBTOTAL (the price after the ticked layers); all of these come off that same subtotal in
+  //               parallel, not one after another
+  // e.g. $1.00, 10% sale (ticked) + 4% loyalty (unticked): subtotal $0.90, loyalty $0.036 -> $0.864.
+  const stacksAll = () => (window._INV_STACKS || (window._INV_STACKS = []));
+  const stackById = (id) => (id == null ? null : stacksAll().find((s) => Number(s.id) === Number(id)) || null);
+  const merchKey = (m) => String(m == null ? '' : m).trim().toLowerCase();
+  const stacksFor = (merchant) => { const k = merchKey(merchant); return k ? stacksAll().filter((s) => merchKey(s.merchant) === k) : []; };
+  const layerPct = (l) => (Number(l.percent) > 0 ? Number(l.percent) : 0);
+  const fmtPct = (n) => String(+Number(n).toFixed(2));
+  function stackText(s) {
+    if (!s || !Array.isArray(s.layers)) return '';
+    return s.layers.filter((l) => l.percent != null || (l.name || '').trim())
+      .map((l) => ((l.percent != null ? fmtPct(l.percent) + '% ' : '') + (l.name || '').trim()).trim()).join(' + ');
+  }
+  function stackNet(base, s) {
+    const layers = (s && s.layers) || [];
+    const sub = layers.filter((l) => l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
+    const post = layers.filter((l) => !l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
+    const subtotal = Math.max(0, base * (1 - sub / 100));
+    return Math.max(0, subtotal * (1 - post / 100));
+  }
+  // what the record really costs: its lowest price, less its Payment Stack (if it has one)
+  function recNetPrice(r) {
+    const b = recBestPrice(r);
+    if (b == null) return null;
+    const s = stackById(r.payment_stack_id);
+    return s ? stackNet(b, s) : b;
+  }
+  const refreshAllPriceCells = () => Object.keys(window._INV_ITEM_MAP || {}).forEach(refreshPriceCells);
+
+  // The Payment Stacks window for one merchant. onChange runs whenever a stack or layer was changed.
+  let stOv = null;
+  function openStackModal(merchant, onChange) {
+    merchant = String(merchant || '').trim();
+    if (!merchant) return;
+    if (!stOv) {
+      stOv = document.createElement('div');
+      stOv.id = 'stack-overlay'; stOv.className = 'scan-overlay'; stOv.style.display = 'none';
+      stOv.innerHTML = `
+        <div class="scan-modal st-modal" role="dialog" aria-modal="true" aria-labelledby="st-title">
+          <div class="scan-modal-head">
+            <span id="st-title">Payment Stacks — <span id="st-merchant"></span></span>
+            <button class="scan-close-btn" id="st-close" aria-label="Close">×</button>
+          </div>
+          <div class="pr-note">Discounts that stack when paying here. <b>Affects subtotal</b> ticked: taken off the lowest price (a $92 price with a 10% layer is $9.20 off, $82.80). Unticked: taken off that subtotal afterwards, all in parallel (a 4% layer is 4% of $82.80, not of $92).</div>
+          <div class="st-list" id="st-list"></div>
+          <div class="snm-footer">
+            <button class="snm-cancel" id="st-new" type="button">+ New Stack</button>
+            <button class="snm-confirm" id="st-done" type="button">Done</button>
+          </div>
+        </div>`;
+      document.body.appendChild(stOv);
+    }
+    stOv.querySelector('#st-merchant').textContent = merchant;
+    const list = stOv.querySelector('#st-list');
+    const mine = () => stacksFor(merchant);
+    const changed = () => { try { onChange && onChange(); } catch (e) { console.error(e); } };
+    const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
+    const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + '>' +
+      '<input class="pr-in st-name" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
+      '<input class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '">' +
+      '<label class="st-chk" title="Ticked: taken off the lowest price. Unticked: taken off the subtotal afterwards, in parallel with the other unticked layers."><input type="checkbox" class="st-sub"' + (l.affects_subtotal ? ' checked' : '') + '> Affects subtotal</label>' +
+      '<button type="button" class="pr-del st-x" title="Delete this layer" aria-label="Delete this layer">✕</button></div>';
+    const blankLayer = () => ({ id: '', draft: true, name: '', percent: null, affects_subtotal: 0 });
+    const cardHtml = (s) => '<div class="st-card" data-id="' + (s.id || '') + '"' + (s.draft ? ' data-draft="1"' : '') + '>' +
+      '<div class="st-head"><span class="st-text">' + escHtml(stackText(s) || 'New stack') + '</span><button type="button" class="st-delstack" title="Delete this stack">Delete stack</button></div>' +
+      '<div class="st-layers">' + ((s.layers && s.layers.length) ? s.layers : [blankLayer()]).map(layerHtml).join('') + '</div>' +
+      '<button type="button" class="st-addlayer">+ Layer</button></div>';
+    const render = () => {
+      const stacks = mine();
+      list.innerHTML = (stacks.length ? stacks : [{ id: '', draft: true, layers: [] }]).map(cardHtml).join('');
+    };
+    const stackOfCard = (card) => stacksAll().find((s) => Number(s.id) === Number(card.dataset.id));
+    const layerOfRow = (row) => { const s = stackOfCard(row.closest('.st-card')); return s ? s.layers.find((l) => Number(l.id) === Number(row.dataset.id)) : null; };
+    const paintText = (card) => { const s = stackOfCard(card); card.querySelector('.st-text').textContent = (s && stackText(s)) || 'New stack'; };
+    const readRow = (row) => {
+      const pct = prParse(row.querySelector('.st-pct').value);
+      return { name: row.querySelector('.st-name').value.trim(), percent: Number.isNaN(pct) || (pct != null && pct < 0) ? null : pct, affects_subtotal: row.querySelector('.st-sub').checked ? 1 : 0 };
+    };
+    const json = (res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); };
+    const send = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(json);
+
+    list.onchange = async (e) => {
+      const inp = e.target.closest('.st-name, .st-pct, .st-sub'); if (!inp) return;
+      const row = inp.closest('.st-row'), card = inp.closest('.st-card');
+      const vals = readRow(row);
+      try {
+        if (card.dataset.draft || row.dataset.draft) {
+          if (!vals.name && vals.percent == null) return; // (nothing real entered yet: a lone tick creates nothing)
+          if (card.dataset.draft) {
+            // the first entry creates the stack together with its first layer
+            if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, layers: [vals] }).then((j) => {
+              const s = { id: j.id, merchant, sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
+              stacksAll().push(s);
+              card.dataset.id = j.id; delete card.dataset.draft; row.dataset.id = j.layer_ids[0]; delete row.dataset.draft;
+            }).finally(() => { card._making = null; });
+            await card._making;
+          } else {
+            if (!row._making) row._making = send('/api/stack-layers', 'POST', { stack_id: Number(card.dataset.id), ...vals }).then((j) => {
+              stackOfCard(card).layers.push({ id: j.id, stack_id: Number(card.dataset.id), sort_order: j.sort_order || 0, ...vals });
+              row.dataset.id = j.id; delete row.dataset.draft;
+            }).finally(() => { row._making = null; });
+            await row._making;
+          }
+        } else {
+          const l = layerOfRow(row); if (!l) return;
+          const patch = {};
+          if (inp.classList.contains('st-name')) { l.name = vals.name; patch.name = vals.name; }
+          else if (inp.classList.contains('st-pct')) { l.percent = vals.percent; patch.percent = vals.percent; inp.value = vals.percent == null ? '' : fmtPct(vals.percent); }
+          else { l.affects_subtotal = vals.affects_subtotal; patch.affects_subtotal = vals.affects_subtotal; }
+          paintText(card);
+          await send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', patch);
+        }
+        if (inp.classList.contains('st-pct')) inp.value = vals.percent == null ? '' : fmtPct(vals.percent);
+        paintText(card); changed();
+      } catch (err) { console.error('Stack save failed:', err); }
+    };
+    list.onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.st-name, .st-pct')) { e.preventDefault(); e.target.blur(); } };
+    list.onclick = async (e) => {
+      const card = e.target.closest('.st-card'); if (!card) return;
+      if (e.target.closest('.st-addlayer')) {
+        if (card.dataset.draft) { card.querySelector('.st-name').focus(); return; } // (type in the first layer to create the stack)
+        const existing = card.querySelector('.st-row[data-draft]');
+        if (existing) { existing.querySelector('.st-name').focus(); return; }
+        card.querySelector('.st-layers').insertAdjacentHTML('beforeend', layerHtml(blankLayer()));
+        card.querySelector('.st-row[data-draft] .st-name').focus();
+        return;
+      }
+      if (e.target.closest('.st-x')) {
+        const row = e.target.closest('.st-row');
+        if (row.dataset.draft) { if (!card.dataset.draft) row.remove(); else { row.querySelector('.st-name').value = ''; row.querySelector('.st-pct').value = ''; row.querySelector('.st-sub').checked = false; } return; }
+        const l = layerOfRow(row), s = stackOfCard(card); if (!l || !s) return;
+        s.layers.splice(s.layers.indexOf(l), 1);
+        row.remove();
+        if (!card.querySelector('.st-row')) card.querySelector('.st-layers').insertAdjacentHTML('beforeend', layerHtml(blankLayer()));
+        paintText(card); changed();
+        fetch('/api/stack-layers?id=' + encodeURIComponent(l.id), { method: 'DELETE' }).catch((err) => console.error('Layer delete failed:', err));
+        return;
+      }
+      if (e.target.closest('.st-delstack')) {
+        if (card.dataset.draft) { render(); return; }
+        const s = stackOfCard(card); if (!s) return;
+        const used = priceRecords().filter((r) => Number(r.payment_stack_id) === Number(s.id)).length;
+        if (used && !confirm('Delete this stack? ' + used + (used === 1 ? ' price record uses it' : ' price records use it') + ' and will go back to the plain price.')) return;
+        const all = stacksAll(); all.splice(all.indexOf(s), 1);
+        priceRecords().forEach((r) => { if (Number(r.payment_stack_id) === Number(s.id)) r.payment_stack_id = null; });
+        render(); changed();
+        fetch('/api/payment-stacks?id=' + encodeURIComponent(s.id), { method: 'DELETE' }).catch((err) => console.error('Stack delete failed:', err));
+      }
+    };
+    stOv.querySelector('#st-new').onclick = () => {
+      const draft = list.querySelector('.st-card[data-draft]');
+      if (draft) { draft.querySelector('.st-name').focus(); return; }
+      list.insertAdjacentHTML('beforeend', cardHtml({ id: '', draft: true, layers: [] }));
+      const c = list.querySelector('.st-card[data-draft]'); c.scrollIntoView({ block: 'nearest' }); c.querySelector('.st-name').focus();
+    };
+    const close = () => { stOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); changed(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
+    stOv.querySelector('#st-close').onclick = close;
+    stOv.querySelector('#st-done').onclick = close;
+    stOv.onclick = (e) => { if (e.target === stOv) close(); };
+    document.addEventListener('keydown', onKey, true);
+    render();
+    stOv.style.display = 'flex';
+    setTimeout(() => list.querySelector('.st-name')?.focus(), 40);
   }
 
   function attachEditHandlers(itemMap) {

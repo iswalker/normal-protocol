@@ -17,6 +17,8 @@ import { chromium } from 'playwright';
 import { startFakeTurso } from './fake-turso.mjs';
 import * as priceRecords from '../functions/api/price-records.js';
 import * as inventoryItems from '../functions/api/inventory-items.js';
+import * as paymentStacks from '../functions/api/payment-stacks.js';
+import * as stackLayers from '../functions/api/stack-layers.js';
 import * as meta from '../functions/api/meta.js';
 
 const ROOT = normalize(join(fileURLToPath(import.meta.url), '..', '..'));
@@ -72,13 +74,39 @@ const call = async (mod, method, qs, body) => {
   await call(inventoryItems, 'Delete', 'id=' + om.id);
   all = (await call(priceRecords, 'Get')).body;
   check('Deleting an item deletes its records (and only its)', all.length === 1 && all[0].item_id === zn.id, JSON.stringify(all));
+  // Payment Stacks
+  check('A stack needs a merchant', (await call(paymentStacks, 'Post', '', { layers: [] })).status === 400);
+  const s1 = await call(paymentStacks, 'Post', '', { merchant: 'iHerb', layers: [{ name: 'Black Friday sale', percent: 10, affects_subtotal: 1 }, { name: 'loyalty', percent: 4, affects_subtotal: 0 }] });
+  const s2 = await call(paymentStacks, 'Post', '', { merchant: 'Amazon' });
+  check('POST creates a stack with its layers (returns the ids)', s1.body.ok && s1.body.id > 0 && s1.body.layer_ids.length === 2 && s2.body.id > s1.body.id, JSON.stringify([s1.body, s2.body]));
+  let stacks = (await call(paymentStacks, 'Get')).body;
+  const g1 = stacks.find((s) => s.id === s1.body.id);
+  check('GET returns each stack with its layers, in order, flags as 0/1', g1.merchant === 'iHerb' && g1.layers.length === 2 && g1.layers[0].name === 'Black Friday sale' && g1.layers[0].percent === 10 && g1.layers[0].affects_subtotal === 1 && g1.layers[1].name === 'loyalty' && g1.layers[1].affects_subtotal === 0 && stacks.find((s) => s.id === s2.body.id).layers.length === 0, JSON.stringify(g1));
+  check('?merchant= finds a merchant\'s stacks, ignoring case', (await call(paymentStacks, 'Get', 'merchant=IHERB')).body.length === 1 && (await call(paymentStacks, 'Get', 'merchant=nobody')).body.length === 0);
+  const l3 = await call(stackLayers, 'Post', '', { stack_id: s1.body.id, name: 'card', percent: 3, affects_subtotal: 0 });
+  check('A layer can be added to a stack', l3.body.ok && l3.body.sort_order === 3 && (await call(paymentStacks, 'Get')).body.find((s) => s.id === s1.body.id).layers.length === 3);
+  check('A layer needs a stack_id', (await call(stackLayers, 'Post', '', { name: 'x' })).status === 400);
+  await call(stackLayers, 'Patch', 'id=' + l3.body.id, { name: 'card 3', percent: 2.5, affects_subtotal: 1 });
+  const pl = (await call(paymentStacks, 'Get')).body.find((s) => s.id === s1.body.id).layers.find((l) => l.id === l3.body.id);
+  check('...changed (name, %, flag) with PATCH', pl.name === 'card 3' && pl.percent === 2.5 && pl.affects_subtotal === 1, JSON.stringify(pl));
+  await call(stackLayers, 'Delete', 'id=' + l3.body.id);
+  check('...and deleted', (await call(paymentStacks, 'Get')).body.find((s) => s.id === s1.body.id).layers.length === 2);
+  const rec3 = await call(priceRecords, 'Post', '', { item_id: zn.id, merchant: 'iHerb', price: 10 });
+  await call(priceRecords, 'Patch', 'id=' + rec3.body.id, { payment_stack_id: s1.body.id });
+  check('A price record points at a stack (payment_stack_id)', (await call(priceRecords, 'Get')).body.find((r) => r.id === rec3.body.id).payment_stack_id === s1.body.id);
+  await call(paymentStacks, 'Patch', 'id=' + s2.body.id, { merchant: 'Amazon US' });
+  check('A stack can be moved to another merchant name', (await call(paymentStacks, 'Get', 'merchant=amazon us')).body.length === 1);
+  await call(paymentStacks, 'Delete', 'id=' + s1.body.id);
+  check('Deleting a stack deletes its layers and un-attaches it from price records', (await call(paymentStacks, 'Get')).body.every((s) => s.id !== s1.body.id) && (await call(priceRecords, 'Get')).body.find((r) => r.id === rec3.body.id).payment_stack_id === null && turso.db.prepare('SELECT COUNT(*) c FROM stack_layers WHERE stack_id = ?').get(s1.body.id).c === 0);
+  await call(paymentStacks, 'Delete', 'id=' + s2.body.id);
+  await call(priceRecords, 'Delete', 'id=' + rec3.body.id);
   await call(priceRecords, 'Delete', 'id=' + c3.body.id);
   turso.db.exec('DELETE FROM inventory_items');
 }
 
 // ── the page ──
 const ROUTES = {
-  '/api/inventory-items': inventoryItems, '/api/price-records': priceRecords, '/api/meta': meta,
+  '/api/inventory-items': inventoryItems, '/api/price-records': priceRecords, '/api/payment-stacks': paymentStacks, '/api/stack-layers': stackLayers, '/api/meta': meta,
 };
 const server = createServer(async (req, res) => {
   try {
@@ -207,6 +235,71 @@ try {
   await page.locator('#pr-body tr').first().locator('.pr-del').click();
   await page.waitForTimeout(400);
   check('Deleting the record in use removes it and the item goes back to none picked', (await page.locator('#pr-body tr').count()) === 1 && (await rowText('inv-price')).trim() === '1 record' && (await rowText('inv-monthly')).trim() === '—' && dbRecs().length === 1 && dbSel() === null, JSON.stringify(dbRecs().map((r) => r.merchant)));
+  // ── Payment Stacks ──
+  // the Amazon record (price 50) becomes $100; 10% sale (affects subtotal) + 4% loyalty (does not) -> 100 - 10 = 90, - 4% of 90 = 86.40
+  await page.locator('#pr-done').click(); await page.waitForTimeout(250);
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  const srow = page.locator('#pr-body tr').first();
+  await srow.locator('[data-f="price"]').fill('100'); await srow.locator('[data-f="price"]').press('Enter');
+  await srow.locator('.pr-radio').click();
+  await page.waitForTimeout(250);
+  const stackOpts = await srow.locator('.pr-stack option').allTextContents();
+  check('A record has a Payment Stack column: None, and a way to make a stack (enabled once there is a merchant)', stackOpts.join('|') === 'None|+ New stack\u2026' && (await srow.locator('.pr-stack').isEnabled()), JSON.stringify(stackOpts));
+  await srow.locator('.pr-stack').selectOption('__manage');
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(150);
+  check('"+ New stack" opens the stack window for that merchant on a blank layer, focused', (await page.locator('#st-merchant').textContent()) === 'Amazon' && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('st-name'))) && (await page.locator('.st-card[data-draft]').count()) === 1 && turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c === 0);
+  const card = page.locator('.st-card').first();
+  await card.locator('.st-name').first().fill('sale'); await card.locator('.st-name').first().press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.st-card').dataset.draft);
+  await card.locator('.st-pct').first().fill('10'); await card.locator('.st-pct').first().press('Enter');
+  await card.locator('.st-sub').first().check();
+  await page.waitForTimeout(250);
+  check('The first thing typed creates the stack and its first layer; later edits save', turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c === 1 && (() => { const l = turso.db.prepare('SELECT * FROM stack_layers').all()[0]; return l.name === 'sale' && l.percent === 10 && l.affects_subtotal === 1; })());
+  await card.locator('.st-addlayer').click();
+  const lrow2 = card.locator('.st-row').nth(1);
+  await lrow2.locator('.st-name').fill('loyalty'); await lrow2.locator('.st-name').press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.st-row:not([data-draft])').length === 2);
+  await lrow2.locator('.st-pct').fill('4'); await lrow2.locator('.st-pct').press('Enter');
+  await page.waitForTimeout(250);
+  check('"+ Layer" adds another (it starts unticked)', turso.db.prepare('SELECT COUNT(*) c FROM stack_layers').get().c === 2 && !(await lrow2.locator('.st-sub').isChecked()));
+  check('The stack reads as its layers joined with +', (await card.locator('.st-text').textContent()) === '10% sale + 4% loyalty', await card.locator('.st-text').textContent());
+  await page.keyboard.press('Escape');
+  check('Escape closes only the stack window', !(await page.locator('#stack-overlay').isVisible()) && (await page.locator('#price-overlay').isVisible()));
+  const optsNow = await srow.locator('.pr-stack option').allTextContents();
+  check('The record\'s stack list now offers it', optsNow.includes('10% sale + 4% loyalty') && optsNow.includes('Edit stacks\u2026'), JSON.stringify(optsNow));
+  await srow.locator('.pr-stack').selectOption({ label: '10% sale + 4% loyalty' });
+  await page.waitForTimeout(300);
+  check('Picking it saves on the record; unit price is $86.40 / 100 = $0.8640 and Monthly = x dose 4 x 30 = $103.68', dbRecs()[0].payment_stack_id != null && (await srow.locator('.pr-unit').textContent()) === '$0.8640' && (await srow.locator('.pr-monthly').textContent()) === '$103.68', (await srow.locator('.pr-unit').textContent()) + ' ' + (await srow.locator('.pr-monthly').textContent()));
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
+  check('Inventory shows the net price and Monthly Cost', (await rowText('inv-price')).trim() === 'Amazon · $86.40' && (await rowText('inv-monthly')).trim() === '$103.68', (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')));
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  check('...and after a reload', (await rowText('inv-price')).trim() === 'Amazon · $86.40' && (await rowText('inv-monthly')).trim() === '$103.68', (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')));
+  // a stack belongs to a merchant: moving the record to another merchant lets go of it
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  const mrow = page.locator('#pr-body tr').first();
+  await mrow.locator('[data-f="merchant"]').fill('Costco'); await mrow.locator('[data-f="merchant"]').press('Enter');
+  await page.waitForTimeout(300);
+  check('Changing the record\'s merchant lets go of the old merchant\'s stack (back to the plain price: $120.00)', dbRecs()[0].payment_stack_id === null && (await mrow.locator('.pr-stack').inputValue()) === '' && (await mrow.locator('.pr-monthly').textContent()) === '$120.00', (await mrow.locator('.pr-monthly').textContent()));
+  await mrow.locator('[data-f="merchant"]').fill('Amazon'); await mrow.locator('[data-f="merchant"]').press('Enter');
+  await page.waitForTimeout(250);
+  await mrow.locator('.pr-stack').selectOption({ label: '10% sale + 4% loyalty' });
+  await page.waitForTimeout(250);
+  // delete the stack from the editor
+  await mrow.locator('.pr-stack').selectOption('__manage');
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  page.once('dialog', (d) => d.accept());
+  await page.locator('.st-delstack').click();
+  await page.waitForTimeout(400);
+  check('Deleting a stack that a record uses puts that record back on the plain price', turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c === 0 && dbRecs()[0].payment_stack_id === null && (await page.locator('.st-card[data-draft]').count()) === 1 && (await mrow.locator('.pr-monthly').textContent()) === '$120.00');
+  await page.keyboard.press('Escape');
+  await page.locator('#pr-done').click();
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {

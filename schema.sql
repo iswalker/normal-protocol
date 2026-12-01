@@ -22,3 +22,20 @@ CREATE TABLE IF NOT EXISTS price_records (
   sort_order     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_price_records_item ON price_records(item_id);
+
+-- Payment Stacks: a merchant's stackable discounts, built from layers; a price record points at one with
+-- price_records.payment_stack_id (INTEGER, nullable). Created on first use by functions/api/payment-stacks.js too.
+CREATE TABLE IF NOT EXISTS payment_stacks (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  merchant   TEXT    NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS stack_layers (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  stack_id         INTEGER NOT NULL,
+  name             TEXT    NOT NULL DEFAULT '',
+  percent          REAL,
+  affects_subtotal INTEGER NOT NULL DEFAULT 0,
+  sort_order       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_stack_layers_stack ON stack_layers(stack_id);
