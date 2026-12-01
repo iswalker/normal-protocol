@@ -1542,6 +1542,47 @@ try {
     await sc.close();
   }
 
+  // ── clicking a month's title while filtered: filters clear, and that month stays exactly where it is ──
+  {
+    const kc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const kp = await kc.newPage();
+    const errs = [];
+    kp.on('pageerror', (e) => errs.push(String(e)));
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }, { month: M1.month, year: M1.year, position: 2 }, { month: M2.month, year: M2.year, position: 3 }],
+      orders: [
+        { order_id: 'o_k0', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_k1', month: M1.month, year: M1.year, merchant: 'Beta Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_k2', month: M2.month, year: M2.year, merchant: 'Gamma Co', position: 1, status: 'Staged', notes: null },
+      ],
+      items: [card('oi_k0', 'o_k0', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('oi_k1', 'o_k1', M1, 1, 1, 'Bone', { price_per_bottle: 20, order_qty_bottles: 1 }), card('oi_k2', 'o_k2', M2, 1, 1, 'Cone', { price_per_bottle: 30, order_qty_bottles: 1 })],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await kp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'kt', prev_updated_at: 'kt' })));
+    await kp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await kp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await kp.goto(base, { waitUntil: 'load' });
+    await kp.waitForSelector('.card[data-id="oi_k1"]', { state: 'attached', timeout: 15000 });
+    await kp.waitForTimeout(1500);
+    const idM1 = M1.month + '_' + M1.year, idM0 = M0.month + '_' + M0.year;
+    await kp.locator('#global-search-input').fill('Bone');
+    await kp.waitForTimeout(800);
+    const rectOf = (id) => kp.evaluate((i) => { const m = document.querySelector('.month[data-id="' + i + '"]'); const r = m.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), shown: !m.classList.contains('search-hide') && m.style.display !== 'none' }; }, id);
+    const before = await rectOf(idM1);
+    check('Month title (filtered): the only month showing is the matching one, and its title is a click target', before.shown && !(await rectOf(idM0)).shown && await kp.evaluate((i) => document.querySelector('.month[data-id="' + i + '"] .mname').title.length > 0, idM1), JSON.stringify(before));
+    await kp.locator('.month[data-id="' + idM1 + '"] .month-title .mname').click();
+    await kp.waitForTimeout(900);
+    const after = await rectOf(idM1);
+    const st = await kp.evaluate(() => ({ q: document.getElementById('global-search-input').value, clearOff: document.getElementById('global-search-clear').disabled, btn: getComputedStyle(document.getElementById('unfiltered-btn')).display, hidden: document.querySelectorAll('.card.search-hide').length, sl: document.getElementById('tab-board').scrollLeft }));
+    check('Month title (filtered): clicking it clears every filter', st.q === '' && st.clearOff && st.btn === 'none' && st.hidden === 0, JSON.stringify(st));
+    check('...the other months appear around it, and the clicked month has not moved on screen', (await rectOf(idM0)).shown && Math.abs(after.l - before.l) <= 2 && Math.abs(after.t - before.t) <= 2 && st.sl > 100, JSON.stringify({ before, after, sl: st.sl }));
+    await kp.locator('.month[data-id="' + idM1 + '"] .month-title .mname').click();
+    await kp.waitForTimeout(400);
+    check('Month title (unfiltered): clicking it does nothing', (await rectOf(idM1)).l === after.l);
+    check('Month title: no page errors', errs.length === 0, JSON.stringify(errs));
+    await kc.close();
+  }
+
   // ── Settings > "Clear Empty Orders on Reload" (default ON): an order with no items is never saved and is gone after a reload ──
   {
     const ec = await browser.newContext({ viewport: { width: 1400, height: 900 } });

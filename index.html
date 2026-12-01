@@ -252,6 +252,9 @@
     /* a month at $0 reads greyed out; one with no column on the board (hidden by a filter) cannot be jumped to */
     .month-strip-cell.is-zero .month-strip-amt, .month-strip-cell.is-current.is-zero .month-strip-amt { color: var(--ink-60); }
     .month-strip-cell.is-nocol { cursor: default; }
+    /* while a filter is on, a month's title clears the filters and keeps that month where it is */
+    #tab-board.is-filtered .month-title .mname, #tab-board.is-filtered .month-title .msub { cursor: pointer; }
+    @media (hover: hover) { #tab-board.is-filtered .month-title .mname:hover { color: var(--teal); } }
     @media (hover: hover) { .month-strip-cell.is-nocol:hover { background: none; } }
     /* the "unfiltered totals" button left of Settings: only while a search / filter is on; teal while kept on */
     .settings-btn.unfiltered-btn { display: none; }
@@ -6254,6 +6257,7 @@
       allBtn.setAttribute('aria-pressed', String(stripAllPinned));
     }
     const showAll = filtered && (stripAllPinned || stripAllPeek);
+    document.getElementById('tab-board')?.classList.toggle('is-filtered', filtered);
     // Today's real-world month is only the bootstrap default, for the very
     // first render before the board has been scrolled at all --
     // updateCurrentMonthFromScroll() below immediately re-syncs it to
@@ -6267,6 +6271,7 @@
       if (monthEl.style.display === 'none') return;
       const name = monthEl.querySelector('.mname')?.textContent.trim() || '';
       const year = monthEl.querySelector('.msub')?.textContent.trim() || '';
+      { const nm = monthEl.querySelector('.mname'); const tip = filtered ? 'Clear the filters and stay on this month' : ''; if (nm && nm.title !== tip) nm.title = tip; }
       let amt  = monthEl.querySelector('.plannedv')?.textContent.trim() || '';
       if (showAll && monthEl._plannedAll != null) amt = SB.fmtMoney(monthEl._plannedAll);
       if (!name || !amt) return;
@@ -6598,6 +6603,14 @@
     const monthEl = board.querySelector(`.month[data-id="${cell.dataset.monthId}"]`);
     if (!monthEl || monthEl.classList.contains('search-hide')) return;
     scrollElementIntoBoardView(monthEl);
+  });
+  // Clicking a month's title while a filter is on clears every filter and leaves that month exactly where it is
+  board.addEventListener('click', (e) => {
+    const t = e.target.closest('.month-title .mname, .month-title .msub');
+    if (!t || !anyFilterOn()) return;
+    const monthEl = t.closest('.month');
+    if (!monthEl) return;
+    window.SupplementBoard.clearFilters(monthEl.dataset.id);
   });
   (function initUnfilteredBtn() {
     const btn = document.getElementById('unfiltered-btn');
@@ -9124,13 +9137,16 @@
     els.forEach((e) => e.classList.add('sb-fresh'));
     setTimeout(() => els.forEach((e) => e.classList.remove('sb-fresh')), 340);
   }
-  function refreshBoardFilters(toStart) {
+  function refreshBoardFilters(toStart, keepId) {
     const before = captureMonthRects();
     freshList = [];
-    try { withPreemptMemo(() => refreshBoardFiltersImpl(toStart)); }
+    try { withPreemptMemo(() => refreshBoardFiltersImpl(toStart, keepId)); }
     finally { const fresh = freshList; freshList = null; playBoardTransition(before, fresh); }
   }
-  function refreshBoardFiltersImpl(toStart) {
+  function refreshBoardFiltersImpl(toStart, keepId) {
+    // keepId: a month that must stay exactly where it is on screen while the filters change (clicking its title)
+    const keepEl = keepId ? board.querySelector(`.month[data-id="${keepId}"]`) : null;
+    const keepBefore = keepEl && monthShown(keepEl) ? keepEl.getBoundingClientRect() : null;
     const clearBtn = document.getElementById('global-search-clear');
     const autoshipBtn = document.getElementById('inv-autoship-btn');
     // Whichever month is anchored at the scroller's leading edge right now
@@ -9163,6 +9179,15 @@
       b?.setAttribute('aria-pressed', globalReceiveOnly ? 'true' : 'false');
     });
     renderPinnedMerchants();
+    if (keepBefore && monthShown(keepEl)) {
+      // Whatever appeared or disappeared around it moved it; scroll by exactly that much so it has not moved at all
+      // (the months before and after it then simply appear / slide in around it)
+      const tb = document.getElementById('tab-board');
+      const now = keepEl.getBoundingClientRect();
+      const dx = now.left - keepBefore.left, dy = now.top - keepBefore.top;
+      if (tb && (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5)) tb.scrollTo({ left: Math.max(0, tb.scrollLeft + dx), top: Math.max(0, tb.scrollTop + dy), behavior: 'instant' });
+      return;
+    }
     const firstShown = [...board.querySelectorAll('.month')].find((m) => m.style.display !== 'none' && !m.classList.contains('search-hide'));
     if (toStart === true && firstShown) anchorId = firstShown.dataset.id;
     if (anchorId) {
@@ -10986,13 +11011,13 @@
     getSortManual() { return SORT_MANUAL; },
     // Clears every board-wide filter -- used when something else (Inventory's Next Order link) is about to
     // take you to a card the filter may be hiding. Returns whether anything was on.
-    clearFilters() {
+    clearFilters(keepMonthId) {
       const was = !!(globalSearchQuery.trim() || globalAutoshipOnly || globalAttentionOnly || globalReceiveOnly || globalPinnedMerchant);
       if (!was) return false;
       globalSearchQuery = ''; globalAutoshipOnly = false; globalAttentionOnly = false; globalReceiveOnly = false; globalPinnedMerchant = '';
       const input = document.getElementById('global-search-input');
       if (input) input.value = '';
-      refreshBoardFilters();
+      refreshBoardFilters(false, keepMonthId);
       return true;
     },
     reset() {
