@@ -1472,6 +1472,41 @@ try {
     await rc.close();
   }
 
+  // ── a month that has just ended stays on the board until its Needs Attention rows are closed out ──
+  {
+    const P = monthAt(-1);
+    const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const pm = String(MON.indexOf(P.month) + 1).padStart(2, '0');
+    const dPrev = P.year + '-' + pm + '-15';
+    const pc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const pp = await pc.newPage();
+    const errs = [];
+    pp.on('pageerror', (e) => errs.push(String(e)));
+    const model = {
+      months: [{ month: P.month, year: P.year, position: 1 }, { month: M0.month, year: M0.year, position: 2 }],
+      orders: [{ order_id: 'o_p0', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null }],
+      items: [card('oi_p0', 'o_p0', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1, autoship_next_date: dPrev, autoship_link: 'https://example.com/a' })],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await pp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'pt', prev_updated_at: 'pt' })));
+    await pp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await pp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await pp.goto(base, { waitUntil: 'load' });
+    await pp.waitForSelector('.card[data-id="oi_p0"]', { state: 'attached', timeout: 15000 });
+    await pp.waitForTimeout(1500);
+    const pid = P.month + '_' + P.year, cid = M0.month + '_' + M0.year;
+    const info = () => pp.evaluate(({ pid, cid }) => { const m = (id) => document.querySelector('.month[data-id="' + id + '"]'); return { prevShown: m(pid).style.display !== 'none', prevRows: m(pid).querySelectorAll('.warn-row').length, curRows: m(cid).querySelectorAll('.warn-row').length }; }, { pid, cid });
+    let i = await info();
+    check('Past month: an empty month that has just ended STAYS while it has an open Needs Attention row', i.prevShown && i.prevRows === 1, JSON.stringify(i));
+    check('...and the overdue row is in that month (not moved to the current one)', i.curRows === 0, JSON.stringify(i));
+    await pp.locator('.month[data-id="' + pid + '"] [data-act="warn-approve"]').first().click();
+    await pp.waitForTimeout(900);
+    i = await info();
+    check('Past month: once everything in it is closed out the month goes away', !i.prevShown && i.prevRows === 0, JSON.stringify(i));
+    check('Past month: no page errors', errs.length === 0, JSON.stringify(errs));
+    await pc.close();
+  }
+
   // ── the month strip: $0 months are greyed; a month with no column (hidden by a filter) cannot be jumped to; the unfiltered-totals button ──
   {
     const sc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
@@ -1582,6 +1617,16 @@ try {
     await kp.locator('.month[data-id="' + idM1 + '"] .month-title .mname').click();
     await kp.waitForTimeout(400);
     check('Month title (unfiltered): clicking it does nothing', (await rectOf(idM1)).l === after.l);
+    // a month that is NOT at the leading edge: the filters come off and the board goes to it (it becomes "current")
+    const idM2 = M2.month + '_' + M2.year;
+    await kp.locator('#global-search-input').fill('one');
+    await kp.waitForTimeout(800);
+    const m2Before = await rectOf(idM2);
+    await kp.locator('.month[data-id="' + idM2 + '"] .month-title .mname').click();
+    await kp.waitForTimeout(1400);
+    const m2After = await rectOf(idM2);
+    const lead = await kp.evaluate(() => ({ cur: document.querySelector('.month-strip-cell.is-current')?.dataset.monthId, q: document.getElementById('global-search-input').value, left: Math.round(document.getElementById('tab-board').getBoundingClientRect().left) }));
+    check('Month title (filtered, month further along): filters clear and the board goes to that month, which becomes the current one in the strip', lead.q === '' && lead.cur === idM2 && m2Before.l > m2After.l + 100 && Math.abs(m2After.l - lead.left) < 40, JSON.stringify({ m2Before, m2After, lead }));
     check('Month title: no page errors', errs.length === 0, JSON.stringify(errs));
     await kc.close();
   }

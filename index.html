@@ -5061,7 +5061,16 @@
       const year = parseInt(el.querySelector('.msub')?.textContent.trim(), 10);
       if (mIdx < 0 || !year) return null;
       const start = new Date(year, mIdx, 1);
-      if (start.getTime() < curStart) return null; // past months are history, not a to-do list
+      if (start.getTime() < curStart) {
+        // Past months are history -- except the one that just ended: it keeps its Needs Attention panel (and so stays on
+        // the board) until everything in it is closed out. It also takes whatever older is still open, and nothing from
+        // the current month on (its window stops where the current month starts).
+        if (start.getTime() !== new Date(today.getFullYear(), today.getMonth() - 1, 1).getTime()) return null;
+        return {
+          start, end: new Date(curStart), tailStart: new Date(curStart), nextName: MONTH_NAMES[(mIdx + 1) % 12],
+          isCurrent: false, isPast: true, ym: year + '-' + String(mIdx + 1).padStart(2, '0'), name: MONTH_NAMES[mIdx],
+        };
+      }
       return {
         start,
         end: new Date(year, mIdx + 1, WARN_TAIL_DAYS + 1), // exclusive: day 8 of next month
@@ -5084,7 +5093,7 @@
 
   function computeWarnings(monthEls, wins) {
     const per = wins.map((w) => (w ? { autoship: [], runout: [], completed: [] } : null));
-    const inWindow = (d, w) => d < w.end && (w.isCurrent || d >= w.start);
+    const inWindow = (d, w) => d < w.end && (w.isCurrent || w.isPast || d >= w.start);
     // Only the SOONEST month whose window covers the date lists it: 11/3 shows
     // in October (its window runs into November's first week) and not again in
     // November -- November only picks it up once October is no longer on the
@@ -5148,7 +5157,7 @@
     // Order column).
     const firstCardByKey = new Map();
     monthEls.forEach((monthEl, mi) => {
-      if (!wins[mi]) return;
+      if (!wins[mi] || wins[mi].isPast) return; // (a "next order" is never in a month that has ended)
       monthEl.querySelectorAll('.card[data-id]').forEach((cardEl) => {
         const c = STATE.cardData[cardEl.dataset.id];
         if (!c || c.name === '__divider__') return;
@@ -5168,8 +5177,11 @@
       wins.forEach((w, mi) => {
         if (!w) return;
         const ordered = new Set();
-        // an order in this month, or in the Black Friday / Prime Day column that counts as it
-        [monthEls[mi], ...coveringPseudoEls(monthEls, monthEls[mi])].forEach((mEl) => mEl.querySelectorAll('.card[data-id]').forEach((cardEl) => {
+        // an order in this month, or in the Black Friday / Prime Day column that counts as it (for the month that has just
+        // ended, an order in the month now running restocks it too, so that run-out is not left open)
+        const orderMonths = [monthEls[mi], ...coveringPseudoEls(monthEls, monthEls[mi])];
+        if (w.isPast) { const ci = wins.findIndex((x) => x && x.isCurrent); const cur = ci >= 0 ? monthEls[ci] : null; if (cur) orderMonths.push(cur, ...coveringPseudoEls(monthEls, cur)); }
+        orderMonths.forEach((mEl) => mEl.querySelectorAll('.card[data-id]').forEach((cardEl) => {
           const c = STATE.cardData[cardEl.dataset.id];
           if (c && c.name !== '__divider__' && Number(c.qty) > 0) ordered.add(String(c.name).trim().toLowerCase());
         }));
@@ -6604,13 +6616,16 @@
     if (!monthEl || monthEl.classList.contains('search-hide')) return;
     scrollElementIntoBoardView(monthEl);
   });
-  // Clicking a month's title while a filter is on clears every filter and leaves that month exactly where it is
+  // Clicking a month's title while a filter is on clears every filter AND goes to that month: the filters come off with
+  // the month held exactly where it is (the months around it appear without anything sliding), then the board glides
+  // to put it at the leading edge -- and it becomes the "current" month in the strip.
   board.addEventListener('click', (e) => {
     const t = e.target.closest('.month-title .mname, .month-title .msub');
     if (!t || !anyFilterOn()) return;
     const monthEl = t.closest('.month');
     if (!monthEl) return;
     window.SupplementBoard.clearFilters(monthEl.dataset.id);
+    scrollElementIntoBoardView(monthEl);
   });
   (function initUnfilteredBtn() {
     const btn = document.getElementById('unfiltered-btn');
@@ -7670,7 +7685,8 @@
       // Attention panel, section headers, previews) that don't count -- the
       // panel in particular exists, hidden, in every month, so counting
       // children let every empty PAST month reappear.
-      const isEmpty = ![...monthEl.querySelector('.month-list').children].some((n) => !n.classList.contains('month-aux'));
+      // (a Needs Attention panel with rows in it is content too: a past month stays until those are closed out)
+      const isEmpty = ![...monthEl.querySelector('.month-list').children].some((n) => !n.classList.contains('month-aux') || n.classList.contains('warn-box'));
       monthEl.style.display = isPast && isEmpty ? 'none' : '';
     });
   }
