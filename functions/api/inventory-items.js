@@ -1,4 +1,5 @@
 import { touchSyncMeta } from './meta.js';
+import { ensurePriceTable } from './price-records.js';
 
 function httpUrl(env) {
   return env.TURSO_URL.replace(/^libsql:\/\//, 'https://').replace(/\/$/, '');
@@ -40,6 +41,8 @@ function toItem(row) {
     sort_order:    cell(row[8]) != null ? Number(cell(row[8])) : 0,
     // "Track via Separate Budget": orders of this item stay out of Planned / Spent (but count in Max)
     separate_budget: cell(row[9]) != null ? Number(cell(row[9])) : 0,
+    // the Price Record (see price-records.js) this item is costed from; null = none picked
+    price_record_id: cell(row[10]) != null ? Number(cell(row[10])) : null,
   };
 }
 
@@ -47,10 +50,11 @@ let colEnsured = false;
 async function ensureCols(env) {
   if (colEnsured) return;
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: 'ALTER TABLE inventory_items ADD COLUMN separate_budget INTEGER DEFAULT 0' } }, { type: 'close' }]); } catch { /* already there */ }
+  try { await pipeline(env, [{ type: 'execute', stmt: { sql: 'ALTER TABLE inventory_items ADD COLUMN price_record_id INTEGER' } }, { type: 'close' }]); } catch { /* already there */ }
   colEnsured = true;
 }
 
-const SEL = 'SELECT id,name,bottle_size,daily_dose,annual_sale,off_cycle_sale,anyday,barcode,sort_order,separate_budget FROM inventory_items';
+const SEL = 'SELECT id,name,bottle_size,daily_dose,annual_sale,off_cycle_sale,anyday,barcode,sort_order,separate_budget,price_record_id FROM inventory_items';
 // (separate_budget is only written when the row is first created; changing it later is a PATCH)
 const UPSERT = `
   INSERT INTO inventory_items (name,bottle_size,daily_dose,annual_sale,off_cycle_sale,anyday,barcode,sort_order,separate_budget)
@@ -107,7 +111,7 @@ export async function onRequestPatch({ request, env }) {
   if (!id) return Response.json({ error: 'id required' }, { status: 400 });
 
   const body    = await request.json();
-  const allowed = ['name','bottle_size','daily_dose','annual_sale','off_cycle_sale','anyday','barcode','sort_order','separate_budget'];
+  const allowed = ['name','bottle_size','daily_dose','annual_sale','off_cycle_sale','anyday','barcode','sort_order','separate_budget','price_record_id'];
   const entries = Object.entries(body).filter(([k]) => allowed.includes(k));
   if (!entries.length) return Response.json({ error: 'no valid fields' }, { status: 400 });
 
@@ -115,6 +119,7 @@ export async function onRequestPatch({ request, env }) {
   const args = [
     ...entries.map(([k, v]) =>
       ['bottle_size','daily_dose'].includes(k) ? F(v) :
+      k === 'price_record_id' ? (v == null || v === '' ? { type: 'null' } : I(v)) :
       (k === 'sort_order' || k === 'separate_budget') ? I(v ? v : 0) : T(v)
     ),
     I(id),
@@ -171,7 +176,10 @@ export async function onRequestDelete({ request, env }) {
   const url = new URL(request.url);
   const id  = url.searchParams.get('id');
   if (!id) return Response.json({ error: 'id required' }, { status: 400 });
+  await ensurePriceTable(env);
   await pipeline(env, [
+    // an item's price records go with it
+    { type: 'execute', stmt: { sql: 'DELETE FROM price_records WHERE item_id = ?', args: [I(id)] } },
     { type: 'execute', stmt: { sql: 'DELETE FROM inventory_items WHERE id = ?', args: [I(id)] } },
     { type: 'close' },
   ]);

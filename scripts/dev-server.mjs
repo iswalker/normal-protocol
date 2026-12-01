@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as orders from '../functions/api/orders.js';
 import * as inventory from '../functions/api/inventory.js';
 import * as inventoryItems from '../functions/api/inventory-items.js';
+import * as priceRecords from '../functions/api/price-records.js';
 import * as meta from '../functions/api/meta.js';
 import * as boardSettings from '../functions/api/board-settings.js';
 
@@ -29,6 +30,7 @@ const ROUTES = {
   '/api/orders':          { GET: orders.onRequestGet, PUT: orders.onRequestPut, PATCH: orders.onRequestPatch },
   '/api/inventory':       { GET: inventory.onRequestGet, POST: inventory.onRequestPost, PATCH: inventory.onRequestPatch, DELETE: inventory.onRequestDelete },
   '/api/inventory-items': { GET: inventoryItems.onRequestGet, POST: inventoryItems.onRequestPost, PATCH: inventoryItems.onRequestPatch, DELETE: inventoryItems.onRequestDelete },
+  '/api/price-records':   { GET: priceRecords.onRequestGet, POST: priceRecords.onRequestPost, PATCH: priceRecords.onRequestPatch, DELETE: priceRecords.onRequestDelete },
   '/api/meta':            { GET: meta.onRequestGet },
   '/api/board-settings':  { GET: boardSettings.onRequestGet, PUT: boardSettings.onRequestPut, POST: boardSettings.onRequestPost },
 };

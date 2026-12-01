@@ -15,7 +15,7 @@
     (function () {
       const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       window._INV_LOADING = true; // cleared once the first load has been applied
-      window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory') };
+      window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory'), prices: getJson('/api/price-records') };
     })();
   </script>
   <!-- Favicon, top-left logo (see .brand img below), apple-touch-icon, and
@@ -546,20 +546,22 @@
     /* ── Inventory column widths (px) — edit these to resize columns ──────
        Cells clip with ellipsis; headers still wrap freely.
        Cols map 1-to-1 with <col> elements in <colgroup> below.          */
-    #inv-table col.ci-item     { width: 160px; }
-    #inv-table col.ci-sb       { width:  76px; }
-    #inv-table col.ci-runout   { width: 180px; }
-    #inv-table col.ci-nextorder { width: 90px; }
-    #inv-table col.ci-bottles  { width:  130px; }
-    #inv-table col.ci-onhand   { width:  72px; }
-    #inv-table col.ci-bs       { width:  84px; }
-    #inv-table col.ci-dose     { width:  80px; }
-    #inv-table col.ci-lasts    { width:  72px; }
-    #inv-table col.ci-reset    { width:  76px; }
-    #inv-table col.ci-annual   { width: 110px; }
-    #inv-table col.ci-offcycle { width: 100px; }
-    #inv-table col.ci-anyday   { width: 100px; }
-    #inv-table col.ci-del      { width:  35px; }
+    #inv-table col.ci-item     { width: 146px; }
+    #inv-table col.ci-sb       { width:  66px; }
+    #inv-table col.ci-runout   { width: 150px; }
+    #inv-table col.ci-nextorder { width: 84px; }
+    #inv-table col.ci-bottles  { width:  116px; }
+    #inv-table col.ci-onhand   { width:  66px; }
+    #inv-table col.ci-bs       { width:  78px; }
+    #inv-table col.ci-dose     { width:  74px; }
+    #inv-table col.ci-lasts    { width:  66px; }
+    #inv-table col.ci-reset    { width:  70px; }
+    #inv-table col.ci-annual   { width: 100px; }
+    #inv-table col.ci-offcycle { width: 92px; }
+    #inv-table col.ci-anyday   { width: 90px; }
+    #inv-table col.ci-price    { width: 140px; }
+    #inv-table col.ci-monthly  { width:  88px; }
+    #inv-table col.ci-del      { width:  32px; }
     /* ─────────────────────────────────────────────────────────────────── */
 
     #inv-table { table-layout: fixed; }
@@ -630,6 +632,33 @@
     #inv-table .inv-runout.inv-soon { color: #e08a3c; }
     #inv-table .inv-no-data { color: var(--ink-60); }
     #inv-table .inv-supplier { font-size: 12px; color: var(--ink-60); }
+    /* Price (the record the item is costed from; opens the Price Records window) and the Monthly Cost it gives */
+    #inv-table td.inv-price { font-size: 12px; color: var(--ink-60); cursor: pointer; border-radius: 4px; text-overflow: ellipsis; transition: background 0.12s; }
+    @media (hover: hover) { #inv-table td.inv-price:hover, #inv-table td.inv-monthly:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
+    #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
+    #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
+    .inv-card-val.inv-price { cursor: pointer; }
+    .scan-overlay > .scan-modal.pr-modal { width: min(980px, calc(100vw - 24px)); max-width: none; }
+    .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
+    .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
+    .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+    .pr-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-60); font-weight: 600; text-align: left; padding: 4px 5px; position: sticky; top: 0; background: var(--paper, #fff); z-index: 1; }
+    .pr-table th.pr-th-r { text-align: right; padding-right: 8px; }
+    .pr-table td { padding: 3px 3px; vertical-align: middle; }
+    .pr-table td.pr-use { width: 34px; text-align: center; }
+    .pr-radio { width: 16px; height: 16px; accent-color: var(--teal); cursor: pointer; margin: 0; }
+    .pr-in {
+      width: 100%; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px;
+      font: inherit; font-size: 13px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums;
+    }
+    .pr-in:focus { outline: none; border-color: var(--teal); }
+    .pr-in.pr-merchant { min-width: 140px; }
+    .pr-in.pr-num { text-align: right; min-width: 70px; }
+    .pr-table .pr-calc { font-variant-numeric: tabular-nums; color: var(--ink-60); text-align: right; white-space: nowrap; padding-right: 8px; }
+    .pr-table .pr-monthly { color: var(--ink); font-weight: 500; }
+    .pr-del { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 14px; padding: 3px 6px; border-radius: 4px; line-height: 1; }
+    @media (hover: hover) { .pr-del:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
+    .pr-empty { text-align: center; color: var(--ink-60); font-size: 12.5px; padding: 18px 0 10px; }
     #inv-table .inv-del-btn { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 14px; padding: 2px 4px; border-radius: 4px; opacity: 0; transition: opacity 0.1s, color 0.1s; line-height: 1; }
     @media (hover: hover) { #inv-table tr:hover .inv-del-btn { opacity: 1; } }
     /* No hover on a touch screen, so the row's delete button is simply always faintly there */
@@ -2824,6 +2853,8 @@
         <col class="ci-annual">
         <col class="ci-offcycle">
         <col class="ci-anyday">
+        <col class="ci-price">
+        <col class="ci-monthly">
         <col class="ci-del">
       </colgroup>
       <thead>
@@ -2841,6 +2872,8 @@
           <th>Annual Sale</th>
           <th>Off-Cycle</th>
           <th>Anyday</th>
+          <th title="The price record this item is costed from">Price</th>
+          <th class="inv-th-r" title="Unit Price x Dose / Day x 30">Monthly Cost</th>
           <th></th>
         </tr>
       </thead>
@@ -3002,7 +3035,8 @@
     // close the modal out from under whichever of those is on top. Defer to it.
     const scanOpen = document.getElementById('scan-overlay')?.style.display === 'flex';
     const nmOpen = document.getElementById('snm-overlay')?.style.display === 'flex';
-    if (scanOpen || nmOpen) return;
+    const prOpen = document.getElementById('price-overlay')?.style.display === 'flex';
+    if (scanOpen || nmOpen || prOpen) return;
     closeInventory();
   });
 
@@ -12134,6 +12168,7 @@
         anyday:       item.anyday        || '',
         barcode:      item.barcode       || '',
         separateBudget: !!Number(item.separate_budget),
+        priceRecordId: item.price_record_id != null ? Number(item.price_record_id) : null,
         _id:          item.id,
       };
       if (item.barcode) barcodeMap[item.barcode.trim()] = key;
@@ -12226,6 +12261,8 @@
     let items = await itemsP;
     if (!Array.isArray(items) && pre) items = await getJson('/api/inventory-items'); // the prefetch failed -- one retry
     try { if (Array.isArray(items) && items.length > 0) buildMapsFromItems(items); } catch {}
+    // the price records (a failed read leaves whatever was loaded before; Inventory works without them)
+    try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) window._INV_PRICE_RECORDS = prices; } catch {}
     await fetchLogAndApply(logP);
   }
 
@@ -12840,6 +12877,8 @@
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="annual_sale" title="Click to edit">' + (meta.annualSale   || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="off_cycle_sale" title="Click to edit">' + (meta.offCycleSale || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="anyday" title="Click to edit">' + (meta.anyday       || '—') + '</td>' +
+        '<td class="inv-price" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + escHtml(priceLabel(meta)) + '</td>' +
+        '<td class="inv-monthly" data-key="' + key + '" title="Monthly Cost = Unit Price x Dose / Day x 30 (click to manage price records)">' + monthlyText(meta) + '</td>' +
         '<td><button class="inv-del-btn" data-key="' + key + '" data-id="' + (meta._id || '') + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="Delete item and all inventory rows">✕</button></td>';
       body.appendChild(tr);
 
@@ -12881,6 +12920,12 @@
             '<div class="inv-card-half"><span class="inv-card-label">Bottles</span>' +
               '<span class="inv-card-val inv-bottles" data-amount="' + currentAmount + '" data-key="' + key + '">' + bottles + '</span></div>' +
           '</div>' +
+          '<div class="inv-card-pair">' +
+            '<div class="inv-card-half"><span class="inv-card-label">Price</span>' +
+              '<span class="inv-card-val inv-price" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + escHtml(priceLabel(meta)) + '</span></div>' +
+            '<div class="inv-card-half"><span class="inv-card-label">Monthly Cost</span>' +
+              '<span class="inv-card-val inv-monthly" data-key="' + key + '">' + monthlyText(meta) + '</span></div>' +
+          '</div>' +
           '';
         cardsEl.appendChild(card);
       }
@@ -12915,6 +12960,207 @@
       cb.disabled = false;
     }
   }
+  // ── Price Records ─────────────────────────────────────────────────────────
+  // What an item can be bought for (merchant, price, autoship, bottle size, pack count). The record an item is costed
+  // from is picked in the Price column; Monthly Cost then follows from it:
+  //   Unit Price   = lowest of (Price, Autoship Price) / (Bottle Size x Pack Count)
+  //   Monthly Cost = Unit Price x Dose / Day x 30
+  // A record with no Bottle Size of its own uses the item's.
+  const priceRecords = () => (window._INV_PRICE_RECORDS || (window._INV_PRICE_RECORDS = []));
+  const recordsOf = (itemId) => priceRecords().filter((r) => Number(r.item_id) === Number(itemId));
+  const selectedRecord = (meta) => (meta && meta.priceRecordId != null ? priceRecords().find((r) => Number(r.id) === Number(meta.priceRecordId)) || null : null);
+  const fmtUsd = (n) => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const recBestPrice = (r) => { const c = [r.price, r.autoship_price].map(Number).filter((v) => v > 0); return c.length ? Math.min(...c) : null; };
+  function recUnitPrice(r, fallbackBottleSize) {
+    const best = recBestPrice(r);
+    const bs = Number(r.bottle_size) > 0 ? Number(r.bottle_size) : (Number(fallbackBottleSize) > 0 ? Number(fallbackBottleSize) : 0);
+    const pack = Number(r.pack_count) > 0 ? Number(r.pack_count) : 1;
+    return best != null && bs > 0 ? best / (bs * pack) : null;
+  }
+  function recMonthlyCost(r, meta) {
+    const u = r ? recUnitPrice(r, meta && meta.bottleSize) : null;
+    const dose = Number(meta && meta.dose) || 0;
+    return u != null && dose > 0 ? u * dose * 30 : null;
+  }
+  function priceLabel(meta) {
+    const rec = selectedRecord(meta);
+    if (rec) { const b = recBestPrice(rec); return (rec.merchant || 'Price') + (b != null ? ' · ' + fmtUsd(b) : ''); }
+    const n = meta && meta._id ? recordsOf(meta._id).length : 0;
+    return n ? n + (n === 1 ? ' record' : ' records') : '—';
+  }
+  function priceTitle(meta) {
+    const rec = selectedRecord(meta);
+    if (!rec) return 'Click to manage price records';
+    const parts = [rec.merchant || 'Price record'];
+    if (rec.price > 0) parts.push('price ' + fmtUsd(rec.price));
+    if (rec.autoship_price > 0) parts.push('autoship ' + fmtUsd(rec.autoship_price));
+    return parts.join(' · ') + ' — click to manage price records';
+  }
+  const monthlyText = (meta) => { const m = recMonthlyCost(selectedRecord(meta), meta); return m == null ? '—' : fmtUsd(m); };
+  // Repaints the Price / Monthly Cost cells (table row and mobile card) for one item.
+  function refreshPriceCells(key) {
+    const meta = (window._INV_ITEM_MAP || {})[key] || {};
+    const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
+    document.querySelectorAll('.inv-price' + sel).forEach((e) => { e.textContent = priceLabel(meta); e.title = priceTitle(meta); });
+    document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); });
+  }
+
+  // The Price Records window for one item.
+  let prOv = null;
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const prParse = (s) => { s = String(s == null ? '' : s).trim().replace(/[$,%\s]/g, ''); if (s === '') return null; const v = evalExpr(s); return Number.isFinite(v) ? v : NaN; };
+  const prFmt = { money: (v) => (v == null ? '' : Number(v).toFixed(2)), rate: (v) => (v == null ? '' : String(+Number(v).toFixed(2))), qty: (v) => (v == null ? '' : String(+Number(v).toFixed(3))) };
+  function openPriceModal(key) {
+    const itemMap = window._INV_ITEM_MAP || {};
+    const meta = itemMap[key];
+    if (!meta || !meta._id) return; // not in the catalog yet (nothing to hang records on)
+    if (!prOv) {
+      prOv = document.createElement('div');
+      prOv.id = 'price-overlay'; prOv.className = 'scan-overlay'; prOv.style.display = 'none';
+      prOv.innerHTML = `
+        <div class="scan-modal pr-modal" role="dialog" aria-modal="true" aria-labelledby="pr-title">
+          <div class="scan-modal-head">
+            <span id="pr-title">Price Records — <span id="pr-item"></span></span>
+            <button class="scan-close-btn" id="pr-close" aria-label="Close">×</button>
+          </div>
+          <div class="pr-note">Tick the record this item is costed from. Monthly Cost = lowest price ÷ (Bottle Size × Pack Count) × Dose / Day × 30. Autoship % and Autoship $ follow each other.</div>
+          <div class="pr-scroll">
+            <table class="pr-table">
+              <thead><tr>
+                <th class="pr-th-use" title="Use this record for the item’s Monthly Cost">Use</th><th>Merchant</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
+                <th>Bottle Size</th><th>Pack Count</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
+              </tr></thead>
+              <tbody id="pr-body"></tbody>
+            </table>
+            <div class="pr-empty" id="pr-empty">No price records yet.</div>
+          </div>
+          <datalist id="pr-merchants"></datalist>
+          <div class="snm-footer">
+            <button class="snm-cancel" id="pr-add" type="button">+ Add Price Record</button>
+            <button class="snm-confirm" id="pr-done" type="button">Done</button>
+          </div>
+        </div>`;
+      document.body.appendChild(prOv);
+    }
+    const tbody = prOv.querySelector('#pr-body'), emptyEl = prOv.querySelector('#pr-empty');
+    prOv.querySelector('#pr-item').textContent = meta.name || key;
+    // merchants already known (the Annual Sale / Off-Cycle / Anyday columns and earlier records) as suggestions
+    const known = new Set();
+    Object.values(itemMap).forEach((m) => [m.annualSale, m.offCycleSale, m.anyday].forEach((v) => { if (v) known.add(v); }));
+    priceRecords().forEach((r) => { if (r.merchant) known.add(r.merchant); });
+    prOv.querySelector('#pr-merchants').innerHTML = [...known].sort((a, b) => a.localeCompare(b)).map((v) => '<option value="' + escHtml(v).replace(/"/g, '&quot;') + '"></option>').join('');
+
+    const rowHtml = (r) => '<tr data-id="' + r.id + '">' +
+      '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
+      '<td><input class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
+      '<td><input class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
+      '<td><input class="pr-in pr-num" data-f="autoship_rate" inputmode="text" placeholder="%" value="' + prFmt.rate(r.autoship_rate) + '"></td>' +
+      '<td><input class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
+      '<td><input class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
+      '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
+      '<td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
+      '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
+    const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
+    const paintCalc = (tr) => {
+      const r = recOfRow(tr); if (!r) return;
+      const u = recUnitPrice(r, meta.bottleSize), m = recMonthlyCost(r, meta);
+      tr.querySelector('.pr-unit').textContent = u == null ? '—' : '$' + (u < 1 ? u.toFixed(4) : u.toFixed(3));
+      tr.querySelector('.pr-monthly').textContent = m == null ? '—' : fmtUsd(m);
+    };
+    const paintInputs = (tr) => {
+      const r = recOfRow(tr); if (!r) return;
+      const set = (f, v) => { const i = tr.querySelector('[data-f="' + f + '"]'); if (i && document.activeElement !== i) i.value = v; };
+      set('price', prFmt.money(r.price)); set('autoship_rate', prFmt.rate(r.autoship_rate)); set('autoship_price', prFmt.money(r.autoship_price));
+      set('bottle_size', prFmt.qty(r.bottle_size)); set('pack_count', prFmt.qty(r.pack_count));
+    };
+    const renderRows = () => {
+      const recs = recordsOf(meta._id);
+      tbody.innerHTML = recs.map(rowHtml).join('');
+      tbody.querySelectorAll('tr').forEach(paintCalc);
+      emptyEl.style.display = recs.length ? 'none' : 'block';
+    };
+    const savePatch = (id, patch) => fetch('/api/price-records?id=' + encodeURIComponent(id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+    }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); }).catch((e) => { console.error('Price record save failed:', e); });
+    const saveSelected = (idOrNull) => {
+      meta.priceRecordId = idOrNull;
+      return fetch('/api/inventory-items?id=' + encodeURIComponent(meta._id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ price_record_id: idOrNull }),
+      }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); }).catch((e) => { console.error('Price record pick failed:', e); });
+    };
+
+    // an edit: Autoship % and Autoship $ follow each other (5% off $100 = $95; setting $92.10 makes it 7.9%)
+    tbody.onchange = (e) => {
+      const inp = e.target.closest('.pr-in'); if (!inp) return;
+      const tr = inp.closest('tr'), r = recOfRow(tr); if (!r) return;
+      const f = inp.dataset.f, patch = {};
+      if (f === 'merchant') { r.merchant = inp.value.trim(); patch.merchant = r.merchant; }
+      else {
+        const v = prParse(inp.value);
+        if (Number.isNaN(v) || (v != null && v < 0)) { inp.value = f === 'autoship_rate' ? prFmt.rate(r[f]) : (f === 'price' || f === 'autoship_price') ? prFmt.money(r[f]) : prFmt.qty(r[f]); return; }
+        r[f] = v; patch[f] = v;
+        if (f === 'price') {
+          if (r.autoship_rate != null && v > 0) { r.autoship_price = r2(v * (1 - r.autoship_rate / 100)); patch.autoship_price = r.autoship_price; }
+          else if (r.autoship_price != null && v > 0) { r.autoship_rate = r2((1 - r.autoship_price / v) * 100); patch.autoship_rate = r.autoship_rate; }
+        } else if (f === 'autoship_rate') {
+          if (v != null && r.price > 0) { r.autoship_price = r2(r.price * (1 - v / 100)); patch.autoship_price = r.autoship_price; }
+        } else if (f === 'autoship_price') {
+          if (v == null) { r.autoship_rate = null; patch.autoship_rate = null; }
+          else if (r.price > 0) { r.autoship_rate = r2((1 - v / r.price) * 100); patch.autoship_rate = r.autoship_rate; }
+          else { r.autoship_rate = null; patch.autoship_rate = null; }
+        }
+      }
+      paintInputs(tr);
+      inp.value = f === 'merchant' ? r.merchant : ({ price: prFmt.money, autoship_rate: prFmt.rate, autoship_price: prFmt.money, bottle_size: prFmt.qty, pack_count: prFmt.qty })[f](r[f]);
+      paintCalc(tr);
+      refreshPriceCells(key);
+      savePatch(r.id, patch);
+    };
+    tbody.onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.pr-in')) { e.preventDefault(); e.target.blur(); } };
+    tbody.onclick = async (e) => {
+      const tr = e.target.closest('tr'); if (!tr) return;
+      const r = recOfRow(tr); if (!r) return;
+      if (e.target.closest('.pr-radio')) {
+        // clicking the one already in use lets it go (no record picked)
+        const off = Number(meta.priceRecordId) === Number(r.id);
+        if (off) e.target.checked = false;
+        await saveSelected(off ? null : r.id);
+        tbody.querySelectorAll('.pr-radio').forEach((x) => { x.checked = !off && Number(x.closest('tr').dataset.id) === Number(r.id); });
+        refreshPriceCells(key);
+        return;
+      }
+      if (e.target.closest('.pr-del')) {
+        const all = priceRecords(); all.splice(all.indexOf(r), 1);
+        if (Number(meta.priceRecordId) === Number(r.id)) meta.priceRecordId = null; // (the server un-selects it too)
+        renderRows(); refreshPriceCells(key);
+        fetch('/api/price-records?id=' + encodeURIComponent(r.id), { method: 'DELETE' }).catch((err) => console.error('Price record delete failed:', err));
+      }
+    };
+    prOv.querySelector('#pr-add').onclick = async () => {
+      const btn = prOv.querySelector('#pr-add'); btn.disabled = true;
+      try {
+        const body = { item_id: meta._id, merchant: '', bottle_size: meta.bottleSize || null };
+        const res = await fetch('/api/price-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const j = await res.json();
+        priceRecords().push({ id: j.id, item_id: meta._id, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null, sort_order: j.sort_order || 0 });
+        if (meta.priceRecordId == null) await saveSelected(j.id); // the first record is the one in use until another is picked
+        renderRows(); refreshPriceCells(key);
+        tbody.querySelector('tr[data-id="' + j.id + '"] .pr-merchant')?.focus();
+      } catch (err) { console.error('Add price record failed:', err); }
+      finally { btn.disabled = false; }
+    };
+    const close = () => { prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    prOv.querySelector('#pr-close').onclick = close;
+    prOv.querySelector('#pr-done').onclick = close;
+    prOv.onclick = (e) => { if (e.target === prOv) close(); };
+    document.addEventListener('keydown', onKey, true);
+    renderRows();
+    prOv.style.display = 'flex';
+    setTimeout(() => (tbody.querySelector('.pr-merchant') || prOv.querySelector('#pr-add')).focus(), 40);
+  }
+
   function attachEditHandlers(itemMap) {
     const wireContainer = (el) => {
       if (!el) return;
@@ -12924,6 +13170,7 @@
       el.querySelectorAll('.inv-dose').forEach((cell) => { cell.onclick = () => startMetaEdit(cell, itemMap, 'daily_dose'); });
       el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => startSupplierEdit(cell, itemMap); });
       el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
+      el.querySelectorAll('.inv-price, .inv-monthly').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
       el.querySelectorAll('.inv-sb-chk').forEach((cb) => { cb.onchange = () => saveSeparateBudget(cb, itemMap); });
     };
     wireContainer(body);
@@ -12947,6 +13194,7 @@
   // elapsed days a second time ran an item with weeks left straight to EMPTY.
   function refreshRow(key, newCaps, loggedOn, itemMap, runOutBase) {
     const meta = itemMap[key] || {};
+    refreshPriceCells(key); // (Monthly Cost follows Dose / Day and Bottle Size)
     const bs   = meta.bottleSize || 0;
     const dose = meta.dose || 0;
     const bottleFloat = bs > 0 ? newCaps / bs : 0;
@@ -13401,7 +13649,7 @@
       const tr = document.createElement('tr');
       tr.id = 'inv-add-row'; tr.className = 'inv-add-row';
       const td = document.createElement('td');
-      td.colSpan = 12; td.className = 'inv-add-cell';
+      td.colSpan = 16; td.className = 'inv-add-cell';
       td.textContent = `+ Add "${itemQRaw}"`;
       td.addEventListener('click', () => openNewItemDialog?.(itemQRaw));
       tr.appendChild(td);
@@ -13485,6 +13733,7 @@
       if (itemId) await fetch('/api/inventory-items?id=' + itemId, { method: 'DELETE' });
       const key = name.trim().toLowerCase();
       window._INV_DIRTY = true; // see closeInventory
+      if (itemId && window._INV_PRICE_RECORDS) window._INV_PRICE_RECORDS = window._INV_PRICE_RECORDS.filter((r) => String(r.item_id) !== String(itemId)); // (the server drops them with the item)
       if (window._INV_ITEM_MAP) delete window._INV_ITEM_MAP[key];
       // ...and its rows from the session cache, or the next open (painted from
       // it) would bring the item back.
