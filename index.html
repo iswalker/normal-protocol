@@ -542,6 +542,9 @@
     /* ── Inventory tab ── */
     #tab-inventory { padding-bottom: 20px; height: calc(100vh - 48px); overflow: auto; }
     #tab-inventory .table-wrap { overflow: visible; } /* let #tab-inventory scroll both axes so sticky headers work */
+    /* The table is wider than a narrow window (its columns have fixed widths): the card around it grows with it, so its border and
+       background run the whole way instead of stopping where the window did while rows poke out past it. */
+    #tab-inventory .table-wrap { display: table; min-width: calc(100% - 40px); }
 
     /* ── Inventory column widths (px) — edit these to resize columns ──────
        Cells clip with ellipsis; headers still wrap freely.
