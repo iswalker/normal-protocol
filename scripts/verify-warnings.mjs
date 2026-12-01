@@ -1700,8 +1700,9 @@ try {
       orders: [
         { order_id: 'o_a', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null },
         { order_id: 'o_empty', month: M0.month, year: M0.year, merchant: 'Empty Co', position: 2, status: 'Staged', notes: null },
+        { order_id: 'o_b', month: M0.month, year: M0.year, merchant: 'Beta Co', position: 3, status: 'Staged', notes: null },
       ],
-      items: [card('oi_a', 'o_a', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 })],
+      items: [card('oi_a', 'o_a', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('oi_b1', 'o_b', M0, 3, 1, 'Bone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('oi_b2', 'o_b', M0, 3, 2, 'Btwo', { price_per_bottle: 10, order_qty_bottles: 1 })],
     };
     const patches = [], errs = [];
     let lastAt = 'ce0';
@@ -1717,40 +1718,54 @@ try {
     check('Clear Empty Orders: the toggle is ON by default', await ep.evaluate(() => document.getElementById('clear-empty-toggle').getAttribute('aria-pressed') === 'true' && /Clear Empty Orders on Reload/.test(document.getElementById('clear-empty-toggle').textContent)));
     check('Clear Empty Orders: an empty order already in the database is not shown after load', !(await shipIds()).includes('o_empty') && (await shipIds()).includes('o_a'), JSON.stringify(await shipIds()));
     check('...and it is removed from the database', !model.orders.some((o) => o.order_id === 'o_empty') && patches.some((p) => (p.orders?.del || []).some((k) => k.order_id === 'o_empty')), JSON.stringify(patches.map((p) => Object.keys(p))));
-    // emptying an order by moving its only item to a New Order: it stays on the page, but is not kept in the database
-    const n0 = patches.length;
-    await ep.evaluate(() => document.querySelector('.card[data-id="oi_a"] [data-act="open-card-menu"]').click());
+    // an order with two items: moving one out leaves it; moving the LAST one out removes the shell order
+    await ep.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), 'oi_b1');
+    await ep.waitForSelector('.ship-ctx-menu');
+    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+    await ep.waitForTimeout(1200);
+    check('Clear Empty Orders: an order that still has an item after one leaves stays', (await shipIds()).includes('o_b') && (await ep.locator('.shipment[data-id="o_b"] .card[data-id]').count()) === 1, JSON.stringify(await shipIds()));
+    await ep.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), 'oi_b2');
+    await ep.waitForSelector('.ship-ctx-menu');
+    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+    await ep.waitForTimeout(1200);
+    check("Clear Empty Orders: moving an order's last item elsewhere deletes the emptied order from the page and the database", !(await shipIds()).includes('o_b') && !model.orders.some((o) => o.order_id === 'o_b') && model.items.find((i) => i.order_item_id === 'oi_b2').order_id !== 'o_b', JSON.stringify({ ids: await shipIds(), db: model.orders.map((o) => o.order_id) }));
+    // a brand-new order may start out empty and stays until something has been in it
+    await ep.locator('.month-add').first().click();
+    await ep.locator('.inv-picker-search').last().fill('Zed Co');
+    await ep.keyboard.press('Enter');
+    await ep.waitForTimeout(1200);
+    const zedId = await ep.evaluate(() => { const s = [...document.querySelectorAll('.shipment')].find((x) => /Zed Co/.test(x.querySelector('.ship-name')?.textContent || '')); return s ? s.dataset.id : null; });
+    check('Clear Empty Orders: a newly added order starts empty and stays on the page', !!zedId && (await ep.locator('.shipment[data-id="' + zedId + '"] .card[data-id]').count()) === 0, JSON.stringify(await shipIds()));
+    // moving oi_a (the only item of o_a) to a New Order removes o_a
+    const ids0 = await shipIds();
+    await ep.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), 'oi_a');
     await ep.waitForSelector('.ship-ctx-menu');
     await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
     await ep.waitForTimeout(1200);
     const ids1 = await shipIds();
-    const newId = ids1.find((s) => s !== 'o_a');
-    check('Clear Empty Orders: an order emptied while working stays on the page', ids1.includes('o_a') && !!newId, JSON.stringify(ids1));
-    check('...but the database keeps only the order that has the item (the empty one is removed, the new one saved)', !model.orders.some((o) => o.order_id === 'o_a') && model.orders.some((o) => o.order_id === newId) && model.items.find((i) => i.order_item_id === 'oi_a').order_id === newId, JSON.stringify(model.orders.map((o) => o.order_id)));
-    // putting an item back into the empty order saves it again
-    await ep.evaluate((nid) => document.querySelector('.card[data-id="oi_a"] [data-act="open-card-menu"]').click(), newId);
-    await ep.waitForSelector('.ship-ctx-menu');
-    const pickVal = await ep.evaluate(() => { const row = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Move to/.test(r.textContent) && [...r.querySelectorAll('option')].some((o) => o.textContent === 'New Order')); const o = [...row.querySelectorAll('option')].find((x) => /Alpha Co/.test(x.textContent)); return o && o.value; });
-    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption(pickVal);
-    await ep.waitForTimeout(1200);
-    check('Clear Empty Orders: an empty order that gets an item is saved again (and the now-empty one is dropped)', model.orders.some((o) => o.order_id === 'o_a') && !model.orders.some((o) => o.order_id === newId) && model.items.find((i) => i.order_item_id === 'oi_a').order_id === 'o_a', JSON.stringify(model.orders.map((o) => o.order_id)));
-    // OFF: every order is saved, empty ones included
-    await ep.evaluate(() => document.querySelector('.card[data-id="oi_a"] [data-act="open-card-menu"]').click());
-    await ep.waitForSelector('.ship-ctx-menu');
-    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
-    await ep.waitForTimeout(1000);
+    const newId = ids1.find((s) => !ids0.includes(s));
+    check('Clear Empty Orders: the order emptied by moving its last item is gone, the new one is there', !ids1.includes('o_a') && !!newId && ids1.includes(zedId), JSON.stringify(ids1));
+    check('...and the database keeps only the order that has the item', !model.orders.some((o) => o.order_id === 'o_a') && model.orders.some((o) => o.order_id === newId) && model.items.find((i) => i.order_item_id === 'oi_a').order_id === newId, JSON.stringify(model.orders.map((o) => o.order_id)));
+    // OFF: every order is saved, empty ones included -- and an order emptied by moving its last item out stays
     await ep.locator('#settings-btn').click();
     await ep.locator('#clear-empty-toggle').click();
-    await ep.waitForTimeout(1000);
-    check('Clear Empty Orders OFF: the toggle is remembered and the empty order is saved again', await ep.evaluate(() => document.getElementById('clear-empty-toggle').getAttribute('aria-pressed') === 'false' && localStorage.getItem('np_clear_empty') === '0') && model.orders.some((o) => o.order_id === 'o_a'), JSON.stringify(model.orders.map((o) => o.order_id)));
+    await ep.waitForTimeout(600);
+    await ep.keyboard.press('Escape');
+    const idsOff0 = await shipIds();
+    await ep.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), 'oi_a');
+    await ep.waitForSelector('.ship-ctx-menu');
+    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+    await ep.waitForTimeout(1200);
+    const emptiedId = (await shipIds()).find((s) => !idsOff0.includes(s));
+    check('Clear Empty Orders OFF: the toggle is remembered, and an order emptied by moving its last item stays (saved empty)', await ep.evaluate(() => document.getElementById('clear-empty-toggle').getAttribute('aria-pressed') === 'false' && localStorage.getItem('np_clear_empty') === '0') && (await shipIds()).includes(newId) && model.orders.some((o) => o.order_id === newId), JSON.stringify({ ids: await shipIds(), db: model.orders.map((o) => o.order_id) }));
     await openBoard2();
-    check('Clear Empty Orders OFF: an empty order survives a reload', (await shipIds()).includes('o_a') && (await ep.locator('.shipment[data-id="o_a"] .card[data-id]').count()) === 0, JSON.stringify(await shipIds()));
+    check('Clear Empty Orders OFF: an empty order survives a reload', (await shipIds()).includes(newId) && (await ep.locator('.shipment[data-id="' + newId + '"] .card[data-id]').count()) === 0, JSON.stringify(await shipIds()));
     // ON again: gone after the next reload, and removed from the database
     await ep.locator('#settings-btn').click();
     await ep.locator('#clear-empty-toggle').click();
     await ep.waitForTimeout(800);
     await openBoard2();
-    check('Clear Empty Orders ON: the empty order is gone after a reload, and from the database', !(await shipIds()).includes('o_a') && !model.orders.some((o) => o.order_id === 'o_a'), JSON.stringify({ ids: await shipIds(), db: model.orders.map((o) => o.order_id) }));
+    check('Clear Empty Orders ON: the empty order is gone after a reload, and from the database', !(await shipIds()).includes(newId) && !model.orders.some((o) => o.order_id === newId), JSON.stringify({ ids: await shipIds(), db: model.orders.map((o) => o.order_id) }));
     check('Clear Empty Orders: no page errors', errs.length === 0, JSON.stringify(errs));
     await ec.close();
   }

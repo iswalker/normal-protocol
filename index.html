@@ -4870,6 +4870,7 @@
   let resortDepth = 0;
   function recalcAll() { warnRev++; return withPreemptMemo(recalcAllImpl); }
   function recalcAllImpl() {
+    markOrdersWithItems();
     applyShortNames();
     applyEffectiveMap();
     board.querySelectorAll('.month').forEach((monthEl) => {
@@ -4978,6 +4979,18 @@
   const CLEAR_EMPTY_KEY = 'np_clear_empty';
   let CLEAR_EMPTY = (() => { try { return localStorage.getItem(CLEAR_EMPTY_KEY) !== '0'; } catch { return true; } })();
   const isEmptyOrder = (shipEl) => ![...shipEl.querySelectorAll(':scope > .ship-body > .card[data-id]')].some((c) => (STATE.cardData[c.dataset.id] || {}).name !== '__divider__');
+  // ...and with that setting on, an order that is REDUCED to nothing (its last item moved elsewhere or deleted) goes too.
+  // A freshly added, still-empty order is left alone: only one that has been seen with an item in it is removed.
+  // markOrdersWithItems runs with every recalc; sweepEmptiedOrders runs when a change is saved (never mid-drag).
+  function markOrdersWithItems() {
+    board.querySelectorAll('.shipment').forEach((s) => { if (!s._hadItems && !isEmptyOrder(s)) s._hadItems = true; });
+  }
+  function sweepEmptiedOrders() {
+    if (!CLEAR_EMPTY || document.body.classList.contains('sb-dragging')) return false;
+    let n = 0;
+    board.querySelectorAll('.shipment').forEach((s) => { if (s._hadItems && isEmptyOrder(s)) { s.remove(); n++; } });
+    return n > 0;
+  }
   const SORT_MANUAL_KEY = 'np_sort_manual';
   let SORT_MANUAL = (() => { try { return localStorage.getItem(SORT_MANUAL_KEY) === '1'; } catch { return false; } })();
   let sortPending = false;
@@ -7975,6 +7988,7 @@
   // by the next pass (which diffs against whatever the last pass achieved).
   async function persist() {
     flushGhostText(); // pending ghost copies of typed text go out with this save, not after it
+    if (sweepEmptiedOrders()) recalcAll(); // (an order whose last item just left)
     // Never touch Turso if the board failed to load (structure would be empty).
     if (!structure || structure.length === 0 || !serverSnap) return;
     if (saving) { saveAgain = true; return; }
