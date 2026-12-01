@@ -1441,6 +1441,7 @@
       flex: none; font-family: var(--font-num); font-size: 10px; color: var(--ink-2);
       background: #d6e6e2; padding: 1px 7px; border-radius: 20px;
     }
+    #tab-board .ship-id .scount .scount-q { color: var(--ink-3); }
     #tab-board .ship-total {
       font-family: var(--font-num); font-size: 14px; font-weight: 600;
       color: var(--accent-deep); text-align: right;
@@ -1790,7 +1791,7 @@
          count hugging it while a long one pushes its count out near the
          ellipsis cutoff). .month-title's matching fixed width is what
          aligns .mcount with this. */
-      #tab-board .ship-id { width: 108px; margin-left: 9px; }
+      #tab-board .ship-id { width: 134px; margin-left: 9px; }
       #tab-board .ship-id .scount { margin-left: auto; }
       /* .mname stays flush left at its natural position (unlike .ship-name,
          which shifts as a unit with its badge) -- only .mcount moves,
@@ -1798,7 +1799,7 @@
          it lands under .scount regardless of the (always-short, "Sep"/"Oct"
          style) month name's actual width. Width tuned empirically so that
          edge matches .scount's x. */
-      #tab-board .month-title { width: 123px; min-width: 0; }
+      #tab-board .month-title { width: 149px; min-width: 0; }
       #tab-board .month-title .mname {
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
       }
@@ -4891,7 +4892,7 @@
       [...list.children].forEach((node) => {
         if (node.classList.contains('shipment')) {
           const shipLocked = !!(STATE.shipmentData[node.dataset.id] || {}).stage;
-          let sTot = 0, sMax = 0, sCount = 0, minRunOut = null;
+          let sTot = 0, sMax = 0, sCount = 0, sQty = 0, minRunOut = null;
           node.querySelectorAll(':scope .ship-body > .card').forEach((cardEl) => {
             const cost = updateCard(cardEl);
             cardEl._cost = cost; // (what autoSortShipItems orders by)
@@ -4906,10 +4907,10 @@
                 maxItems += cost;
                 if (plan) plannedItems += cost;
               }
-              if (inc) sCount++;
+              if (inc) { sCount++; sQty += Number(c.qty) || 0; }
               if (plan) sTot += cost;
             } else {
-              if (inc) sCount++;
+              if (inc) { sCount++; sQty += Number(c.qty) || 0; }
               if (plan) sTot += cost;
             }
             // track min new run-out across all ordered cards (needs Inventory data)
@@ -4923,7 +4924,8 @@
           node.querySelector('.ship-total .amt').textContent = SB.fmtMoney(sTot);
           node.querySelector('.ship-total .ship-max').textContent = ' / ' + SB.fmtMoney(sMax);
           node._planned = sTot; node._max = sMax; // read by the section headers' totals (renderSectionTotals)
-          node.querySelector('.scount').textContent = sCount;
+          // "items / total quantity" -- e.g. 3 items of 2 each reads "3 / 6" (the same split the $ total has: Planned / Max)
+          { const sc = node.querySelector('.scount'), q = String(Math.round(sQty * 100) / 100); const html = sCount + '<span class="scount-q"> / ' + q + '</span>'; if (sc.dataset.h !== html) { sc.dataset.h = html; sc.innerHTML = html; } }
           updateShipNames(node);
           updateShipYnab(node);
           const md = node.querySelector('.ship-min-date');

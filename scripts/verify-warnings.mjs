@@ -1519,7 +1519,7 @@ try {
       months: [{ month: M0.month, year: M0.year, position: 1 }],
       orders: [O('o_m1', 'Alpha Co', 1, 'note A'), O('o_m2', 'Beta Co', 2, 'note B'), O('o_m3', 'Gamma Co', 3, null), O('o_ml', 'Locked Co', 4, null, 'Ordered'), O('o_d1', 'Delta Co', 5, 'note D'), O('o_d2', 'Eps Co', 6, null)],
       items: [
-        card('mi_1a', 'o_m1', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('mi_1b', 'o_m1', M0, 1, 2, 'Atwo', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('mi_1a', 'o_m1', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 2 }), card('mi_1b', 'o_m1', M0, 1, 2, 'Atwo', { price_per_bottle: 10, order_qty_bottles: 1 }),
         card('mi_2a', 'o_m2', M0, 2, 1, 'Bone', { price_per_bottle: 10, order_qty_bottles: 1 }),
         card('mi_3a', 'o_m3', M0, 3, 1, 'Cone', { price_per_bottle: 10, order_qty_bottles: 1 }),
         card('mi_la', 'o_ml', M0, 4, 1, 'Lone', { price_per_bottle: 10, order_qty_bottles: 1 }),
@@ -1540,6 +1540,8 @@ try {
     const cardsOf = (sid) => mp.evaluate((sid) => [...document.querySelectorAll('.shipment[data-id="' + sid + '"] > .ship-body > .card[data-id]')].map((c) => c.dataset.id), sid);
     const notesOf = (sid) => mp.evaluate((sid) => ({ dom: document.querySelector('.shipment[data-id="' + sid + '"] > .ship-head > .ship-notes').textContent, open: document.querySelector('.shipment[data-id="' + sid + '"]').classList.contains('notes-open') }), sid);
     const openMenu = async (sid) => { await mp.evaluate((sid) => document.querySelector('.shipment[data-id="' + sid + '"] > .ship-head .ship-grip').click(), sid); await mp.waitForSelector('.ship-ctx-menu'); };
+    const scountOf = (sid) => mp.evaluate((sid) => document.querySelector('.shipment[data-id="' + sid + '"] .scount').textContent, sid);
+    check('Order badge: items / total quantity (2 items holding 3 bottles read "2 / 3"; one item of 1 reads "1 / 1")', (await scountOf('o_m1')) === '2 / 3' && (await scountOf('o_m2')) === '1 / 1', JSON.stringify([await scountOf('o_m1'), await scountOf('o_m2')]));
     // the menu: "Merge into" sits right under "Move to [Month]"
     await openMenu('o_m1');
     const mi = await mp.evaluate(() => { const rows = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')]; const idx = rows.findIndex((r) => /Merge into/.test(r.textContent)); const mv = rows.findIndex((r) => /^Move to/.test(r.textContent)); const row = rows[idx]; return { idx, mv, opts: row ? [...row.querySelectorAll('option')].map((o) => o.textContent) : [], disabled: row ? row.classList.contains('ctx-disabled') : null }; });
@@ -1550,6 +1552,7 @@ try {
     let ids = await shipIds();
     check('Merge into: the source order is gone and its items are in the target, after the target\'s own', !ids.includes('o_m1') && JSON.stringify(await cardsOf('o_m2')) === JSON.stringify(['mi_2a', 'mi_1a', 'mi_1b']), JSON.stringify({ ids, c: await cardsOf('o_m2') }));
     let nt = await notesOf('o_m2');
+    check('Order badge follows the merge: 3 items, 1 + 2 + 1 = 4 bottles', (await scountOf('o_m2')) === '3 / 4', await scountOf('o_m2'));
     check('...the source notes are appended to the target notes with " | "', nt.dom === 'note B | note A' && nt.open, JSON.stringify(nt));
     check('...and it is saved: the order is deleted, the items point at the target, the notes are combined', !model.orders.some((o) => o.order_id === 'o_m1') && model.items.filter((x) => x.order_id === 'o_m2').length === 3 && model.orders.find((o) => o.order_id === 'o_m2').notes === 'note B | note A', JSON.stringify({ o: model.orders.map((o) => o.order_id + ':' + o.notes) }));
     // a source with no notes leaves the target's alone; a target with no notes takes the source's
