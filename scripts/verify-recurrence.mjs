@@ -291,6 +291,7 @@ try {
     await ctx.close();
   }
 
+  const pickEnd = async (page, k) => { await page.click('#series-end-month'); await page.locator('#series-end-dd .snm-dd-opt:not(.is-pseudo)').nth(k).click(); };
   {
     // "Add End Date" from the item menu: a month dropdown ("Continue Through"), saved with the item; a * after "ev N mo" marks it
     const { ctx, page } = await fresh();
@@ -308,9 +309,16 @@ try {
     await menuItems();
     await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add End Date' }).click();
     await page.waitForSelector('#series-end-overlay', { state: 'visible' });
-    const dlg = await page.evaluate(() => ({ label: document.querySelector('#series-end-overlay label').textContent, first: document.querySelector('#series-end-month option:nth-child(2)').textContent, cleared: document.getElementById('series-end-clear').style.display === 'none' }));
+    await page.click('#series-end-month');
+    const dlg = await page.evaluate(() => ({ label: document.querySelector('#series-end-overlay label').textContent, first: document.querySelector('#series-end-dd .snm-dd-opt').textContent, cleared: document.getElementById('series-end-clear').style.display === 'none' }));
+    const down = await page.evaluate(() => { const b = document.getElementById('series-end-month').getBoundingClientRect(), l = document.querySelector('#series-end-dd .snm-dd-list').getBoundingClientRect(); return { opensBelow: l.top >= b.bottom - 1, inView: l.bottom <= innerHeight + 1, flipped: document.getElementById('series-end-dd').classList.contains('flip') }; });
+    check('End Date: the month list opens DOWN from the field when there is room (not the browser\'s own up-or-down guess)', down.opensBelow && down.inView && !down.flipped, JSON.stringify(down));
+    const pseudoOpts = await page.evaluate(() => [...document.querySelectorAll('#series-end-dd .snm-dd-opt')].map((o) => o.textContent));
+    const iNov = pseudoOpts.findIndex((t) => /^Nov /.test(t));
+    check('End Date: Black Friday and Prime Day are in the list, right after the month they follow', iNov >= 0 && /^Black Friday /.test(pseudoOpts[iNov + 1]) && /^Dec /.test(pseudoOpts[iNov + 2]) && pseudoOpts.some((t) => /^Prime Day /.test(t)) && /^Prime Day /.test(pseudoOpts[pseudoOpts.findIndex((t) => /^Jun /.test(t)) + 1]), JSON.stringify(pseudoOpts.slice(0, 16)));
+    await page.click('#series-end-month');
     check('End Date: the dialog offers "Continue Through" with a month dropdown (starting at the item\'s own month), no Clear yet', dlg.label === 'Continue Through' && dlg.first.startsWith(lab(0)) && dlg.cleared, JSON.stringify(dlg));
-    await page.selectOption('#series-end-month', { index: 4 }); // +3 months
+    await pickEnd(page, 3); // +3 months
     await page.click('#series-end-save');
     await settle(page);
     s = await series(page);
@@ -321,7 +329,7 @@ try {
     check('...and the projections carry it too', (await series(page)).every((c) => c.notes === 'Ends after ' + lab(3)));
     await page.click('.card[data-id="oi_root"] .recur-end');
     await page.waitForSelector('#series-end-overlay', { state: 'visible' });
-    const re = await page.evaluate(() => ({ sel: document.getElementById('series-end-month').selectedOptions[0].textContent, clear: document.getElementById('series-end-clear').style.display !== 'none' }));
+    const re = await page.evaluate(() => ({ sel: document.querySelector('#series-end-month .snm-dd-val').textContent, clear: document.getElementById('series-end-clear').style.display !== 'none' }));
     check('End Date: clicking the * opens the dialog on the current end, with Clear End Date', re.sel.startsWith(lab(3)) && re.clear, JSON.stringify(re));
     await page.click('#series-end-clear');
     await settle(page);
@@ -336,7 +344,7 @@ try {
     await menuItems();
     await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add End Date' }).click();
     await page.waitForSelector('#series-end-overlay', { state: 'visible' });
-    await page.selectOption('#series-end-month', { index: 2 });
+    await pickEnd(page, 1);
     await page.keyboard.press('Enter'); await settle(page);
     check('End Date: Enter saves; existing note text stays after the prefix', (await rootNotes(page)) === 'Ends after ' + lab(1) + '.  Buy in bulk' && (await series(page)).length === 2, JSON.stringify(await rootNotes(page)));
     await menuItems();

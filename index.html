@@ -821,6 +821,27 @@
       width: 100%; box-sizing: border-box;
     }
     .snm-field select:focus { border-color: var(--teal); }
+    /* a dropdown list we place ourselves (a native <select> with a long list picks its own side -- often UP) */
+    .snm-dd { position: relative; }
+    .snm-dd-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; box-sizing: border-box;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px; font-size: 13px; font-family: inherit;
+      background: #fff; color: var(--ink); cursor: pointer; text-align: left;
+    }
+    .snm-dd-btn:focus, .snm-dd.open .snm-dd-btn { outline: none; border-color: var(--teal); }
+    .snm-dd-btn .snm-dd-val.is-empty { color: var(--ink-60); }
+    .snm-dd-btn svg { width: 10px; height: 10px; flex: none; color: var(--ink-60); }
+    .snm-dd-list {
+      display: none; position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 5; max-height: 240px; overflow-y: auto;
+      background: #fff; border: 1.5px solid var(--ink-12); border-radius: 6px; box-shadow: 0 8px 24px rgba(28,36,38,.16); padding: 3px 0;
+    }
+    .snm-dd.open .snm-dd-list { display: block; }
+    .snm-dd.flip .snm-dd-list { top: auto; bottom: calc(100% + 3px); }
+    .snm-dd-opt { padding: 6px 10px; font-size: 13px; cursor: pointer; color: var(--ink); }
+    .snm-dd-opt.is-pseudo { font-style: italic; }
+    .snm-dd-opt.is-active { background: rgba(0, 150, 140, .10); }
+    .snm-dd-opt.is-selected { font-weight: 600; }
+    @media (hover: hover) { .snm-dd-opt:hover { background: rgba(0, 150, 140, .10); } }
     .snm-field.full { grid-column: 1 / -1; }
     @media (max-width: 480px) {
       .snm-fields { grid-template-columns: 1fr; }
@@ -6956,7 +6977,12 @@
             <button class="scan-close-btn" id="series-end-close">\u00d7</button>
           </div>
           <div class="snm-fields">
-            <div class="snm-field full"><label for="series-end-month">Continue Through</label><select id="series-end-month"></select></div>
+            <div class="snm-field full"><label for="series-end-month">Continue Through</label>
+              <div class="snm-dd" id="series-end-dd">
+                <button type="button" class="snm-dd-btn" id="series-end-month" aria-haspopup="listbox" aria-expanded="false"><span class="snm-dd-val is-empty">Month</span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button>
+                <div class="snm-dd-list" role="listbox"></div>
+              </div>
+            </div>
           </div>
           <div class="scan-status-msg" id="series-end-msg"></div>
           <div class="snm-footer">
@@ -6967,13 +6993,59 @@
         </div>`;
       document.body.appendChild(endOv);
     }
-    const sel = endOv.querySelector('#series-end-month');
+    const dd = endOv.querySelector('#series-end-dd'), btn = endOv.querySelector('#series-end-month'), list = dd.querySelector('.snm-dd-list');
     const cur = seriesEndOrd(root, rootOrd);
+    // Every month from the item's own one on, with Black Friday / Prime Day right after the month they follow. A pseudo-month
+    // ends the series at the real month it stands in for (Black Friday = Dec), so picking it stores that month.
+    const rootPseudo = findCardLocation(rootId).monthIdx >= 0 ? structure[rootMi].name : '';
+    const yy = (o) => String(Math.floor(o / 12)).slice(-2);
     const opts = [];
-    for (let o = rootOrd; o <= rootOrd + MAX_RECUR_MONTHS; o++) opts.push(o);
-    if (cur != null && !opts.includes(cur)) opts.push(cur);
-    sel.innerHTML = '<option value="">Month</option>' + opts.map((o) => `<option value="${o}">${MONTH_NAMES[o % 12]} '${String(Math.floor(o / 12)).slice(-2)}</option>`).join('');
-    sel.value = cur != null ? String(cur) : '';
+    for (let o = rootOrd; o <= rootOrd + MAX_RECUR_MONTHS; o++) {
+      opts.push({ key: 'r' + o, ord: o, text: MONTH_NAMES[o % 12] + " '" + yy(o) });
+      const year = Math.floor(o / 12), mIdx = o % 12;
+      pseudoNamesAfter(mIdx).forEach((pn) => {
+        const po = year * 12 + PSEUDO_MONTHS[pn].timing;
+        if (po >= rootOrd && po <= rootOrd + MAX_RECUR_MONTHS) opts.push({ key: 'p' + po + pn, ord: po, text: pn + " '" + yy(po), pseudo: true });
+      });
+    }
+    if (cur != null && !opts.some((x) => x.ord === cur)) opts.push({ key: 'r' + cur, ord: cur, text: MONTH_NAMES[cur % 12] + " '" + yy(cur) });
+    let chosen = null; // the option picked (null = none yet)
+    if (cur != null) chosen = (isPseudoName(rootPseudo) ? opts.find((x) => x.pseudo && x.ord === cur && x.text.startsWith(rootPseudo)) : null) || opts.find((x) => !x.pseudo && x.ord === cur) || null;
+    list.innerHTML = opts.map((x, i) => `<div class="snm-dd-opt${x.pseudo ? ' is-pseudo' : ''}" role="option" data-i="${i}">${x.text}</div>`).join('');
+    let active = -1;
+    const optEls = () => [...list.querySelectorAll('.snm-dd-opt')];
+    const paint = () => {
+      const valEl = btn.querySelector('.snm-dd-val');
+      valEl.textContent = chosen ? chosen.text : 'Month';
+      valEl.classList.toggle('is-empty', !chosen);
+      optEls().forEach((e, i) => { e.classList.toggle('is-selected', !!chosen && opts[i] === chosen); e.classList.toggle('is-active', i === active); });
+    };
+    const isOpen = () => dd.classList.contains('open');
+    const closeList = () => { dd.classList.remove('open', 'flip'); btn.setAttribute('aria-expanded', 'false'); };
+    const openList = () => {
+      dd.classList.remove('flip'); dd.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      // opens DOWN unless there is clearly no room below and more above
+      const r = btn.getBoundingClientRect(), need = Math.min(240, list.scrollHeight) + 8;
+      if (window.innerHeight - r.bottom < need && r.top > window.innerHeight - r.bottom) dd.classList.add('flip');
+      active = chosen ? opts.indexOf(chosen) : 0;
+      paint();
+      const a = optEls()[active]; if (a) list.scrollTop = Math.max(0, a.offsetTop - list.clientHeight / 2 + a.offsetHeight / 2);
+    };
+    const choose = (i) => { chosen = opts[i] || null; active = i; closeList(); paint(); btn.focus(); };
+    btn.onclick = () => { if (isOpen()) closeList(); else openList(); };
+    list.onmousedown = (e) => e.preventDefault(); // (keeps the focus on the button)
+    list.onclick = (e) => { const o = e.target.closest('.snm-dd-opt'); if (o) choose(Number(o.dataset.i)); };
+    btn.onkeydown = (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!isOpen()) { openList(); return; }
+        active = Math.max(0, Math.min(opts.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
+        paint(); const a = optEls()[active]; if (a) a.scrollIntoView({ block: 'nearest' });
+      } else if ((e.key === 'Enter' || e.key === ' ') && isOpen()) { e.preventDefault(); e.stopPropagation(); choose(active); }
+      else if (e.key === ' ') { e.preventDefault(); openList(); }
+      else if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); closeList(); }
+    };
+    closeList(); paint();
     endOv.querySelector('#series-end-name').textContent = root.name || 'Item';
     endOv.querySelector('#series-end-clear').style.display = cur != null ? '' : 'none';
     endOv.querySelector('#series-end-msg').textContent = '';
@@ -6990,19 +7062,19 @@
       close();
     };
     const onSave = () => {
-      if (sel.value === '') { endOv.querySelector('#series-end-msg').textContent = 'Pick the last month this item should recur in.'; return; }
-      const o = Number(sel.value);
+      if (!chosen) { endOv.querySelector('#series-end-msg').textContent = 'Pick the last month this item should recur in.'; return; }
+      const o = chosen.ord;
       apply(MONTH_NAMES[o % 12] + (o - rootOrd >= 12 ? ' ' + Math.floor(o / 12) : '')); // (a year only when "Dec" alone would be ambiguous)
     };
     const onKey = (e) => {
-      if (e.key === 'Escape') close();
-      else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); onSave(); }
+      if (e.key === 'Escape') { if (isOpen()) closeList(); else close(); }
+      else if (e.key === 'Enter' && (e.target.tagName !== 'BUTTON' || e.target.id === 'series-end-month')) { e.preventDefault(); onSave(); }
     };
     const bind = (id, fn) => { const b = endOv.querySelector(id); b.onclick = fn; };
     bind('#series-end-close', close); bind('#series-end-cancel', close); bind('#series-end-save', onSave); bind('#series-end-clear', () => apply(''));
     endOv.onclick = (e) => { if (e.target === endOv) close(); };
     document.addEventListener('keydown', onKey);
-    setTimeout(() => sel.focus(), 50);
+    setTimeout(() => btn.focus(), 50);
   }
 
   // What deleting this projection would do, or null when it isn't a pure
