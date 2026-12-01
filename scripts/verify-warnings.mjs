@@ -1507,6 +1507,133 @@ try {
     await pc.close();
   }
 
+  // ── Merge an order into another: from the order menu ("Merge into") and by dropping an order on top of another ──
+  {
+    const mc = await browser.newContext({ viewport: { width: 1500, height: 1500 } });
+    await mc.addInitScript(() => { try { localStorage.setItem('np_clear_empty', '0'); } catch {} });
+    const mp = await mc.newPage();
+    const errs = [];
+    mp.on('pageerror', (e) => errs.push(String(e)));
+    const O = (id, name, pos, notes, status = 'Staged') => ({ order_id: id, month: M0.month, year: M0.year, merchant: name, position: pos, status, notes });
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [O('o_m1', 'Alpha Co', 1, 'note A'), O('o_m2', 'Beta Co', 2, 'note B'), O('o_m3', 'Gamma Co', 3, null), O('o_ml', 'Locked Co', 4, null, 'Ordered'), O('o_d1', 'Delta Co', 5, 'note D'), O('o_d2', 'Eps Co', 6, null)],
+      items: [
+        card('mi_1a', 'o_m1', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('mi_1b', 'o_m1', M0, 1, 2, 'Atwo', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('mi_2a', 'o_m2', M0, 2, 1, 'Bone', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('mi_3a', 'o_m3', M0, 3, 1, 'Cone', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('mi_la', 'o_ml', M0, 4, 1, 'Lone', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('mi_d1', 'o_d1', M0, 5, 1, 'Done', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('mi_d2', 'o_d2', M0, 6, 1, 'Eone', { price_per_bottle: 10, order_qty_bottles: 1 }),
+      ],
+    };
+    let lastAt = 'mg0', npatch = 0;
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await mp.route('**/api/orders', (r) => { if (r.request().method() === 'GET') return jf(r, model); applyPatch(model, JSON.parse(r.request().postData() || '{}')); const prev = lastAt; lastAt = 'mg' + (++npatch); return jf(r, { ok: true, updated_at: lastAt, prev_updated_at: prev }); });
+    await mp.route('**/api/meta', (r) => jf(r, { updated_at: lastAt }));
+    await mp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await mp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await mp.goto(base, { waitUntil: 'load' });
+    await mp.waitForSelector('.card[data-id="mi_1a"]', { state: 'attached', timeout: 15000 });
+    await mp.waitForTimeout(1500);
+    const shipIds = () => mp.evaluate(() => [...document.querySelectorAll('.month-list > .shipment')].map((s) => s.dataset.id));
+    const cardsOf = (sid) => mp.evaluate((sid) => [...document.querySelectorAll('.shipment[data-id="' + sid + '"] > .ship-body > .card[data-id]')].map((c) => c.dataset.id), sid);
+    const notesOf = (sid) => mp.evaluate((sid) => ({ dom: document.querySelector('.shipment[data-id="' + sid + '"] > .ship-head > .ship-notes').textContent, open: document.querySelector('.shipment[data-id="' + sid + '"]').classList.contains('notes-open') }), sid);
+    const openMenu = async (sid) => { await mp.evaluate((sid) => document.querySelector('.shipment[data-id="' + sid + '"] > .ship-head .ship-grip').click(), sid); await mp.waitForSelector('.ship-ctx-menu'); };
+    // the menu: "Merge into" sits right under "Move to [Month]"
+    await openMenu('o_m1');
+    const mi = await mp.evaluate(() => { const rows = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')]; const idx = rows.findIndex((r) => /Merge into/.test(r.textContent)); const mv = rows.findIndex((r) => /^Move to/.test(r.textContent)); const row = rows[idx]; return { idx, mv, opts: row ? [...row.querySelectorAll('option')].map((o) => o.textContent) : [], disabled: row ? row.classList.contains('ctx-disabled') : null }; });
+    check('Merge into: the order menu has it right after "Move to [Month]"', mi.idx === mi.mv + 1 && mi.idx > 0, JSON.stringify(mi));
+    check('...listing the month\'s other, unplaced orders only (not itself, not the Ordered one)', mi.opts[0] === 'Order' && mi.opts.length === 5 && mi.opts.every((o) => !/Alpha Co|Locked Co/.test(o)) && mi.opts.some((o) => /Beta Co/.test(o)), JSON.stringify(mi.opts));
+    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: mi.opts.find((o) => /Beta Co/.test(o)) });
+    await mp.waitForTimeout(1200);
+    let ids = await shipIds();
+    check('Merge into: the source order is gone and its items are in the target, after the target\'s own', !ids.includes('o_m1') && JSON.stringify(await cardsOf('o_m2')) === JSON.stringify(['mi_2a', 'mi_1a', 'mi_1b']), JSON.stringify({ ids, c: await cardsOf('o_m2') }));
+    let nt = await notesOf('o_m2');
+    check('...the source notes are appended to the target notes with " | "', nt.dom === 'note B | note A' && nt.open, JSON.stringify(nt));
+    check('...and it is saved: the order is deleted, the items point at the target, the notes are combined', !model.orders.some((o) => o.order_id === 'o_m1') && model.items.filter((x) => x.order_id === 'o_m2').length === 3 && model.orders.find((o) => o.order_id === 'o_m2').notes === 'note B | note A', JSON.stringify({ o: model.orders.map((o) => o.order_id + ':' + o.notes) }));
+    // a source with no notes leaves the target's alone; a target with no notes takes the source's
+    await openMenu('o_m3');
+    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: (await mp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).textContent.match(/Beta Co \(\d+\) - \$[\d.,]+/)[0])) });
+    await mp.waitForTimeout(900);
+    nt = await notesOf('o_m2');
+    check('Merge into: a source without notes leaves the target\'s notes as they are (no stray separator)', nt.dom === 'note B | note A' && (await cardsOf('o_m2')).length === 4, JSON.stringify(nt));
+    await openMenu('o_d2');
+    const dRow = await mp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)));
+    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: await mp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).textContent.match(/Delta Co \(\d+\) - \$[\d.,]+/)[0]) });
+    await mp.waitForTimeout(900);
+    nt = await notesOf('o_d1');
+    check('Merge into: a target without notes (here: the source has none either) stays clean; Delta keeps its own', nt.dom === 'note D' && (await cardsOf('o_d1')).join() === 'mi_d1,mi_d2', JSON.stringify(nt));
+    check('Merge into: a locked (Ordered) order cannot be merged away, and has no Merge into entry enabled', await (async () => { await openMenu('o_ml'); const d = await mp.evaluate(() => document.querySelector('.ship-ctx-menu .ship-ctx-pick.ctx-disabled') && [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick.ctx-disabled')].some((r) => /Merge into/.test(r.textContent))); await mp.keyboard.press('Escape'); await mp.mouse.click(5, 5); return d; })());
+
+    // ── dragging an order on top of another ──
+    // fresh orders to drag (the menu tests used some up): add two via the model through a reload
+    model.orders.push(O('o_x1', 'Xray Co', 7, 'note X'), O('o_x2', 'Yank Co', 8, 'note Y'));
+    model.items.push(card('mi_x1', 'o_x1', M0, 7, 1, 'Xone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('mi_x1b', 'o_x1', M0, 7, 2, 'Xtwo', { price_per_bottle: 10, order_qty_bottles: 1 }), card('mi_x2', 'o_x2', M0, 8, 1, 'Yone', { price_per_bottle: 10, order_qty_bottles: 1 }));
+    await mp.goto(base, { waitUntil: 'load' });
+    await mp.waitForSelector('.card[data-id="mi_x1"]', { state: 'attached', timeout: 15000 });
+    await mp.waitForTimeout(1500);
+    const beforeIds = await shipIds();
+    const drag = async (srcId, overCardId) => {
+      const g = await mp.locator('.shipment[data-id="' + srcId + '"] > .ship-head .ship-grip').boundingBox();
+      await mp.evaluate((cid) => document.querySelector('.card[data-id="' + cid + '"]').scrollIntoView({ block: 'center' }), overCardId);
+      const g2 = await mp.locator('.shipment[data-id="' + srcId + '"] > .ship-head .ship-grip').boundingBox();
+      const c = await mp.locator('.card[data-id="' + overCardId + '"]').boundingBox();
+      await mp.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
+      await mp.mouse.down();
+      await mp.mouse.move(g2.x + g2.width / 2 + 6, g2.y + g2.height / 2 + 6, { steps: 3 });
+      await mp.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 12 });
+      await mp.waitForTimeout(250);
+    };
+    await drag('o_x2', 'mi_x1b');
+    const hot = await mp.evaluate(() => ({ target: [...document.querySelectorAll('.shipment.merge-target')].map((s) => s.dataset.id) }));
+    check('Dragging an order over another order\'s items lights that order up as the merge target', hot.target.join() === 'o_x1', JSON.stringify(hot));
+    await mp.mouse.up();
+    await mp.waitForTimeout(500);
+    const modal = await mp.evaluate(() => { const o = document.getElementById('merge-order-overlay'); return o && getComputedStyle(o).display !== 'none' ? o.textContent.replace(/\s+/g, ' ') : null; });
+    check('Dropping it there asks first: "Merge ... into ..." (with the item count and both names)', !!modal && /Merge "Yank Co" \(1 item\) into "Xray Co"/.test(modal), modal);
+    check('...and nothing has merged yet (the order is back where it started)', JSON.stringify(await shipIds()) === JSON.stringify(beforeIds) && (await cardsOf('o_x1')).join() === 'mi_x1,mi_x1b', JSON.stringify(await shipIds()));
+    await mp.locator('#merge-order-cancel').click();
+    await mp.waitForTimeout(700);
+    check('Cancel: nothing changes (both orders, their items and notes as before)', JSON.stringify(await shipIds()) === JSON.stringify(beforeIds) && (await cardsOf('o_x1')).join() === 'mi_x1,mi_x1b' && (await cardsOf('o_x2')).join() === 'mi_x2' && (await notesOf('o_x1')).dom === 'note X' && (await notesOf('o_x2')).dom === 'note Y', JSON.stringify(await shipIds()));
+    check('...and nothing was saved', model.orders.some((o) => o.order_id === 'o_x2') && model.items.find((x) => x.order_item_id === 'mi_x2').order_id === 'o_x2');
+    await drag('o_x2', 'mi_x1b');
+    await mp.mouse.up();
+    await mp.waitForTimeout(500);
+    await mp.locator('#merge-order-ok').click();
+    await mp.waitForTimeout(1200);
+    ids = await shipIds();
+    nt = await notesOf('o_x1');
+    check('Confirm: the dragged order merges into the one it was dropped on (items moved, source deleted, notes appended)', !ids.includes('o_x2') && (await cardsOf('o_x1')).join() === 'mi_x1,mi_x1b,mi_x2' && nt.dom === 'note X | note Y', JSON.stringify({ ids, c: await cardsOf('o_x1'), nt }));
+    check('...and saved', !model.orders.some((o) => o.order_id === 'o_x2') && model.items.find((x) => x.order_item_id === 'mi_x2').order_id === 'o_x1' && model.orders.find((o) => o.order_id === 'o_x1').notes === 'note X | note Y');
+    // an ordinary re-sort (let go between orders) still just moves the order
+    const cur = await shipIds();
+    const lastId = 'o_x1', firstId = cur[0];
+    await mp.evaluate((id) => document.querySelector('.shipment[data-id="' + id + '"]').scrollIntoView({ block: 'center' }), lastId);
+    const lg = await mp.locator('.shipment[data-id="' + lastId + '"] > .ship-head .ship-grip').boundingBox();
+    await mp.evaluate(() => document.getElementById('tab-board').scrollTo(0, 0));
+    await mp.evaluate((id) => document.querySelector('.shipment[data-id="' + id + '"]').scrollIntoView({ block: 'start' }), firstId);
+    const lg2 = await mp.locator('.shipment[data-id="' + lastId + '"] > .ship-head .ship-grip').boundingBox();
+    const fh = await mp.locator('.shipment[data-id="' + firstId + '"] > .ship-head').boundingBox();
+    // pick the last order up with the viewport tall enough to see both: use JS-free mouse path over the first order's header
+    if (lg2 && lg2.y > 0 && lg2.y < 1400) {
+      await mp.mouse.move(lg2.x + lg2.width / 2, lg2.y + lg2.height / 2);
+      await mp.mouse.down();
+      await mp.mouse.move(lg2.x + 8, lg2.y - 10, { steps: 3 });
+      await mp.mouse.move(fh.x + fh.width / 2, fh.y + 4, { steps: 14 });
+      await mp.waitForTimeout(250);
+      await mp.mouse.up();
+      await mp.waitForTimeout(700);
+      const after = await shipIds();
+      const modalOpen = await mp.evaluate(() => { const o = document.getElementById('merge-order-overlay'); return !!o && getComputedStyle(o).display !== 'none'; });
+      check('Re-sorting still works: an order let go between orders just moves (no merge, no question)', !modalOpen && after.length === cur.length && after.join() !== cur.join() && after.indexOf(lastId) < cur.indexOf(lastId), JSON.stringify({ cur, after, modalOpen }));
+    } else {
+      check('Re-sorting setup: both orders reachable', false, JSON.stringify({ lg, lg2, fh }));
+    }
+    check('Merge by drag: no page errors', errs.length === 0, JSON.stringify(errs));
+    await mc.close();
+  }
+
   // ── the month strip: $0 months are greyed; a month with no column (hidden by a filter) cannot be jumped to; the unfiltered-totals button ──
   {
     const sc = await browser.newContext({ viewport: { width: 1600, height: 900 } });

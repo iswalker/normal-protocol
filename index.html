@@ -1711,6 +1711,10 @@
 
     /* sortable helpers */
     #tab-board .sb-ghost { opacity: .4; }
+    /* an order dragged over another order's items is about to be merged into it: the target lights up, and the stand-in for the
+       dragged order shrinks to a thin strip so the target does not balloon while it is held there */
+    #tab-board .shipment.merge-target { outline: 2px solid var(--teal); outline-offset: -2px; background: rgba(121,189,177,0.10); }
+    #tab-board .ship-body > .shipment.sb-ghost { max-height: 34px; overflow: hidden; }
     #tab-board .sb-chosen { box-shadow: var(--shadow-pop); }
     #tab-board .sb-drag { transform: none; }
     #tab-board .month-list.sb-over, #tab-board .ship-body.sb-over { outline: 2px dashed var(--accent); outline-offset: -3px; border-radius: 10px; }
@@ -7417,6 +7421,82 @@
     recalcAll(); persist();
   }
 
+  // ── Merge an order into another order of the same month ──
+  // Every item moves to the target (after its own), the source's notes are appended to the target's notes joined by " | ",
+  // and the source -- now empty -- is deleted. Reached from the order menu ("Merge into") and by dropping an order on top of
+  // another one (which asks first, see dropShipOnOrder).
+  const shipNotesText = (shipEl) => (shipEl.querySelector(':scope > .ship-head .ship-notes')?.textContent || '').trim();
+  function mergeShipInto(srcEl, targetEl) {
+    if (!srcEl || !targetEl || srcEl === targetEl || !srcEl.isConnected || !targetEl.isConnected) return;
+    const monthEl = srcEl.closest('.month'), targetMonthEl = targetEl.closest('.month');
+    const cards = [...srcEl.querySelectorAll(':scope > .ship-body > .card[data-id]')]
+      .filter((c) => (STATE.cardData[c.dataset.id] || {}).name !== '__divider__');
+    const body = targetEl.querySelector(':scope > .ship-body');
+    cards.forEach((c) => body.appendChild(c));
+    const notes = [shipNotesText(targetEl), shipNotesText(srcEl)].filter(Boolean).join(' | ');
+    const tData = STATE.shipmentData[targetEl.dataset.id] || (STATE.shipmentData[targetEl.dataset.id] = {});
+    tData.notes = notes;
+    const notesEl = targetEl.querySelector(':scope > .ship-head .ship-notes');
+    if (notesEl) notesEl.textContent = notes;
+    targetEl.classList.toggle('notes-open', !!notes);
+    targetEl.classList.remove('is-collapsed'); // open, so the merged items are in view
+    srcEl.remove();
+    cards.forEach((c) => reconcileMovedRecurring(c));
+    reapplySearchTo(monthEl);
+    if (targetMonthEl !== monthEl) reapplySearchTo(targetMonthEl);
+    recalcAll(); persist();
+  }
+  // "Are you sure?" for a merge made by dragging (placement alone must not merge two orders by accident).
+  let mergeOv = null;
+  function confirmMerge(srcEl, targetEl) {
+    return new Promise((resolve) => {
+      if (!mergeOv) {
+        mergeOv = document.createElement('div');
+        mergeOv.id = 'merge-order-overlay'; mergeOv.className = 'scan-overlay'; mergeOv.style.display = 'none';
+        mergeOv.innerHTML = `
+          <div class="scan-modal" role="dialog" aria-modal="true" aria-labelledby="merge-order-title">
+            <div class="scan-modal-head">
+              <span id="merge-order-title">Merge orders?</span>
+              <button class="scan-close-btn" id="merge-order-close" aria-label="Cancel">\u00d7</button>
+            </div>
+            <div class="scan-status-msg" id="merge-order-msg" style="padding:6px 2px 14px;line-height:1.45"></div>
+            <div class="snm-footer">
+              <button class="snm-cancel" id="merge-order-cancel">Cancel</button>
+              <button class="snm-confirm" id="merge-order-ok">Merge</button>
+            </div>
+          </div>`;
+        document.body.appendChild(mergeOv);
+      }
+      const nm = (s) => (s.querySelector('.ship-name')?.textContent || '').trim() || 'Order';
+      const n = [...srcEl.querySelectorAll(':scope > .ship-body > .card[data-id]')].filter((c) => (STATE.cardData[c.dataset.id] || {}).name !== '__divider__').length;
+      mergeOv.querySelector('#merge-order-msg').textContent = 'Merge "' + nm(srcEl) + '" (' + n + (n === 1 ? ' item' : ' items') + ') into "' + nm(targetEl) + '"? Its items move into "' + nm(targetEl) + '", its notes are added to that order\'s notes, and "' + nm(srcEl) + '" is deleted.';
+      mergeOv.style.display = 'flex';
+      const done = (ok) => { mergeOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); resolve(ok); };
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); }
+      };
+      mergeOv.querySelector('#merge-order-ok').onclick = () => done(true);
+      mergeOv.querySelector('#merge-order-cancel').onclick = () => done(false);
+      mergeOv.querySelector('#merge-order-close').onclick = () => done(false);
+      mergeOv.onclick = (e) => { if (e.target === mergeOv) done(false); };
+      document.addEventListener('keydown', onKey, true);
+      setTimeout(() => mergeOv.querySelector('#merge-order-ok').focus(), 30);
+    });
+  }
+  // An order let go inside another order's items: it goes back where it came from, and the merge happens only if confirmed.
+  let dragHome = null; // where a dragged order started: { parent, next }
+  function dropShipOnOrder(evt) {
+    const src = evt.item, target = evt.to.closest('.shipment');
+    document.querySelectorAll('.merge-target').forEach((n) => n.classList.remove('merge-target'));
+    const home = dragHome; dragHome = null;
+    if (home && home.parent && home.parent.isConnected) home.parent.insertBefore(src, home.next && home.next.parentNode === home.parent ? home.next : null);
+    else evt.from.appendChild(src);
+    recalcAll();
+    if (!target) return;
+    confirmMerge(src, target).then((ok) => { if (ok) mergeShipInto(src, target); });
+  }
+
   // Formerly the standalone × in ship-head -- now the context menu's
   // "Delete" item (see openShipCtxMenu). Same confirms as before: a plain
   // native confirm() on mobile only (desktop never had one), plus a
@@ -8080,7 +8160,14 @@
       } else if (selected.size) clearSelection(); // picking up something that is not selected: back to one item
     },
     onUnchoose: (evt) => { if (evt.item) delete evt.item.dataset.multi; },
-    onStart: () => {
+    // an order held over another order's items shows that order as the merge target
+    onChange: (evt) => {
+      if (!evt.item || !evt.item.classList.contains('shipment')) return;
+      document.querySelectorAll('.merge-target').forEach((n) => n.classList.remove('merge-target'));
+      if (evt.to && evt.to.classList.contains('ship-body')) evt.to.closest('.shipment')?.classList.add('merge-target');
+    },
+    onStart: (evt) => {
+      dragHome = evt && evt.item && evt.item.classList.contains('shipment') ? { parent: evt.item.parentNode, next: evt.item.nextElementSibling } : null;
       document.body.classList.add('sb-dragging');
       snapshotMirrors(); // see resolveMirrorDrop
       // Belt-and-suspenders alongside the sb-dragging check in the grip's
@@ -8093,6 +8180,9 @@
       if (evt.item) delete evt.item.dataset.multi;
       if (resolveMirrorDrop(evt)) { multiDrag = null; return; } // into / out of / within a preemptive mirror
       document.body.classList.remove('sb-dragging');
+      document.querySelectorAll('.merge-target').forEach((n) => n.classList.remove('merge-target'));
+      if (evt.item && evt.item.classList.contains('shipment') && evt.to && evt.to.classList.contains('ship-body')) { multiDrag = null; dropShipOnOrder(evt); return; }
+      dragHome = null;
       if (multiDrag && multiDrag.group.includes(evt.item)) {
         let anchor = evt.item;
         multiDrag.group.forEach((c) => { if (c === evt.item) return; anchor.after(c); anchor = c; });
@@ -8137,6 +8227,11 @@
       group: {
         name: 'sb', pull: true,
         put: (to, from, drag) => {
+          if (drag.classList.contains('shipment')) { // an order dropped on top of this one: asks to merge (see dropShipOnOrder)
+            const tgt = to.el.closest('.shipment');
+            return !!tgt && tgt !== drag && !drag.contains(to.el) && !tgt.classList.contains('is-locked') && !drag.classList.contains('is-locked')
+              && !!drag.closest('.month') && realMonthOf(to.el) === realMonthOf(from.el);
+          }
           if (!drag.classList.contains('card')) return false;
           // Ghosts can move between orders, but only within the month
           // they're already a projection for -- crossing into a different
@@ -11028,6 +11123,28 @@
       recalcAll(); persist();
     }
 
+    // "Merge into [Order]": this month's other, not-yet-placed orders (alphabetical, like the item pickers). Off for an order
+    // that is itself placed (it has inventory behind it) or when there is nothing to merge into.
+    function mergePickRow() {
+      const ships = sortShipsByName(monthEl.querySelectorAll(':scope > .month-list > .shipment'))
+        .filter((s) => s !== shipEl && !s.classList.contains('is-locked'));
+      const row = document.createElement('div');
+      row.className = 'ship-ctx-pick' + (shipEl.classList.contains('is-locked') || !ships.length ? ' ctx-disabled' : '');
+      const cap = document.createElement('span');
+      cap.textContent = 'Merge into';
+      const sel = document.createElement('select');
+      sel.innerHTML = '<option value="">Order</option>' + ships.map((s, i) => `<option value="${i}">${esc(formatOrderSummary(s))}</option>`).join('');
+      ['mousedown', 'click'].forEach((t) => sel.addEventListener(t, (ev) => ev.stopPropagation()));
+      sel.addEventListener('change', () => {
+        const target = ships[Number(sel.value)];
+        if (!target) return;
+        closeCtxMenu();
+        mergeShipInto(shipEl, target);
+      });
+      row.append(cap, sel);
+      return row;
+    }
+
     buildCtxMenu(e, (menu, ctxItem, ctxDivider, ctxMonthPick) => {
       // Formerly the standalone × in ship-head -- see deleteShipment.
       menu.appendChild(ctxItem('Delete', false, () => deleteShipment(shipEl), 'ctx-danger'));
@@ -11062,6 +11179,7 @@
       menu.appendChild(ctxItem('Move to Next Month', !hasNext, () => moveShipToMonth(nextMonthEl)));
       menu.appendChild(ctxItem('Move to Previous Month', !hasPrev, () => moveShipToMonth(prevMonthEl)));
       menu.appendChild(ctxMonthPick('Move to', monthEl, moveShipToMonth));
+      menu.appendChild(mergePickRow());
       menu.appendChild(ctxDivider());
       menu.appendChild(ctxItem('Copy to Next Month', !hasNext, () => copyShipToMonth(nextMonthEl)));
       menu.appendChild(ctxItem('Copy to Previous Month', !hasPrev, () => copyShipToMonth(prevMonthEl)));
