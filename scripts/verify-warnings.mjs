@@ -1469,6 +1469,79 @@ try {
     await rc.close();
   }
 
+  // ── the month strip: $0 months are greyed; a month with no column (hidden by a filter) cannot be jumped to; the unfiltered-totals button ──
+  {
+    const sc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const sp2 = await sc.newPage();
+    const errs = [];
+    sp2.on('pageerror', (e) => errs.push(String(e)));
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }, { month: M1.month, year: M1.year, position: 2 }],
+      orders: [
+        { order_id: 'o_s0', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_s1', month: M1.month, year: M1.year, merchant: 'Beta Co', position: 1, status: 'Staged', notes: null },
+      ],
+      items: [card('oi_s0', 'o_s0', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 }), card('oi_s1', 'o_s1', M1, 1, 1, 'Bone', { price_per_bottle: 20, order_qty_bottles: 1 })],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await sp2.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'st', prev_updated_at: 'st' })));
+    await sp2.route('**/api/inventory-items**', (r) => jf(r, []));
+    await sp2.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await sp2.goto(base, { waitUntil: 'load' });
+    await sp2.waitForSelector('.card[data-id="oi_s0"]', { state: 'attached', timeout: 15000 });
+    await sp2.waitForTimeout(1500);
+    const strip = () => sp2.evaluate(() => Object.fromEntries([...document.querySelectorAll('.month-strip-cell')].map((c) => [c.dataset.monthId, { amt: c.querySelector('.month-strip-amt').textContent, zero: c.classList.contains('is-zero'), nocol: c.classList.contains('is-nocol'), color: getComputedStyle(c.querySelector('.month-strip-amt')).color, cursor: getComputedStyle(c).cursor, title: c.title }])));
+    const id0 = M0.month + '_' + M0.year, id1 = M1.month + '_' + M1.year;
+    let s = await strip();
+    const ink60 = await sp2.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--ink-60)'; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+    const emptyId = Object.keys(s).find((k) => s[k].amt === '$0');
+    check('Month strip: a $0 month\'s number is greyed (--ink-60); a non-zero one keeps its colour', !!emptyId && s[emptyId].zero && s[emptyId].color === ink60 && !s[id1].zero && s[id1].color !== ink60 && s[id1].amt === '$20', JSON.stringify({ emptyId, s: s[emptyId], m1: s[id1], ink60 }));
+    check('...an unfiltered $0 month still has a column, so it can be jumped to', !!emptyId && !s[emptyId].nocol && s[emptyId].title.startsWith('Jump to'));
+    check('The unfiltered-totals button is hidden while nothing is filtered', await sp2.evaluate(() => getComputedStyle(document.getElementById('unfiltered-btn')).display === 'none'));
+    // filter to Aone: month 1 has no column any more
+    await sp2.locator('#global-search-input').fill('Aone');
+    await sp2.waitForTimeout(700);
+    s = await strip();
+    check('Month strip (filtered): a month with no column reads $0, greyed, and is not a jump target (default cursor, no "Jump to" tip)', s[id1].amt === '$0' && s[id1].zero && s[id1].nocol && s[id1].cursor === 'default' && s[id1].title === '' && s[id0].amt === '$10' && !s[id0].nocol, JSON.stringify({ m1: s[id1], m0: s[id0] }));
+    const before = await sp2.evaluate(() => document.getElementById('tab-board').scrollLeft + ':' + document.getElementById('tab-board').scrollTop);
+    await sp2.locator('.month-strip-cell[data-month-id="' + id1 + '"]').click({ force: true });
+    await sp2.waitForTimeout(500);
+    check('...and clicking it does nothing (the board does not move)', (await sp2.evaluate(() => document.getElementById('tab-board').scrollLeft + ':' + document.getElementById('tab-board').scrollTop)) === before);
+    check('The unfiltered-totals button appears (left of Settings) once a filter is on', await sp2.evaluate(() => { const b = document.getElementById('unfiltered-btn'), g = document.getElementById('settings-btn'); return getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().right <= g.getBoundingClientRect().left && b.querySelectorAll('path').length === 2; }));
+    // hover peeks
+    await sp2.locator('#unfiltered-btn').hover();
+    await sp2.waitForTimeout(300);
+    s = await strip();
+    check('Hovering it shows the month totals WITHOUT the filter ($10 and $20), the other filters staying as they are', s[id0].amt === '$10' && s[id1].amt === '$20' && !s[id1].zero && (await sp2.locator('#global-search-input').inputValue()) === 'Aone' && (await sp2.locator('.card[data-id="oi_s1"]').isHidden()), JSON.stringify({ a: s[id0], b: s[id1] }));
+    check('...a month still without a column stays non-clickable', s[id1].nocol);
+    await sp2.mouse.move(700, 600);
+    await sp2.waitForTimeout(300);
+    s = await strip();
+    check('Moving off it returns to the filtered totals', s[id1].amt === '$0' && s[id0].amt === '$10', JSON.stringify(s[id1]));
+    // click keeps them
+    await sp2.locator('#unfiltered-btn').click();
+    await sp2.mouse.move(700, 600);
+    await sp2.waitForTimeout(300);
+    s = await strip();
+    check('Clicking it keeps the unfiltered totals showing (button lit, aria-pressed)', s[id1].amt === '$20' && (await sp2.evaluate(() => document.getElementById('unfiltered-btn').classList.contains('is-on') && document.getElementById('unfiltered-btn').getAttribute('aria-pressed') === 'true')), JSON.stringify(s[id1]));
+    await sp2.locator('#global-search-input').fill('Aon');
+    await sp2.waitForTimeout(600);
+    s = await strip();
+    check('...and they stay through other changes to the filter', s[id1].amt === '$20' && s[id0].amt === '$10');
+    await sp2.locator('#unfiltered-btn').click();
+    await sp2.mouse.move(700, 600);
+    await sp2.waitForTimeout(300);
+    s = await strip();
+    check('Clicking again turns it off: back to the filtered totals', s[id1].amt === '$0' && !(await sp2.evaluate(() => document.getElementById('unfiltered-btn').classList.contains('is-on'))));
+    await sp2.locator('#unfiltered-btn').click(); // on again, then clear the filter
+    await sp2.locator('#global-search-input').fill('');
+    await sp2.waitForTimeout(700);
+    s = await strip();
+    check('Clearing the filter hides the button and resets it (every month shows its own total)', (await sp2.evaluate(() => getComputedStyle(document.getElementById('unfiltered-btn')).display === 'none')) && s[id1].amt === '$20' && !s[id1].nocol);
+    check('Month strip: no page errors', errs.length === 0, JSON.stringify(errs));
+    await sc.close();
+  }
+
   // ── Settings > "Clear Empty Orders on Reload" (default ON): an order with no items is never saved and is gone after a reload ──
   {
     const ec = await browser.newContext({ viewport: { width: 1400, height: 900 } });
