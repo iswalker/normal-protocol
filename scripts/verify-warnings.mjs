@@ -1576,6 +1576,65 @@ try {
     await sp2.waitForTimeout(700);
     s = await strip();
     check('Clearing the filter hides the button and resets it (every month shows its own total)', (await sp2.evaluate(() => getComputedStyle(document.getElementById('unfiltered-btn')).display === 'none')) && s[id1].amt === '$20' && !s[id1].nocol);
+    // ── selecting months in the strip: drag / Ctrl-click / Shift-click show their Sum and Average ──
+    {
+      const cellsInfo = () => sp2.evaluate(() => [...document.querySelectorAll('.month-strip-cell')].map((c) => ({ id: c.dataset.monthId, amt: parseFloat(c.querySelector('.month-strip-amt').textContent.replace(/[^0-9.\-]/g, '')) || 0, sel: c.classList.contains('is-selected') })));
+      const pop = () => sp2.evaluate(() => { const p = document.getElementById('strip-sel-pop'); return p && p.classList.contains('is-open') ? { n: p.querySelector('.ssp-n').textContent, sum: p.querySelector('.ssp-sum').textContent, avg: p.querySelector('.ssp-avg').textContent, top: p.getBoundingClientRect().top, stripBottom: document.getElementById('month-strip').getBoundingClientRect().bottom } : null; });
+      const cen = async (i) => { const b = await sp2.locator('.month-strip-cell').nth(i).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+      const fmt = (v) => '$' + Math.trunc(v).toLocaleString('en-US');
+      let ci = await cellsInfo();
+      check('Strip select: nothing is selected, no pill, to begin with', ci.every((c) => !c.sel) && (await pop()) === null && ci.length >= 3, JSON.stringify(ci));
+      const scrollBefore = await sp2.evaluate(() => document.getElementById('tab-board').scrollLeft);
+      const a = await cen(0), b2 = await cen(2);
+      await sp2.mouse.move(a.x, a.y); await sp2.mouse.down(); await sp2.mouse.move((a.x + b2.x) / 2, a.y, { steps: 4 }); await sp2.mouse.move(b2.x, b2.y, { steps: 4 }); await sp2.mouse.up();
+      await sp2.waitForTimeout(250);
+      ci = await cellsInfo();
+      let pp = await pop();
+      const sum3 = ci[0].amt + ci[1].amt + ci[2].amt;
+      check('Strip select: dragging across 3 months selects them (the click that ends the drag does not clear them)', ci[0].sel && ci[1].sel && ci[2].sel && ci.slice(3).every((c) => !c.sel), JSON.stringify(ci));
+      check('...the pill shows "3 months", their Sum and their Average, just under the strip', !!pp && pp.n === '3 months' && pp.sum === fmt(sum3) && pp.avg === fmt(sum3 / 3) && pp.top >= pp.stripBottom, JSON.stringify({ pp, sum3 }));
+      check('...and the board did not move', (await sp2.evaluate(() => document.getElementById('tab-board').scrollLeft)) === scrollBefore);
+      // Ctrl-click adds / removes a month
+      const c3 = ci.length > 3 ? 3 : null;
+      if (c3 !== null) {
+        await sp2.locator('.month-strip-cell').nth(3).click({ modifiers: ['Control'] });
+        await sp2.waitForTimeout(150);
+        ci = await cellsInfo(); pp = await pop();
+        const s4 = ci.slice(0, 4).reduce((t, c) => t + c.amt, 0);
+        check('Strip select: Ctrl-click adds a month', ci[3].sel && pp.n === '4 months' && pp.sum === fmt(s4) && pp.avg === fmt(s4 / 4), JSON.stringify({ pp, s4 }));
+      }
+      await sp2.locator('.month-strip-cell').nth(1).click({ modifiers: ['Control'] });
+      await sp2.waitForTimeout(150);
+      ci = await cellsInfo(); pp = await pop();
+      const nSel = ci.filter((c) => c.sel).length, sSel = ci.filter((c) => c.sel).reduce((t, c) => t + c.amt, 0);
+      check('...and Ctrl-click on a selected month removes it (the Sum / Avg follow)', !ci[1].sel && pp.n === nSel + ' months' && pp.sum === fmt(sSel) && pp.avg === fmt(sSel / nSel), JSON.stringify({ pp, nSel, sSel }));
+      // Shift-click makes a range from the last one picked
+      await sp2.locator('.month-strip-cell').nth(0).click({ modifiers: ['Control'] }); // anchor = 0 (now off)
+      await sp2.locator('.month-strip-cell').nth(2).click({ modifiers: ['Shift'] });
+      await sp2.waitForTimeout(150);
+      ci = await cellsInfo();
+      check('Strip select: Shift-click selects the range from the last-picked month', ci[0].sel && ci[1].sel && ci[2].sel && ci.slice(3).every((c) => !c.sel), JSON.stringify(ci));
+      // Esc clears
+      await sp2.keyboard.press('Escape');
+      await sp2.waitForTimeout(150);
+      ci = await cellsInfo();
+      check('Strip select: Esc clears it and the pill goes away', ci.every((c) => !c.sel) && (await pop()) === null);
+      // a plain click still jumps (and clears)
+      await sp2.locator('.month-strip-cell').nth(0).click({ modifiers: ['Control'] });
+      await sp2.mouse.click(700, 600);
+      await sp2.waitForTimeout(150);
+      ci = await cellsInfo();
+      check('Strip select: clicking elsewhere clears it', ci.every((c) => !c.sel) && (await pop()) === null);
+      await sp2.locator('.month-strip-cell').nth(0).click({ modifiers: ['Control'] });
+      await sp2.locator('#strip-sel-pop .ssp-x').click();
+      await sp2.waitForTimeout(150);
+      check('Strip select: the pill\'s × clears it', (await cellsInfo()).every((c) => !c.sel) && (await pop()) === null);
+      await sp2.locator('.month-strip-cell').nth(0).click({ modifiers: ['Control'] });
+      await sp2.locator('.month-strip-cell').nth(2).click();
+      await sp2.waitForTimeout(400);
+      const jumped = await sp2.evaluate((id) => { const m = document.querySelector('.month[data-id="' + id + '"]'); return !!m; }, ci[2].id);
+      check('Strip select: a plain click on a month clears the selection (and still jumps to it)', (await cellsInfo()).every((c) => !c.sel) && (await pop()) === null && jumped);
+    }
     check('Month strip: no page errors', errs.length === 0, JSON.stringify(errs));
     await sc.close();
   }

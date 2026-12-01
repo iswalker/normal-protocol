@@ -252,6 +252,24 @@
     /* a month at $0 reads greyed out; one with no column on the board (hidden by a filter) cannot be jumped to */
     .month-strip-cell.is-zero .month-strip-amt, .month-strip-cell.is-current.is-zero .month-strip-amt { color: var(--ink-60); }
     .month-strip-cell.is-nocol { cursor: default; }
+    /* months picked in the strip (drag across them, Ctrl/Cmd-click, Shift-click) -- their Sum / Average shows in a small pill */
+    .month-strip { user-select: none; -webkit-user-select: none; }
+    .month-strip-cell.is-selected, .month-strip-cell.is-selected:hover { background: rgba(121,189,177,0.30); }
+    .strip-sel-pop {
+      position: fixed; z-index: 950; display: none; align-items: center; gap: 12px;
+      padding: 5px 6px 5px 12px; background: #fff; color: var(--ink); border: 1px solid var(--ink-12);
+      border-radius: 9px; box-shadow: 0 8px 22px rgba(23,26,28,.16); font-size: 12.5px; line-height: 1.2;
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .strip-sel-pop.is-open { display: flex; }
+    .strip-sel-pop .ssp-n { font-style: italic; color: var(--ink-60); font-size: 11.5px; }
+    .strip-sel-pop .ssp-k { color: var(--ink-60); margin-right: 4px; }
+    .strip-sel-pop b { font-weight: 600; }
+    .strip-sel-pop .ssp-x {
+      border: 0; background: none; color: var(--ink-60); font-size: 16px; line-height: 1; cursor: pointer;
+      padding: 2px 6px; border-radius: 6px;
+    }
+    @media (hover: hover) { .strip-sel-pop .ssp-x:hover { background: var(--ink-12); color: var(--ink); } }
     /* while a filter is on, a month's title clears the filters and keeps that month where it is */
     #tab-board.is-filtered .month-title .mname, #tab-board.is-filtered .month-title .msub { cursor: pointer; }
     @media (hover: hover) { #tab-board.is-filtered .month-title .mname:hover { color: var(--teal); } }
@@ -6255,6 +6273,63 @@
   // The header's "unfiltered totals" button (left of Settings): while a search / filter is on, hovering it shows the month
   // strip's amounts as they are WITHOUT the filter (every other filter stays as it is), and clicking it keeps them showing.
   let stripAllPeek = false, stripAllPinned = false;
+  // Months picked in the strip: drag across them or Ctrl/Cmd-click (toggles) / Shift-click (range). The pill under the
+  // strip shows the Sum and Average of what the picked cells display. A plain click, Esc or a click elsewhere clears it.
+  const stripSel = new Set();
+  let stripAnchor = '', stripSuppressClick = false;
+  const stripEl = () => document.getElementById('month-strip');
+  const stripCells = () => [...(stripEl()?.querySelectorAll('.month-strip-cell') || [])];
+  function stripPopEl() {
+    let p = document.getElementById('strip-sel-pop');
+    if (p) return p;
+    p = document.createElement('div');
+    p.id = 'strip-sel-pop'; p.className = 'strip-sel-pop'; p.setAttribute('role', 'status');
+    p.innerHTML = '<span class="ssp-n"></span><span><span class="ssp-k">Sum</span><b class="ssp-sum"></b></span>' +
+      '<span><span class="ssp-k">Avg</span><b class="ssp-avg"></b></span><button type="button" class="ssp-x" aria-label="Clear selection" title="Clear selection">\u00d7</button>';
+    p.querySelector('.ssp-x').addEventListener('click', () => clearStripSelection());
+    document.body.appendChild(p);
+    return p;
+  }
+  function positionStripPop() {
+    const p = document.getElementById('strip-sel-pop'), strip = stripEl();
+    if (!p || !strip || !p.classList.contains('is-open')) return;
+    const sel = stripCells().filter((c) => c.classList.contains('is-selected'));
+    if (!sel.length) return;
+    const sr = strip.getBoundingClientRect();
+    const l = Math.max(sel[0].getBoundingClientRect().left, sr.left), r = Math.min(sel[sel.length - 1].getBoundingClientRect().right, sr.right);
+    const w = p.offsetWidth;
+    p.style.top = Math.round(sr.bottom + 4) + 'px';
+    p.style.left = Math.round(Math.max(8, Math.min((l + r) / 2 - w / 2, window.innerWidth - w - 8))) + 'px';
+  }
+  function applyStripSelection() {
+    const cells = stripCells(), present = new Set(cells.map((c) => c.dataset.monthId));
+    [...stripSel].forEach((id) => { if (!present.has(id)) stripSel.delete(id); }); // (a month that left the strip leaves the selection)
+    let sum = 0, n = 0;
+    cells.forEach((c) => {
+      const on = stripSel.has(c.dataset.monthId);
+      c.classList.toggle('is-selected', on);
+      if (on) { sum += parseFloat((c.querySelector('.month-strip-amt')?.textContent || '').replace(/[^0-9.\-]/g, '')) || 0; n++; }
+    });
+    const pop = document.getElementById('strip-sel-pop');
+    if (!n) { if (pop) pop.classList.remove('is-open'); return; }
+    const p = stripPopEl();
+    p.querySelector('.ssp-n').textContent = n + (n === 1 ? ' month' : ' months');
+    p.querySelector('.ssp-sum').textContent = SB.fmtMoney(sum);
+    p.querySelector('.ssp-avg').textContent = SB.fmtMoney(sum / n);
+    p.classList.add('is-open');
+    positionStripPop();
+  }
+  function clearStripSelection() { if (!stripSel.size) return; stripSel.clear(); applyStripSelection(); }
+  function setStripRange(fromId, toId, base) {
+    const ids = stripCells().map((c) => c.dataset.monthId);
+    let a = ids.indexOf(fromId), b = ids.indexOf(toId);
+    if (a < 0 || b < 0) return;
+    if (a > b) [a, b] = [b, a];
+    stripSel.clear();
+    if (base) base.forEach((id) => stripSel.add(id));
+    for (let i = a; i <= b; i++) stripSel.add(ids[i]);
+    applyStripSelection();
+  }
   const anyFilterOn = () => !!(globalSearchQuery.trim() || globalAutoshipOnly || globalAttentionOnly || globalReceiveOnly || globalPinnedMerchant);
   function updateMonthStrip() {
     if (stripHold) { stripDirty = true; return; }
@@ -6299,6 +6374,7 @@
     strip.innerHTML = cells.join('');
     updateStripOverflow();
     updateCurrentMonthFromScroll();
+    applyStripSelection();
   }
   // Mobile centers the strip's cells when they all fit (see .month-strip's
   // own mobile rule) but that reads oddly once they don't -- the natural
@@ -6610,7 +6686,17 @@
   // Clicking a month-strip cell scrolls the board horizontally to that month,
   // instead of requiring a manual scroll left/right to find it.
   document.getElementById('month-strip')?.addEventListener('click', (e) => {
+    if (stripSuppressClick) { stripSuppressClick = false; return; } // (the mouse-up that ended a drag-select)
     const cell = e.target.closest('.month-strip-cell');
+    if (cell && (e.ctrlKey || e.metaKey)) { // Ctrl/Cmd-click: add / remove this month
+      const id = cell.dataset.monthId;
+      if (stripSel.has(id)) stripSel.delete(id); else stripSel.add(id);
+      stripAnchor = id; applyStripSelection(); return;
+    }
+    if (cell && e.shiftKey) { // Shift-click: everything from the last-picked month to this one
+      setStripRange(stripAnchor || cell.dataset.monthId, cell.dataset.monthId, null); return;
+    }
+    clearStripSelection();
     if (!cell || cell.classList.contains('is-nocol')) return;
     const monthEl = board.querySelector(`.month[data-id="${cell.dataset.monthId}"]`);
     if (!monthEl || monthEl.classList.contains('search-hide')) return;
@@ -6627,6 +6713,44 @@
     window.SupplementBoard.clearFilters(monthEl.dataset.id);
     scrollElementIntoBoardView(monthEl);
   });
+  (function initStripSelect() {
+    const strip = stripEl();
+    if (!strip) return;
+    strip.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.shiftKey) return;
+      const start = e.target.closest('.month-strip-cell');
+      if (!start) return;
+      const startId = start.dataset.monthId, additive = e.ctrlKey || e.metaKey;
+      const base = additive ? new Set(stripSel) : null;
+      let dragging = false;
+      const move = (ev) => {
+        const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.month-strip-cell');
+        if (!under) return;
+        if (!dragging && under.dataset.monthId === startId) return; // (still inside the cell it began on: just a click)
+        dragging = true; stripAnchor = startId;
+        setStripRange(startId, under.dataset.monthId, base);
+      };
+      const up = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        if (dragging) { stripSuppressClick = true; setTimeout(() => { stripSuppressClick = false; }, 0); }
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+    strip.addEventListener('scroll', positionStripPop, { passive: true });
+    window.addEventListener('resize', positionStripPop);
+    document.addEventListener('mousedown', (e) => {
+      if (!stripSel.size || e.target.closest('#month-strip, #strip-sel-pop')) return;
+      clearStripSelection();
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !stripSel.size) return;
+      const ae = document.activeElement;
+      if (ae && ae.matches && ae.matches('input, textarea, [contenteditable]')) return;
+      clearStripSelection();
+    });
+  })();
   (function initUnfilteredBtn() {
     const btn = document.getElementById('unfiltered-btn');
     if (!btn) return;
