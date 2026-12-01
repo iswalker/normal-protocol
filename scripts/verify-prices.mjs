@@ -264,6 +264,24 @@ try {
   await lrow2.locator('.st-pct').fill('4'); await lrow2.locator('.st-pct').press('Enter');
   await page.waitForTimeout(250);
   check('"+ Layer" adds another (it starts unticked)', turso.db.prepare('SELECT COUNT(*) c FROM stack_layers').get().c === 2 && !(await lrow2.locator('.st-sub').isChecked()));
+  check('A layer row reads % first, then its name', await card.locator('.st-row').first().evaluate((r) => { const k = [...r.querySelectorAll('input')]; return k[0].classList.contains('st-pct') && k[1].classList.contains('st-name'); }));
+  const dragLayer = async (fromIdx, toIdx, after) => {
+    const rows = card.locator('.st-row');
+    const g = await rows.nth(fromIdx).locator('.st-grip').boundingBox();
+    const t = await rows.nth(toIdx).boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 + 3, g.y + g.height / 2 + (after ? 8 : -8), { steps: 3 });
+    await page.mouse.move(g.x + 20, after ? t.y + t.height - 4 : t.y + 4, { steps: 12 });
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+  };
+  const layerOrder = () => turso.db.prepare('SELECT name FROM stack_layers ORDER BY sort_order, id').all().map((r) => r.name).join(',');
+  await dragLayer(1, 0, false);
+  check('Dragging a layer by its grip re-orders it (the stack text and the saved order follow)', (await card.locator('.st-text').textContent()) === '4% loyalty + 10% sale' && layerOrder() === 'loyalty,sale' && (await card.locator('.st-name').first().inputValue()) === 'loyalty', (await card.locator('.st-text').textContent()) + ' | ' + layerOrder());
+  await dragLayer(0, 1, true);
+  check('...and back again', (await card.locator('.st-text').textContent()) === '10% sale + 4% loyalty' && layerOrder() === 'sale,loyalty', (await card.locator('.st-text').textContent()) + ' | ' + layerOrder());
   check('The stack reads as its layers joined with +', (await card.locator('.st-text').textContent()) === '10% sale + 4% loyalty', await card.locator('.st-text').textContent());
   await page.keyboard.press('Escape');
   check('Escape closes only the stack window', !(await page.locator('#stack-overlay').isVisible()) && (await page.locator('#price-overlay').isVisible()));

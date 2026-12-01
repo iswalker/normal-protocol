@@ -655,7 +655,12 @@
     .st-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .st-delstack { background: none; border: none; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--ink-60); padding: 2px 6px; border-radius: 4px; }
     @media (hover: hover) { .st-delstack:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
-    .st-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px auto 28px; gap: 6px; align-items: center; margin-bottom: 5px; }
+    .st-row { display: grid; grid-template-columns: 16px 84px minmax(0, 1fr) auto 28px; gap: 6px; align-items: center; margin-bottom: 5px; background: #fff; }
+    .st-grip { cursor: grab; color: var(--ink-60); font-size: 17px; line-height: 1; letter-spacing: -2px; text-align: center; user-select: none; }
+    @media (hover: hover) { .st-grip:hover { color: #3f8f87; } }
+    .st-row[data-draft] .st-grip { visibility: hidden; }
+    .st-ghost { opacity: .35; }
+    .st-dragging { box-shadow: 0 6px 18px rgba(23,26,28,.18); border-radius: 8px; padding: 2px 4px; z-index: 2000; }
     .st-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-60); white-space: nowrap; cursor: pointer; }
     .st-chk input { accent-color: var(--teal); width: 15px; height: 15px; margin: 0; cursor: pointer; }
     .st-addlayer { background: none; border: none; cursor: pointer; font: inherit; font-size: 12px; color: #3f8f87; padding: 2px 2px; }
@@ -13305,8 +13310,9 @@
     const changed = () => { try { onChange && onChange(); } catch (e) { console.error(e); } };
     const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
     const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + '>' +
-      '<input class="pr-in st-name" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
+      '<span class="st-grip" title="Drag to reorder" aria-label="Drag to reorder">\u22ee\u22ee</span>' +
       '<input class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '">' +
+      '<input class="pr-in st-name" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
       '<label class="st-chk" title="Ticked: taken off the lowest price. Unticked: taken off the subtotal afterwards, in parallel with the other unticked layers."><input type="checkbox" class="st-sub"' + (l.affects_subtotal ? ' checked' : '') + '> Affects subtotal</label>' +
       '<button type="button" class="pr-del st-x" title="Delete this layer" aria-label="Delete this layer">✕</button></div>';
     const blankLayer = () => ({ id: '', draft: true, name: '', percent: null, affects_subtotal: 0 });
@@ -13314,11 +13320,35 @@
       '<div class="st-head"><span class="st-text">' + escHtml(stackText(s) || 'New stack') + '</span><button type="button" class="st-delstack" title="Delete this stack">Delete stack</button></div>' +
       '<div class="st-layers">' + ((s.layers && s.layers.length) ? s.layers : [blankLayer()]).map(layerHtml).join('') + '</div>' +
       '<button type="button" class="st-addlayer">+ Layer</button></div>';
+    const stackOfCard = (card) => stacksAll().find((s) => Number(s.id) === Number(card.dataset.id));
+    // Layers are re-ordered by dragging their grip; the new order is what gets saved (and what the stack's text reads)
+    const initSort = (card) => {
+      const box = card.querySelector('.st-layers');
+      if (!box || box._sortable || typeof Sortable === 'undefined') return;
+      box._sortable = new Sortable(box, {
+        animation: 150, handle: '.st-grip', draggable: '.st-row:not([data-draft])',
+        forceFallback: true, fallbackOnBody: true, ghostClass: 'st-ghost', chosenClass: 'st-chosen', dragClass: 'st-dragging',
+        onEnd: () => {
+          const s = stackOfCard(card); if (!s) return;
+          const ids = [...box.querySelectorAll('.st-row:not([data-draft])')].map((r) => Number(r.dataset.id));
+          const byId = new Map(s.layers.map((l) => [Number(l.id), l]));
+          const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+          if (ordered.length !== s.layers.length) return;
+          s.layers = ordered;
+          ordered.forEach((l, i) => {
+            if (Number(l.sort_order) === i + 1) return;
+            l.sort_order = i + 1;
+            send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', { sort_order: i + 1 }).catch((err) => console.error('Layer order save failed:', err));
+          });
+          paintText(card); changed();
+        },
+      });
+    };
     const render = () => {
       const stacks = mine();
       list.innerHTML = (stacks.length ? stacks : [{ id: '', draft: true, layers: [] }]).map(cardHtml).join('');
+      list.querySelectorAll('.st-card').forEach(initSort);
     };
-    const stackOfCard = (card) => stacksAll().find((s) => Number(s.id) === Number(card.dataset.id));
     const layerOfRow = (row) => { const s = stackOfCard(row.closest('.st-card')); return s ? s.layers.find((l) => Number(l.id) === Number(row.dataset.id)) : null; };
     const paintText = (card) => { const s = stackOfCard(card); card.querySelector('.st-text').textContent = (s && stackText(s)) || 'New stack'; };
     const readRow = (row) => {
@@ -13400,7 +13430,7 @@
       const draft = list.querySelector('.st-card[data-draft]');
       if (draft) { draft.querySelector('.st-name').focus(); return; }
       list.insertAdjacentHTML('beforeend', cardHtml({ id: '', draft: true, layers: [] }));
-      const c = list.querySelector('.st-card[data-draft]'); c.scrollIntoView({ block: 'nearest' }); c.querySelector('.st-name').focus();
+      const c = list.querySelector('.st-card[data-draft]'); initSort(c); c.scrollIntoView({ block: 'nearest' }); c.querySelector('.st-name').focus();
     };
     const close = () => { stOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); changed(); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
