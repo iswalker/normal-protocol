@@ -195,7 +195,7 @@ const base = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
 // Items inside an order now sort themselves by default (Settings > "Sort Items Manually" off). Most of these checks
 // assume items stay where the fixture put them, so their pages start with the setting ON; the sort tests below switch it off.
-{ const nc = browser.newContext.bind(browser); browser.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); } catch {} }); return c; }; }
+{ const nc = browser.newContext.bind(browser); browser.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); if (localStorage.getItem('np_clear_empty') === null) localStorage.setItem('np_clear_empty', '0'); } catch {} }); return c; }; }
 const errors = [];
 
 async function openBoard(viewport, setup) {
@@ -1467,6 +1467,71 @@ try {
     check('Receive logs the decrement as a negative amount', rec('Visits')?.amount === -1, JSON.stringify(logged));
     check('…and the purchase as a positive one', rec('Bottled')?.amount === 120, JSON.stringify(logged));
     await rc.close();
+  }
+
+  // ── Settings > "Clear Empty Orders on Reload" (default ON): an order with no items is never saved and is gone after a reload ──
+  {
+    const ec = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await ec.addInitScript(() => { try { if (!sessionStorage.getItem('ce_init')) { sessionStorage.setItem('ce_init', '1'); localStorage.removeItem('np_clear_empty'); } } catch {} }); // (the shipped default -- nothing stored -- on the first load only)
+    const ep = await ec.newPage();
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [
+        { order_id: 'o_a', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_empty', month: M0.month, year: M0.year, merchant: 'Empty Co', position: 2, status: 'Staged', notes: null },
+      ],
+      items: [card('oi_a', 'o_a', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 })],
+    };
+    const patches = [], errs = [];
+    let lastAt = 'ce0';
+    ep.on('pageerror', (e) => errs.push(String(e)));
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await ep.route('**/api/orders', (r) => { if (r.request().method() === 'GET') return jf(r, model); const b = JSON.parse(r.request().postData() || '{}'); patches.push(b); applyPatch(model, b); const prev = lastAt; lastAt = 'ce' + patches.length; return jf(r, { ok: true, updated_at: lastAt, prev_updated_at: prev }); });
+    await ep.route('**/api/meta', (r) => jf(r, { updated_at: lastAt }));
+    await ep.route('**/api/inventory-items**', (r) => jf(r, []));
+    await ep.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    const shipIds = () => ep.evaluate(() => [...document.querySelectorAll('.shipment')].map((s) => s.dataset.id));
+    const openBoard2 = async () => { await ep.goto(base, { waitUntil: 'load' }); await ep.waitForSelector('.shipment[data-id="o_a"], .card[data-id="oi_a"]', { state: 'attached', timeout: 15000 }); await ep.waitForTimeout(1500); };
+    await openBoard2();
+    check('Clear Empty Orders: the toggle is ON by default', await ep.evaluate(() => document.getElementById('clear-empty-toggle').getAttribute('aria-pressed') === 'true' && /Clear Empty Orders on Reload/.test(document.getElementById('clear-empty-toggle').textContent)));
+    check('Clear Empty Orders: an empty order already in the database is not shown after load', !(await shipIds()).includes('o_empty') && (await shipIds()).includes('o_a'), JSON.stringify(await shipIds()));
+    check('...and it is removed from the database', !model.orders.some((o) => o.order_id === 'o_empty') && patches.some((p) => (p.orders?.del || []).some((k) => k.order_id === 'o_empty')), JSON.stringify(patches.map((p) => Object.keys(p))));
+    // emptying an order by moving its only item to a New Order: it stays on the page, but is not kept in the database
+    const n0 = patches.length;
+    await ep.evaluate(() => document.querySelector('.card[data-id="oi_a"] [data-act="open-card-menu"]').click());
+    await ep.waitForSelector('.ship-ctx-menu');
+    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+    await ep.waitForTimeout(1200);
+    const ids1 = await shipIds();
+    const newId = ids1.find((s) => s !== 'o_a');
+    check('Clear Empty Orders: an order emptied while working stays on the page', ids1.includes('o_a') && !!newId, JSON.stringify(ids1));
+    check('...but the database keeps only the order that has the item (the empty one is removed, the new one saved)', !model.orders.some((o) => o.order_id === 'o_a') && model.orders.some((o) => o.order_id === newId) && model.items.find((i) => i.order_item_id === 'oi_a').order_id === newId, JSON.stringify(model.orders.map((o) => o.order_id)));
+    // putting an item back into the empty order saves it again
+    await ep.evaluate((nid) => document.querySelector('.card[data-id="oi_a"] [data-act="open-card-menu"]').click(), newId);
+    await ep.waitForSelector('.ship-ctx-menu');
+    const pickVal = await ep.evaluate(() => { const row = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Move to/.test(r.textContent) && [...r.querySelectorAll('option')].some((o) => o.textContent === 'New Order')); const o = [...row.querySelectorAll('option')].find((x) => /Alpha Co/.test(x.textContent)); return o && o.value; });
+    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption(pickVal);
+    await ep.waitForTimeout(1200);
+    check('Clear Empty Orders: an empty order that gets an item is saved again (and the now-empty one is dropped)', model.orders.some((o) => o.order_id === 'o_a') && !model.orders.some((o) => o.order_id === newId) && model.items.find((i) => i.order_item_id === 'oi_a').order_id === 'o_a', JSON.stringify(model.orders.map((o) => o.order_id)));
+    // OFF: every order is saved, empty ones included
+    await ep.evaluate(() => document.querySelector('.card[data-id="oi_a"] [data-act="open-card-menu"]').click());
+    await ep.waitForSelector('.ship-ctx-menu');
+    await ep.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: ep.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption({ label: 'New Order' });
+    await ep.waitForTimeout(1000);
+    await ep.locator('#settings-btn').click();
+    await ep.locator('#clear-empty-toggle').click();
+    await ep.waitForTimeout(1000);
+    check('Clear Empty Orders OFF: the toggle is remembered and the empty order is saved again', await ep.evaluate(() => document.getElementById('clear-empty-toggle').getAttribute('aria-pressed') === 'false' && localStorage.getItem('np_clear_empty') === '0') && model.orders.some((o) => o.order_id === 'o_a'), JSON.stringify(model.orders.map((o) => o.order_id)));
+    await openBoard2();
+    check('Clear Empty Orders OFF: an empty order survives a reload', (await shipIds()).includes('o_a') && (await ep.locator('.shipment[data-id="o_a"] .card[data-id]').count()) === 0, JSON.stringify(await shipIds()));
+    // ON again: gone after the next reload, and removed from the database
+    await ep.locator('#settings-btn').click();
+    await ep.locator('#clear-empty-toggle').click();
+    await ep.waitForTimeout(800);
+    await openBoard2();
+    check('Clear Empty Orders ON: the empty order is gone after a reload, and from the database', !(await shipIds()).includes('o_a') && !model.orders.some((o) => o.order_id === 'o_a'), JSON.stringify({ ids: await shipIds(), db: model.orders.map((o) => o.order_id) }));
+    check('Clear Empty Orders: no page errors', errs.length === 0, JSON.stringify(errs));
+    await ec.close();
   }
 
   // ── two cards of one supplement in an order: the one that sorts BELOW (a toggled-OFF one) runs on from the one above it ──
@@ -2838,7 +2903,7 @@ try {
   // ── a lapsed Cloudflare Access sign-in must not look like "server down" ──
   // (localhost has no Access in front, so use a fake non-local hostname mapped to this server)
   const b2 = await chromium.launch({ args: ['--host-resolver-rules=MAP np.test 127.0.0.1'] });
-  { const nc = b2.newContext.bind(b2); b2.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); } catch {} }); return c; }; } // (same as the main browser: items stay where the fixture put them)
+  { const nc = b2.newContext.bind(b2); b2.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); if (localStorage.getItem('np_clear_empty') === null) localStorage.setItem('np_clear_empty', '0'); } catch {} }); return c; }; } // (same as the main browser: items stay where the fixture put them)
   try {
     const host = `http://np.test:${server.address().port}`;
     // (1) page load while /api/orders is unreachable -- what a lapsed sign-in looks like to fetch(): ONE reload (to reach the login page), no loop

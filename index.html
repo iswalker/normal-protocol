@@ -2715,6 +2715,10 @@
             <span>Sort Items Manually</span>
             <span class="settings-toggle"><i></i></span>
           </button>
+          <button class="settings-toggle-row" id="clear-empty-toggle" type="button" aria-pressed="true" title="On: an order with no items in it is not saved, and any that are saved without items are removed. It stays on the page while you work, and is gone after a reload.">
+            <span>Clear Empty Orders on Reload</span>
+            <span class="settings-toggle"><i></i></span>
+          </button>
           <div class="settings-panel-title">Item Border Legend</div>
           <div class="settings-legend">
             <div class="settings-legend-row"><span class="settings-swatch" style="background:#d2d9da"></span><b>Grey:</b> untracked, or 45+ days left</div>
@@ -3644,6 +3648,7 @@
   // Set when the board couldn't be loaded, so init() stops there: rendering an
   // empty board afterwards would wipe the error message load() just put up.
   let loadFailed = false;
+  let droppedEmptyOnLoad = false; // see fromApi
   async function load() {
     loadFailed = false;
     try {
@@ -3678,9 +3683,18 @@
   // now; the board renders run-out as "—" until the Inventory sheet is wired.
   function fromApi(data) {
     const months = (data.months || []).slice().sort((a, b) => a.position - b.position);
-    const orders = data.orders || [];
+    let orders = data.orders || [];
     const items = data.items || [];
     const cardData = {}, shipmentData = {};
+    // Clear Empty Orders on Reload: an order none of the saved items belong to is not put on the board (and the next
+    // save removes it from the database). Not when no items came back at all -- that looks like a failed read, not a
+    // board of nothing but empty orders, and must never wipe every order.
+    droppedEmptyOnLoad = false;
+    if (CLEAR_EMPTY && items.length) {
+      const used = new Set(items.map((it) => it.order_id).filter(Boolean));
+      const kept = orders.filter((o) => used.has(o.order_id));
+      if (kept.length !== orders.length) { droppedEmptyOnLoad = true; orders = kept; }
+    }
     items.forEach((it) => {
       cardData[it.order_item_id] = {
         name: it.supplement,
@@ -4924,6 +4938,12 @@
   // Dividers still split an order into stretches, and each stretch is sorted on its own. A drag inside an order only
   // sticks while the setting is on. Never mid-edit (moving a node under a focused box would drop the cursor): a sort
   // waits for the box to lose focus.
+  // Settings > "Clear Empty Orders on Reload" (default ON): an order with no items in it is never SAVED (toApi leaves it
+  // out, so the save removes it from the database if it was there) and is not loaded again. While it is on the page it
+  // behaves as usual -- it only persists once an item is in it. Off keeps the old behaviour: every order is saved.
+  const CLEAR_EMPTY_KEY = 'np_clear_empty';
+  let CLEAR_EMPTY = (() => { try { return localStorage.getItem(CLEAR_EMPTY_KEY) !== '0'; } catch { return true; } })();
+  const isEmptyOrder = (shipEl) => ![...shipEl.querySelectorAll(':scope > .ship-body > .card[data-id]')].some((c) => (STATE.cardData[c.dataset.id] || {}).name !== '__divider__');
   const SORT_MANUAL_KEY = 'np_sort_manual';
   let SORT_MANUAL = (() => { try { return localStorage.getItem(SORT_MANUAL_KEY) === '1'; } catch { return false; } })();
   let sortPending = false;
@@ -7662,7 +7682,8 @@
         notes: m.querySelector('.month-notes')?.textContent || '',
       });
       const blocks = [...m.querySelector('.month-list').children]
-        .filter((n) => n.classList.contains('shipment') || n.classList.contains('card'));
+        .filter((n) => n.classList.contains('shipment') || n.classList.contains('card'))
+        .filter((n) => !(CLEAR_EMPTY && n.classList.contains('shipment') && isEmptyOrder(n))); // (positions count only what is saved)
       blocks.forEach((n, bi) => {
         const blockPos = bi + 1;
         if (n.classList.contains('shipment')) {
@@ -8927,6 +8948,17 @@
     shorthandOv.style.display = 'flex';
     shorthandOv.querySelector('#shorthand-name').focus();
   }
+  (function initClearEmptyToggle() {
+    const toggle = document.getElementById('clear-empty-toggle');
+    if (!toggle) return;
+    toggle.setAttribute('aria-pressed', String(CLEAR_EMPTY));
+    toggle.addEventListener('click', () => {
+      CLEAR_EMPTY = !CLEAR_EMPTY;
+      try { localStorage.setItem(CLEAR_EMPTY_KEY, CLEAR_EMPTY ? '1' : '0'); } catch {}
+      toggle.setAttribute('aria-pressed', String(CLEAR_EMPTY));
+      persist(); // (on: the empty orders already saved are removed now; off: the ones on the page are saved)
+    });
+  })();
   (function initSortManualToggle() {
     const toggle = document.getElementById('sort-manual-toggle');
     if (!toggle) return;
@@ -10896,6 +10928,7 @@
       setInterval(recalcAll, 60 * 60 * 1000);
       // notify other modules (e.g. YNAB) that the board is ready
       document.dispatchEvent(new CustomEvent('boardReady'));
+      if (droppedEmptyOnLoad) { droppedEmptyOnLoad = false; persistSoon(); } // (removes the empty orders still in the database)
     },
     // Swaps the run-out metrics of every card of an item for a spinner while its numbers are stale (a dose or
     // bottle-size edit in Inventory reaches the board when Inventory closes). name = null clears all of them.
