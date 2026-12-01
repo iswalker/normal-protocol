@@ -13053,8 +13053,11 @@
     priceRecords().forEach((r) => { if (r.merchant) known.add(r.merchant); });
     prOv.querySelector('#pr-merchants').innerHTML = [...known].sort((a, b) => a.localeCompare(b)).map((v) => '<option value="' + escHtml(v).replace(/"/g, '&quot;') + '"></option>').join('');
 
-    const rowHtml = (r) => '<tr data-id="' + r.id + '">' +
-      '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
+    // With no records yet the window opens on a blank row ready to type into (a "draft"): the record is only created, and
+    // saved, once something is entered in it.
+    const draftRec = () => ({ id: '', draft: true, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null });
+    const rowHtml = (r) => '<tr data-id="' + r.id + '"' + (r.draft ? ' data-draft="1"' : '') + '>' +
+      '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (r.draft ? ' disabled' : '') + (!r.draft && Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
       '<td><input class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="autoship_rate" inputmode="text" placeholder="%" value="' + prFmt.rate(r.autoship_rate) + '"></td>' +
@@ -13065,6 +13068,7 @@
       '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
     const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
     const paintCalc = (tr) => {
+      if (tr.dataset.draft) { tr.querySelector('.pr-unit').textContent = '\u2014'; tr.querySelector('.pr-monthly').textContent = '\u2014'; return; }
       const r = recOfRow(tr); if (!r) return;
       const u = recUnitPrice(r, meta.bottleSize), m = recMonthlyCost(r, meta);
       tr.querySelector('.pr-unit').textContent = u == null ? '—' : '$' + (u < 1 ? u.toFixed(4) : u.toFixed(3));
@@ -13078,9 +13082,9 @@
     };
     const renderRows = () => {
       const recs = recordsOf(meta._id);
-      tbody.innerHTML = recs.map(rowHtml).join('');
+      tbody.innerHTML = (recs.length ? recs : [draftRec()]).map(rowHtml).join('');
       tbody.querySelectorAll('tr').forEach(paintCalc);
-      emptyEl.style.display = recs.length ? 'none' : 'block';
+      emptyEl.style.display = 'none';
     };
     const savePatch = (id, patch) => fetch('/api/price-records?id=' + encodeURIComponent(id), {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
@@ -13092,10 +13096,36 @@
       }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); }).catch((e) => { console.error('Price record pick failed:', e); });
     };
 
+    // Creates a record for the item (the first one is the one in use until another is picked) and returns it.
+    const createRecord = async () => {
+      const body = { item_id: meta._id, merchant: '', bottle_size: meta.bottleSize || null };
+      const res = await fetch('/api/price-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const rec = { id: j.id, item_id: meta._id, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null, sort_order: j.sort_order || 0 };
+      priceRecords().push(rec);
+      if (meta.priceRecordId == null) await saveSelected(j.id);
+      return rec;
+    };
+    // the draft row becomes a real record on the first thing entered in it (a second field entered while that is still
+    // being created waits for it)
+    let draftMaking = null;
+    const ensureRecord = (tr) => {
+      if (!tr.dataset.draft) return Promise.resolve();
+      if (!draftMaking) {
+        draftMaking = createRecord().then((rec) => {
+          tr.dataset.id = rec.id; delete tr.dataset.draft;
+          const rad = tr.querySelector('.pr-radio'); rad.disabled = false; rad.checked = Number(meta.priceRecordId) === Number(rec.id);
+        }).finally(() => { draftMaking = null; });
+      }
+      return draftMaking;
+    };
     // an edit: Autoship % and Autoship $ follow each other (5% off $100 = $95; setting $92.10 makes it 7.9%)
-    tbody.onchange = (e) => {
+    tbody.onchange = async (e) => {
       const inp = e.target.closest('.pr-in'); if (!inp) return;
-      const tr = inp.closest('tr'), r = recOfRow(tr); if (!r) return;
+      const tr = inp.closest('tr');
+      if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
+      const r = recOfRow(tr); if (!r) return;
       const f = inp.dataset.f, patch = {};
       if (f === 'merchant') { r.merchant = inp.value.trim(); patch.merchant = r.merchant; }
       else {
@@ -13140,16 +13170,13 @@
       }
     };
     prOv.querySelector('#pr-add').onclick = async () => {
+      const draft = tbody.querySelector('tr[data-draft]');
+      if (draft) { draft.querySelector('.pr-merchant').focus(); return; } // (the blank row is already waiting)
       const btn = prOv.querySelector('#pr-add'); btn.disabled = true;
       try {
-        const body = { item_id: meta._id, merchant: '', bottle_size: meta.bottleSize || null };
-        const res = await fetch('/api/price-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const j = await res.json();
-        priceRecords().push({ id: j.id, item_id: meta._id, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null, sort_order: j.sort_order || 0 });
-        if (meta.priceRecordId == null) await saveSelected(j.id); // the first record is the one in use until another is picked
+        const rec = await createRecord();
         renderRows(); refreshPriceCells(key);
-        tbody.querySelector('tr[data-id="' + j.id + '"] .pr-merchant')?.focus();
+        tbody.querySelector('tr[data-id="' + rec.id + '"] .pr-merchant')?.focus();
       } catch (err) { console.error('Add price record failed:', err); }
       finally { btn.disabled = false; }
     };

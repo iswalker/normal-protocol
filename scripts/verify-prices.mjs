@@ -134,12 +134,18 @@ try {
   // open the window, add a record
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
-  check('Clicking the Price cell opens the Price Records window for that item', (await page.locator('#pr-item').textContent()) === 'Omega 3' && (await page.locator('#pr-empty').isVisible()));
-  await page.locator('#pr-add').click();
-  await page.waitForSelector('#pr-body tr');
+  check('Clicking the Price cell opens the Price Records window for that item', (await page.locator('#pr-item').textContent()) === 'Omega 3');
   const row = page.locator('#pr-body tr').first();
-  check('A new record starts with the item\'s Bottle Size, and is the one in use (first record)', (await row.locator('[data-f="bottle_size"]').inputValue()) === '100' && (await row.locator('.pr-radio').isChecked()) && dbSel() === dbRecs()[0].id, JSON.stringify(dbRecs()));
+  await page.waitForTimeout(150);
+  check('With no records yet it opens on a blank row, ready to type in (focused, Bottle Size filled in), nothing saved yet', (await page.locator('#pr-body tr').count()) === 1 && (await row.getAttribute('data-draft')) === '1' && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('pr-merchant'))) && (await row.locator('[data-f="bottle_size"]').inputValue()) === '100' && dbRecs().length === 0);
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(200);
+  check('Closing it untouched creates nothing', dbRecs().length === 0 && (await rowText('inv-price')).trim() === '—');
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
   await row.locator('[data-f="merchant"]').fill('iHerb'); await row.locator('[data-f="merchant"]').press('Enter');
+  await page.waitForFunction(() => !document.querySelector('#pr-body tr').dataset.draft);
+  check('The first thing typed creates the record, and it is the one in use (first record)', (await row.locator('.pr-radio').isChecked()) && dbRecs().length === 1 && dbRecs()[0].merchant === 'iHerb' && dbRecs()[0].bottle_size === 100 && dbSel() === dbRecs()[0].id, JSON.stringify(dbRecs()));
   await row.locator('[data-f="price"]').fill('100'); await row.locator('[data-f="price"]').press('Enter');
   check('Price is formatted as money', (await row.locator('[data-f="price"]').inputValue()) === '100.00');
   await row.locator('[data-f="autoship_rate"]').fill('5'); await row.locator('[data-f="autoship_rate"]').press('Enter');
