@@ -157,10 +157,11 @@ try {
   await openInv();
   const heads = await page.evaluate(() => [...document.querySelectorAll('#inv-table thead th')].map((t) => t.textContent.trim()));
   const iAny = heads.indexOf('Anyday');
-  check('Inventory has "Price" and "Monthly Cost" columns right after Anyday', iAny > 0 && heads[iAny + 1] === 'Price' && heads[iAny + 2] === 'Monthly Cost', JSON.stringify(heads));
-  check('An item with no price records shows dashes', (await rowText('inv-price')).trim() === '—' && (await rowText('inv-monthly')).trim() === '—');
+  check('Inventory has a "Monthly Cost" column right after Anyday (and no separate Price column)', iAny > 0 && heads[iAny + 1] === 'Monthly Cost' && !heads.includes('Price'), JSON.stringify(heads));
+  const tip = () => page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').getAttribute('title');
+  check('An item with no price records shows a dash', (await rowText('inv-monthly')).trim() === '—' && (await tip()) === 'Click to manage price records');
   // open the window, add a record
-  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   check('Clicking the Price cell opens the Price Records window for that item', (await page.locator('#pr-item').textContent()) === 'Omega 3');
   const row = page.locator('#pr-body tr').first();
@@ -168,8 +169,8 @@ try {
   check('With no records yet it opens on a blank row, ready to type in (focused, Bottle Size filled in), nothing saved yet', (await page.locator('#pr-body tr').count()) === 1 && (await row.getAttribute('data-draft')) === '1' && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('pr-merchant'))) && (await row.locator('[data-f="bottle_size"]').inputValue()) === '100' && dbRecs().length === 0);
   await page.locator('#pr-done').click();
   await page.waitForTimeout(200);
-  check('Closing it untouched creates nothing', dbRecs().length === 0 && (await rowText('inv-price')).trim() === '—');
-  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  check('Closing it untouched creates nothing', dbRecs().length === 0 && (await rowText('inv-monthly')).trim() === '—');
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await row.locator('[data-f="merchant"]').fill('iHerb'); await row.locator('[data-f="merchant"]').press('Enter');
   await page.waitForFunction(() => !document.querySelector('#pr-body tr').dataset.draft);
@@ -182,6 +183,7 @@ try {
   check('Setting Autoship $ to 92.10 makes Autoship % 7.9', (await row.locator('[data-f="autoship_rate"]').inputValue()) === '7.9', await row.locator('[data-f="autoship_rate"]').inputValue());
   await page.waitForTimeout(300);
   let rec = dbRecs()[0];
+  check('% Off (read-only) shows the Autoship %: 7.9%', (await row.locator('.pr-off').textContent()) === '7.9%' && !(await row.locator('.pr-off').evaluate((e) => e.querySelector('input'))), await row.locator('.pr-off').textContent());
   check('...and it is all saved', rec.merchant === 'iHerb' && rec.price === 100 && near(rec.autoship_price, 92.1) && near(rec.autoship_rate, 7.9) && rec.bottle_size === 100 && rec.pack_count === null, JSON.stringify(rec));
   check('Unit Price = lowest price / (Bottle Size x Pack Count): 92.10 / 100 = $0.9210; Monthly = x Dose 2 x 30 = $55.26', (await row.locator('.pr-unit').textContent()) === '$0.9210' && (await row.locator('.pr-monthly').textContent()) === '$55.26', await row.locator('.pr-monthly').textContent());
   await row.locator('[data-f="pack_count"]').fill('3'); await row.locator('[data-f="pack_count"]').press('Enter');
@@ -205,15 +207,15 @@ try {
   await row2.locator('[data-f="price"]').fill('50'); await row2.locator('[data-f="price"]').press('Enter');
   await page.keyboard.press('Escape');
   check('Escape closes the price window and leaves Inventory open', !(await page.locator('#price-overlay').isVisible()) && (await page.locator('#inv-modal-ov').evaluate((e) => e.classList.contains('open'))));
-  check('The Price column shows the record in use (merchant and its lowest price) and Monthly Cost its cost', (await rowText('inv-price')).trim() === 'iHerb · $92.10' && (await rowText('inv-monthly')).trim() === '$18.42', (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')));
+  check('Monthly Cost shows the cost of the record in use, and its hover text says which record', (await rowText('inv-monthly')).trim() === '$18.42' && (await tip()).startsWith('iHerb') && (await tip()).includes('autoship $92.10'), (await rowText('inv-monthly')) + ' | ' + (await tip()));
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await page.locator('#pr-body tr').nth(1).locator('.pr-radio').click();
   await page.waitForTimeout(300);
-  check('Picking the other record switches the item to it (saved on the item)', (await rowText('inv-price')).trim() === 'Amazon · $50.00' && (await rowText('inv-monthly')).trim() === '$30.00' && dbSel() === dbRecs()[1].id, (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')) + ' | ' + dbSel());
+  check('Picking the other record switches the item to it (saved on the item)', (await tip()).startsWith('Amazon') && (await rowText('inv-monthly')).trim() === '$30.00' && dbSel() === dbRecs()[1].id, (await tip()) + ' | ' + (await rowText('inv-monthly')) + ' | ' + dbSel());
   await page.locator('#pr-body tr').nth(1).locator('.pr-radio').click();
   await page.waitForTimeout(300);
-  check('Clicking the ticked record again un-picks it (dashes; nothing selected)', (await rowText('inv-price')).trim() === '2 records' && (await rowText('inv-monthly')).trim() === '—' && dbSel() === null, (await rowText('inv-price')) + ' | ' + dbSel());
+  check('Clicking the ticked record again un-picks it (dashes; nothing selected)', (await tip()) === 'Click to manage price records' && (await rowText('inv-monthly')).trim() === '—' && dbSel() === null, (await tip()) + ' | ' + dbSel());
   await page.locator('#pr-body tr').first().locator('.pr-radio').click();
   await page.locator('#pr-done').click();
   await page.waitForTimeout(300);
@@ -228,17 +230,17 @@ try {
   await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
   await page.waitForTimeout(1200);
   await openInv();
-  check('After a reload the record in use and its Monthly Cost are still there', (await rowText('inv-price')).trim() === 'iHerb · $92.10' && (await rowText('inv-monthly')).trim() === '$36.84', (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')));
+  check('After a reload the record in use and its Monthly Cost are still there', (await tip()).startsWith('iHerb') && (await rowText('inv-monthly')).trim() === '$36.84', (await tip()) + ' | ' + (await rowText('inv-monthly')));
   // delete a record
-  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await page.locator('#pr-body tr').first().locator('.pr-del').click();
   await page.waitForTimeout(400);
-  check('Deleting the record in use removes it and the item goes back to none picked', (await page.locator('#pr-body tr').count()) === 1 && (await rowText('inv-price')).trim() === '1 record' && (await rowText('inv-monthly')).trim() === '—' && dbRecs().length === 1 && dbSel() === null, JSON.stringify(dbRecs().map((r) => r.merchant)));
+  check('Deleting the record in use removes it and the item goes back to none picked', (await page.locator('#pr-body tr').count()) === 1 && (await tip()) === 'Click to manage price records' && (await rowText('inv-monthly')).trim() === '—' && dbRecs().length === 1 && dbSel() === null, JSON.stringify(dbRecs().map((r) => r.merchant)));
   // ── Payment Stacks ──
   // the Amazon record (price 50) becomes $100; 10% sale (affects subtotal) + 4% loyalty (does not) -> 100 - 10 = 90, - 4% of 90 = 86.40
   await page.locator('#pr-done').click(); await page.waitForTimeout(250);
-  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   const srow = page.locator('#pr-body tr').first();
   await srow.locator('[data-f="price"]').fill('100'); await srow.locator('[data-f="price"]').press('Enter');
@@ -291,16 +293,23 @@ try {
   await srow.locator('.pr-stack').selectOption({ label: '13.6%: 10% sale + 4% loyalty' });
   await page.waitForTimeout(300);
   check('Picking it saves on the record; unit price is $86.40 / 100 = $0.8640 and Monthly = x dose 4 x 30 = $103.68', dbRecs()[0].payment_stack_id != null && (await srow.locator('.pr-unit').textContent()) === '$0.8640' && (await srow.locator('.pr-monthly').textContent()) === '$103.68', (await srow.locator('.pr-unit').textContent()) + ' ' + (await srow.locator('.pr-monthly').textContent()));
+  check('% Off includes the stack\'s total: 13.6% from the stack alone', (await srow.locator('.pr-off').textContent()) === '13.6%', await srow.locator('.pr-off').textContent());
+  await srow.locator('[data-f="autoship_rate"]').fill('10'); await srow.locator('[data-f="autoship_rate"]').press('Enter');
+  await page.waitForTimeout(200);
+  check('...and adds the Autoship % to it: 10% + 13.6% = 23.6%', (await srow.locator('.pr-off').textContent()) === '23.6%', await srow.locator('.pr-off').textContent());
+  await srow.locator('[data-f="autoship_price"]').fill(''); await srow.locator('[data-f="autoship_price"]').press('Enter');
+  await page.waitForTimeout(200);
+  check('Clearing the autoship takes it back to the stack\'s 13.6%', (await srow.locator('.pr-off').textContent()) === '13.6%' && (await srow.locator('.pr-monthly').textContent()) === '$103.68');
   await page.locator('#pr-done').click();
   await page.waitForTimeout(250);
-  check('Inventory shows the net price and Monthly Cost', (await rowText('inv-price')).trim() === 'Amazon · $86.40' && (await rowText('inv-monthly')).trim() === '$103.68', (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')));
+  check('Inventory shows the Monthly Cost on the net price, and the hover text names the stack', (await rowText('inv-monthly')).trim() === '$103.68' && (await tip()).includes('after 13.6%: 10% sale + 4% loyalty'), (await rowText('inv-monthly')) + ' | ' + (await tip()));
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
   await page.waitForTimeout(1200);
   await openInv();
-  check('...and after a reload', (await rowText('inv-price')).trim() === 'Amazon · $86.40' && (await rowText('inv-monthly')).trim() === '$103.68', (await rowText('inv-price')) + ' | ' + (await rowText('inv-monthly')));
+  check('...and after a reload', (await rowText('inv-monthly')).trim() === '$103.68' && (await tip()).startsWith('Amazon'), (await rowText('inv-monthly')) + ' | ' + (await tip()));
   // a stack belongs to a merchant: moving the record to another merchant lets go of it
-  await page.locator('#inv-body tr[data-key="omega 3"] .inv-price').click();
+  await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   const mrow = page.locator('#pr-body tr').first();
   await mrow.locator('[data-f="merchant"]').fill('Costco'); await mrow.locator('[data-f="merchant"]').press('Enter');

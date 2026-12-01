@@ -562,7 +562,6 @@
     #inv-table col.ci-annual   { width: 100px; }
     #inv-table col.ci-offcycle { width: 92px; }
     #inv-table col.ci-anyday   { width: 90px; }
-    #inv-table col.ci-price    { width: 140px; }
     #inv-table col.ci-monthly  { width:  88px; }
     #inv-table col.ci-del      { width:  32px; }
     /* ─────────────────────────────────────────────────────────────────── */
@@ -636,11 +635,10 @@
     #inv-table .inv-no-data { color: var(--ink-60); }
     #inv-table .inv-supplier { font-size: 12px; color: var(--ink-60); }
     /* Price (the record the item is costed from; opens the Price Records window) and the Monthly Cost it gives */
-    #inv-table td.inv-price { font-size: 12px; color: var(--ink-60); cursor: pointer; border-radius: 4px; text-overflow: ellipsis; transition: background 0.12s; }
-    @media (hover: hover) { #inv-table td.inv-price:hover, #inv-table td.inv-monthly:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
+    @media (hover: hover) { #inv-table td.inv-monthly:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
-    .inv-card-val.inv-price { cursor: pointer; }
+    .inv-card-val.inv-monthly { cursor: pointer; }
     .scan-overlay > .scan-modal.pr-modal { width: min(1180px, calc(100vw - 24px)); max-width: none; }
     .pr-stack {
       width: 100%; min-width: 190px; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 6px;
@@ -667,7 +665,7 @@
     @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
-    .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+    .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 840px; }
     .pr-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-60); font-weight: 600; text-align: left; padding: 4px 5px; position: sticky; top: 0; background: var(--paper, #fff); z-index: 1; }
     .pr-table th.pr-th-r { text-align: right; padding-right: 8px; }
     .pr-table td { padding: 3px 3px; vertical-align: middle; }
@@ -2879,7 +2877,6 @@
         <col class="ci-annual">
         <col class="ci-offcycle">
         <col class="ci-anyday">
-        <col class="ci-price">
         <col class="ci-monthly">
         <col class="ci-del">
       </colgroup>
@@ -2898,8 +2895,7 @@
           <th>Annual Sale</th>
           <th>Off-Cycle</th>
           <th>Anyday</th>
-          <th title="The price record this item is costed from">Price</th>
-          <th class="inv-th-r" title="Unit Price x Dose / Day x 30">Monthly Cost</th>
+          <th class="inv-th-r" title="Unit Price x Dose / Day x 30 -- click a cell to manage the item's price records">Monthly Cost</th>
           <th></th>
         </tr>
       </thead>
@@ -12904,8 +12900,7 @@
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="annual_sale" title="Click to edit">' + (meta.annualSale   || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="off_cycle_sale" title="Click to edit">' + (meta.offCycleSale || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="anyday" title="Click to edit">' + (meta.anyday       || '—') + '</td>' +
-        '<td class="inv-price" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + escHtml(priceLabel(meta)) + '</td>' +
-        '<td class="inv-monthly" data-key="' + key + '" title="Monthly Cost = Unit Price x Dose / Day x 30 (click to manage price records)">' + monthlyText(meta) + '</td>' +
+        '<td class="inv-monthly" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + monthlyText(meta) + '</td>' +
         '<td><button class="inv-del-btn" data-key="' + key + '" data-id="' + (meta._id || '') + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="Delete item and all inventory rows">✕</button></td>';
       body.appendChild(tr);
 
@@ -12948,10 +12943,8 @@
               '<span class="inv-card-val inv-bottles" data-amount="' + currentAmount + '" data-key="' + key + '">' + bottles + '</span></div>' +
           '</div>' +
           '<div class="inv-card-pair">' +
-            '<div class="inv-card-half"><span class="inv-card-label">Price</span>' +
-              '<span class="inv-card-val inv-price" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + escHtml(priceLabel(meta)) + '</span></div>' +
             '<div class="inv-card-half"><span class="inv-card-label">Monthly Cost</span>' +
-              '<span class="inv-card-val inv-monthly" data-key="' + key + '">' + monthlyText(meta) + '</span></div>' +
+              '<span class="inv-card-val inv-monthly" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + monthlyText(meta) + '</span></div>' +
           '</div>' +
           '';
         cardsEl.appendChild(card);
@@ -12989,7 +12982,7 @@
   }
   // ── Price Records ─────────────────────────────────────────────────────────
   // What an item can be bought for (merchant, price, autoship, bottle size, pack count). The record an item is costed
-  // from is picked in the Price column; Monthly Cost then follows from it:
+  // from is picked in the Price Records window (click an item's Monthly Cost); Monthly Cost then follows from it:
   //   Unit Price   = lowest of (Price, Autoship Price) / (Bottle Size x Pack Count)
   //   Monthly Cost = Unit Price x Dose / Day x 30
   // A record with no Bottle Size of its own uses the item's.
@@ -13009,12 +13002,6 @@
     const dose = Number(meta && meta.dose) || 0;
     return u != null && dose > 0 ? u * dose * 30 : null;
   }
-  function priceLabel(meta) {
-    const rec = selectedRecord(meta);
-    if (rec) { const b = recNetPrice(rec); return (rec.merchant || 'Price') + (b != null ? ' · ' + fmtUsd(b) : ''); }
-    const n = meta && meta._id ? recordsOf(meta._id).length : 0;
-    return n ? n + (n === 1 ? ' record' : ' records') : '—';
-  }
   function priceTitle(meta) {
     const rec = selectedRecord(meta);
     if (!rec) return 'Click to manage price records';
@@ -13030,8 +13017,7 @@
   function refreshPriceCells(key) {
     const meta = (window._INV_ITEM_MAP || {})[key] || {};
     const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
-    document.querySelectorAll('.inv-price' + sel).forEach((e) => { e.textContent = priceLabel(meta); e.title = priceTitle(meta); });
-    document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); });
+    document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); e.title = priceTitle(meta); });
   }
 
   // The Price Records window for one item.
@@ -13057,7 +13043,7 @@
             <table class="pr-table">
               <thead><tr>
                 <th class="pr-th-use" title="Use this record for the item’s Monthly Cost">Use</th><th>Merchant</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
-                <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
+                <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r" title="Autoship % + the Payment Stack's total % off">% Off</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
               </tr></thead>
               <tbody id="pr-body"></tbody>
             </table>
@@ -13091,7 +13077,7 @@
       '<td><input class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
       '<td><select class="pr-stack" aria-label="Payment Stack">' + stackOptions(r) + '</select></td>' +
-      '<td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
+      '<td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
       '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
     // the stacks this record's merchant has (plus None, and a way into the stack editor)
     const stackOptions = (r) => {
@@ -13108,8 +13094,11 @@
     };
     const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
     const paintCalc = (tr) => {
-      if (tr.dataset.draft) { tr.querySelector('.pr-unit').textContent = '\u2014'; tr.querySelector('.pr-monthly').textContent = '\u2014'; return; }
+      if (tr.dataset.draft) { tr.querySelector('.pr-off').textContent = '\u2014'; tr.querySelector('.pr-unit').textContent = '\u2014'; tr.querySelector('.pr-monthly').textContent = '\u2014'; return; }
       const r = recOfRow(tr); if (!r) return;
+      // % Off: the Autoship % plus what the Payment Stack takes off (read-only)
+      const off = (Number(r.autoship_rate) > 0 ? Number(r.autoship_rate) : 0) + stackTotalPct(stackById(r.payment_stack_id));
+      tr.querySelector('.pr-off').textContent = off > 0 ? fmtPct(off) + '%' : '\u2014';
       const u = recUnitPrice(r, meta.bottleSize), m = recMonthlyCost(r, meta);
       tr.querySelector('.pr-unit').textContent = u == null ? '—' : '$' + (u < 1 ? u.toFixed(4) : u.toFixed(3));
       tr.querySelector('.pr-monthly').textContent = m == null ? '—' : fmtUsd(m);
@@ -13470,7 +13459,7 @@
       el.querySelectorAll('.inv-dose').forEach((cell) => { cell.onclick = () => startMetaEdit(cell, itemMap, 'daily_dose'); });
       el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => startSupplierEdit(cell, itemMap); });
       el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
-      el.querySelectorAll('.inv-price, .inv-monthly').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
+      el.querySelectorAll('.inv-monthly').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
       el.querySelectorAll('.inv-sb-chk').forEach((cb) => { cb.onchange = () => saveSeparateBudget(cb, itemMap); });
     };
     wireContainer(body);
