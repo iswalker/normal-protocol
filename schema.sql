@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS price_records (
 );
 CREATE INDEX IF NOT EXISTS idx_price_records_item ON price_records(item_id);
 
+-- price_records.type (TEXT, '' by default): 'annual_sale' | 'off_cycle_sale' | 'anyday' -- which Inventory column the record's merchant feeds.
+
 -- Payment Stacks: a merchant's stackable discounts, built from layers; a price record points at one with
 -- price_records.payment_stack_id (INTEGER, nullable). Created on first use by functions/api/payment-stacks.js too.
 CREATE TABLE IF NOT EXISTS payment_stacks (

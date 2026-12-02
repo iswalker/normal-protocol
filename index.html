@@ -692,7 +692,17 @@
     @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
-    .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 840px; }
+    .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 960px; }
+    .pr-type-btn {
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 118px; box-sizing: border-box; text-align: left;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
+      background: #fff; color: var(--ink); cursor: pointer;
+    }
+    .pr-type-btn .pr-type-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-type-btn svg { flex: none; width: 10px; height: 10px; color: var(--ink-60); }
+    .pr-type-btn.is-empty .pr-type-val { color: var(--ink-60); }
+    @media (hover: hover) { .pr-type-btn:hover { border-color: var(--teal); } }
+    .pr-type-btn:focus-visible, .pr-type-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
     .pr-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-60); font-weight: 600; text-align: left; padding: 4px 5px; position: sticky; top: 0; background: var(--paper, #fff); z-index: 1; }
     .pr-table th.pr-th-r { text-align: right; padding-right: 8px; }
     .pr-table td { padding: 3px 3px; vertical-align: middle; }
@@ -12235,6 +12245,8 @@
         annualSale:   item.annual_sale   || '',
         offCycleSale: item.off_cycle_sale || '',
         anyday:       item.anyday        || '',
+        // what was keyed in by hand (the three above show a price record's merchant instead while one is of that type)
+        ownAnnualSale: item.annual_sale || '', ownOffCycle: item.off_cycle_sale || '', ownAnyday: item.anyday || '',
         barcode:      item.barcode       || '',
         separateBudget: !!Number(item.separate_budget),
         priceRecordId: item.price_record_id != null ? Number(item.price_record_id) : null,
@@ -12946,9 +12958,9 @@
         '<td class="inv-num inv-dose" data-key="' + key + '" title="Click to edit daily dose">' + (dose || '—') + '</td>' +
         '<td class="inv-num inv-dpb">' + fmtLastsFor(bs, dose) + '</td>' +
         '<td class="inv-num inv-reset">' + (amt.loggedOn ? ((d => (d.getMonth()+1)+'/'+d.getDate())(new Date(amt.loggedOn+'T00:00:00'))) : '—') + '</td>' +
-        '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="annual_sale" title="Click to edit">' + (meta.annualSale   || '—') + '</td>' +
-        '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="off_cycle_sale" title="Click to edit">' + (meta.offCycleSale || '—') + '</td>' +
-        '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="anyday" title="Click to edit">' + (meta.anyday       || '—') + '</td>' +
+        '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="annual_sale" title="' + supplierTitle(meta, 'annual_sale') + '">' + (meta.annualSale   || '—') + '</td>' +
+        '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="off_cycle_sale" title="' + supplierTitle(meta, 'off_cycle_sale') + '">' + (meta.offCycleSale || '—') + '</td>' +
+        '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="anyday" title="' + supplierTitle(meta, 'anyday') + '">' + (meta.anyday       || '—') + '</td>' +
         '<td class="inv-monthly" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + monthlyText(meta) + '</td>' +
         '<td><button class="inv-del-btn" data-key="' + key + '" data-id="' + (meta._id || '') + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="Delete item and all inventory rows">✕</button></td>';
       body.appendChild(tr);
@@ -13068,9 +13080,54 @@
   const recordBottleSize = (meta) => { const rec = selectedRecord(meta); return rec && Number(rec.bottle_size) > 0 ? Number(rec.bottle_size) : null; };
   const bsTitle = (meta) => (selectedRecord(meta) ? 'From the price record in use \u2014 click to edit it there' : 'Click to edit bottle size');
   // (called after the items and records are loaded -- see run() / buildMapsFromItems)
+  // Likewise the Annual Sale / Off-Cycle / Anyday columns: when one of the item's price records is of that Type, the column shows
+  // that record's merchant (the selected record if it is of that type, else the first), otherwise what was keyed in by hand.
+  const SUPPLIER_FIELDS = [
+    { field: 'annual_sale', shown: 'annualSale', own: 'ownAnnualSale', label: 'Annual Sale' },
+    { field: 'off_cycle_sale', shown: 'offCycleSale', own: 'ownOffCycle', label: 'Off-Cycle' },
+    { field: 'anyday', shown: 'anyday', own: 'ownAnyday', label: 'Anyday' },
+  ];
+  function recordForSupplier(meta, field) {
+    if (!meta || meta._id == null) return null;
+    const mine = recordsOf(meta._id).filter((r) => r.type === field && (r.merchant || '').trim());
+    return mine.find((r) => Number(r.id) === Number(meta.priceRecordId)) || mine[0] || null;
+  }
+  function applySupplierOverrides(meta) {
+    SUPPLIER_FIELDS.forEach((f) => {
+      if (meta[f.own] === undefined) meta[f.own] = meta[f.shown] || '';
+      const rec = recordForSupplier(meta, f.field);
+      meta[f.shown] = rec ? rec.merchant.trim() : meta[f.own];
+    });
+  }
   window._INV_APPLY_RECORD_BS = function () {
-    Object.values(window._INV_ITEM_MAP || {}).forEach((meta) => { const v = recordBottleSize(meta); if (v != null) meta.bottleSize = v; });
+    Object.values(window._INV_ITEM_MAP || {}).forEach((meta) => {
+      const v = recordBottleSize(meta); if (v != null) meta.bottleSize = v;
+      applySupplierOverrides(meta);
+    });
   };
+  const supplierTitle = (meta, field) => (recordForSupplier(meta, field) ? 'From the price record \u2014 click to edit it there' : 'Click to edit');
+  // repaints one item's three merchant cells (table row + mobile card) after a record changed
+  function refreshSupplierCells(key) {
+    const meta = (window._INV_ITEM_MAP || {})[key]; if (!meta) return;
+    applySupplierOverrides(meta); // (not the bottle size: syncBottleSize still has to see that change)
+    const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
+    SUPPLIER_FIELDS.forEach((f) => {
+      document.querySelectorAll('.inv-supplier-edit' + sel + '[data-field="' + f.field + '"]').forEach((cell) => {
+        if (cell.querySelector('input')) return; // (being edited by hand)
+        cell.textContent = meta[f.shown] || '\u2014'; cell.title = supplierTitle(meta, f.field);
+      });
+    });
+    const card = document.querySelector('#inv-cards .inv-card' + sel);
+    if (card) {
+      card.dataset.annual = meta.annualSale || ''; card.dataset.offcycle = meta.offCycleSale || ''; card.dataset.anyday = meta.anyday || '';
+      const text = [meta.annualSale, meta.offCycleSale, meta.anyday].filter(Boolean).join(' \u00b7 ');
+      let el = card.querySelector('.inv-card-suppliers');
+      if (text) {
+        if (!el) { el = document.createElement('div'); el.className = 'inv-card-suppliers'; card.querySelector('.inv-card-header')?.appendChild(el); }
+        el.textContent = text;
+      } else if (el) el.remove();
+    }
+  }
   function syncBottleSize(key) {
     const itemMap = window._INV_ITEM_MAP || {};
     const meta = itemMap[key];
@@ -13122,6 +13179,7 @@
     const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
     document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); e.title = priceTitle(meta); });
     document.querySelectorAll('.inv-bs' + sel).forEach((e) => { e.title = bsTitle(meta); });
+    refreshSupplierCells(key);
     updateCostMetrics();
   }
 
@@ -13148,7 +13206,7 @@
           <div class="pr-scroll">
             <table class="pr-table">
               <thead><tr>
-                <th class="pr-th-use" title="Use this record for the item’s Monthly Cost">Use</th><th>Merchant</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
+                <th class="pr-th-use" title="Use this record for the item’s Monthly Cost">Use</th><th>Merchant</th><th>Type</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
                 <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r" title="Autoship % + the Payment Stack's total % off">% Off</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
               </tr></thead>
               <tbody id="pr-body"></tbody>
@@ -13177,6 +13235,7 @@
     const rowHtml = (r) => '<tr data-id="' + r.id + '"' + (r.draft ? ' data-draft="1"' : '') + '>' +
       '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (r.draft ? ' disabled' : '') + (!r.draft && Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
       '<td><input class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
+      '<td><button type="button" class="pr-type-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Type"><span class="pr-type-val"></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button></td>' +
       '<td><input class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="autoship_rate" inputmode="text" placeholder="%" value="' + prFmt.rate(r.autoship_rate) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
@@ -13187,6 +13246,15 @@
       '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
     // The Payment Stack button: the stack in use; "Select stack" when the merchant has some but none is picked; and "+ New Stack"
     // when it has none (one click then goes straight to making one).
+    // Type: which of the item's Annual Sale / Off-Cycle / Anyday columns this record's merchant feeds (blank = none)
+    const paintTypeBtn = (tr) => {
+      const btn = tr.querySelector('.pr-type-btn'); if (!btn) return;
+      const r = tr.dataset.draft ? null : recOfRow(tr);
+      const f = r ? SUPPLIER_FIELDS.find((x) => x.field === r.type) : null;
+      btn.querySelector('.pr-type-val').textContent = f ? f.label : 'Type';
+      btn.classList.toggle('is-empty', !f);
+      btn.title = f ? 'This merchant shows in the item\'s ' + f.label + ' column' : 'Pick which column (Annual Sale / Off-Cycle / Anyday) this merchant shows in';
+    };
     const paintStackSelect = (tr) => {
       const btn = tr.querySelector('.pr-stack-btn'); if (!btn) return;
       const r = tr.dataset.draft ? null : recOfRow(tr);
@@ -13222,7 +13290,7 @@
     const renderRows = () => {
       const recs = recordsOf(meta._id);
       tbody.innerHTML = (recs.length ? recs : [draftRec()]).map(rowHtml).join('');
-      tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); });
+      tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); paintTypeBtn(tr); });
       emptyEl.style.display = 'none';
     };
     const savePatch = (id, patch) => fetch('/api/price-records?id=' + encodeURIComponent(id), {
@@ -13293,12 +13361,25 @@
       inp.value = f === 'merchant' ? r.merchant : ({ price: prFmt.money, autoship_rate: prFmt.rate, autoship_price: prFmt.money, bottle_size: prFmt.qty, pack_count: prFmt.qty })[f](r[f]);
       paintCalc(tr);
       refreshPriceCells(key);
+      if (f === 'merchant') window._INV_DIRTY = true;
       savePatch(r.id, patch);
       if (f === 'bottle_size' && Number(meta.priceRecordId) === Number(r.id)) syncBottleSize(key);
     };
     tbody.onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.pr-in')) { e.preventDefault(); e.target.blur(); } };
     tbody.onclick = async (e) => {
       const tr = e.target.closest('tr'); if (!tr) return;
+      const typeBtn = e.target.closest('.pr-type-btn');
+      if (typeBtn) {
+        if (typeBtn.getAttribute('aria-expanded') === 'true') { closeStackMenu(); return; }
+        if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
+        const rec = recOfRow(tr); if (!rec) return;
+        openChoiceMenu(typeBtn, [{ value: '', label: 'None' }, ...SUPPLIER_FIELDS.map((f) => ({ value: f.field, label: f.label }))], rec.type || '', (v) => {
+          rec.type = v; paintTypeBtn(tr);
+          refreshPriceCells(key); window._INV_DIRTY = true; // (the Inventory columns follow; the board re-reads on close)
+          savePatch(rec.id, { type: v });
+        });
+        return;
+      }
       const r = recOfRow(tr); if (!r) return;
       const stackBtn = e.target.closest('.pr-stack-btn');
       if (stackBtn) {
@@ -13355,6 +13436,8 @@
       // opened from the Bottle Size cell: straight into that record's Bottle Size, selected, ready to type over
       const bsInput = opts.focus === 'bottle_size' ? tbody.querySelector('tr[data-id="' + meta.priceRecordId + '"] [data-f="bottle_size"]') : null;
       if (bsInput) { bsInput.focus(); bsInput.select(); return; }
+      const mInput = opts.focus === 'merchant' && opts.recId != null ? tbody.querySelector('tr[data-id="' + opts.recId + '"] [data-f="merchant"]') : null;
+      if (mInput) { mInput.focus(); mInput.select(); return; }
       (tbody.querySelector('.pr-merchant') || prOv.querySelector('#pr-add')).focus();
     }, 40);
   }
@@ -13426,13 +13509,38 @@
   // edit that stack, and "+ New Stack" last. Opens under its button like the Order Status menu.
   let stMenu = null;
   const PENCIL_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/><path d="M9.5 4 12 6.5"/></svg>';
-  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn')) closeStackMenu(); };
+  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn, .pr-type-btn')) closeStackMenu(); };
   const stMenuOnKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); closeStackMenu(); } };
   function closeStackMenu() {
     if (stMenu) { stMenu.remove(); stMenu = null; }
     document.removeEventListener('mousedown', stMenuOnDown, true);
     document.removeEventListener('keydown', stMenuOnKey, true);
-    document.querySelectorAll('.pr-stack-btn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('.pr-stack-btn[aria-expanded="true"], .pr-type-btn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  }
+  function openChoiceMenu(btn, items, current, onPick) {
+    closeStackMenu();
+    const menu = document.createElement('div');
+    menu.className = 'ship-ctx-menu pr-stack-menu';
+    menu.setAttribute('role', 'listbox');
+    items.forEach((it) => {
+      const on = String(it.value) === String(current);
+      const row = document.createElement('div');
+      row.className = 'ship-ctx-item' + (on ? ' ctx-active' : '');
+      row.dataset.value = it.value; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(on));
+      row.textContent = it.label;
+      row.addEventListener('click', () => { closeStackMenu(); onPick(it.value); });
+      menu.appendChild(row);
+    });
+    const r = btn.getBoundingClientRect();
+    menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 4) + 'px'; menu.style.minWidth = r.width + 'px';
+    document.body.appendChild(menu);
+    stMenu = menu;
+    btn.setAttribute('aria-expanded', 'true');
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = Math.max(8, window.innerWidth - mr.width - 8) + 'px';
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = Math.max(8, r.top - mr.height - 4) + 'px';
+    document.addEventListener('mousedown', stMenuOnDown, true);
+    document.addEventListener('keydown', stMenuOnKey, true);
   }
   function openStackMenu(btn, rec, cb) {
     closeStackMenu();
@@ -13636,7 +13744,8 @@
       // (with a price record in use the size lives there: clicking opens that record on its Bottle Size field)
       el.querySelectorAll('.inv-bs').forEach((cell) => { cell.onclick = () => { const m = itemMap[cell.dataset.key]; if (m && selectedRecord(m)) openPriceModal(cell.dataset.key, { focus: 'bottle_size' }); else startMetaEdit(cell, itemMap, 'bottle_size'); }; });
       el.querySelectorAll('.inv-dose').forEach((cell) => { cell.onclick = () => startMetaEdit(cell, itemMap, 'daily_dose'); });
-      el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => startSupplierEdit(cell, itemMap); });
+      // (fed from a price record of that Type: clicking opens that record on its Merchant instead)
+      el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => { const m = itemMap[cell.dataset.key]; const rec = m && recordForSupplier(m, cell.dataset.field); if (rec) openPriceModal(cell.dataset.key, { focus: 'merchant', recId: rec.id }); else startSupplierEdit(cell, itemMap); }; });
       el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
       el.querySelectorAll('.inv-monthly').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
       el.querySelectorAll('.inv-sb-chk').forEach((cb) => { cb.onchange = () => saveSeparateBudget(cb, itemMap); });
@@ -13915,6 +14024,7 @@
       if (committed) return; committed = true;
       const val = inp.value.trim();
       meta[metaKey] = val;
+      meta[field === 'annual_sale' ? 'ownAnnualSale' : field === 'off_cycle_sale' ? 'ownOffCycle' : 'ownAnyday'] = val;
       window._INV_DIRTY = true; // see closeInventory
       cell.textContent = val || '—';
       try {

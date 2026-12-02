@@ -65,10 +65,14 @@ export async function ensurePriceTable(env) {
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: 'ALTER TABLE inventory_items ADD COLUMN price_record_id INTEGER' } }, { type: 'close' }]); } catch { /* already there */ }
   // the Payment Stack (see payment-stacks.js) this record is paid through
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: 'ALTER TABLE price_records ADD COLUMN payment_stack_id INTEGER' } }, { type: 'close' }]); } catch { /* already there */ }
+  // which of the item's Annual Sale / Off-Cycle / Anyday columns this record's merchant feeds ('' = none)
+  try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE price_records ADD COLUMN type TEXT NOT NULL DEFAULT ''" } }, { type: 'close' }]); } catch { /* already there */ }
   ensured = true;
 }
+const TYPES = ['annual_sale', 'off_cycle_sale', 'anyday'];
+const normType = (v) => (TYPES.includes(String(v == null ? '' : v)) ? String(v) : '');
 
-const SEL = 'SELECT id,item_id,merchant,price,autoship_rate,autoship_price,bottle_size,pack_count,sort_order,payment_stack_id FROM price_records';
+const SEL = 'SELECT id,item_id,merchant,price,autoship_rate,autoship_price,bottle_size,pack_count,sort_order,payment_stack_id,type FROM price_records';
 function toRecord(row) {
   return {
     id: Number(cell(row[0])),
@@ -81,6 +85,7 @@ function toRecord(row) {
     pack_count: num(row[7]),
     sort_order: num(row[8]) || 0,
     payment_stack_id: num(row[9]), // null = paid at the plain price
+    type: cell(row[10]) || '', // 'annual_sale' | 'off_cycle_sale' | 'anyday' | '' (none)
   };
 }
 
@@ -110,8 +115,8 @@ export async function onRequestPost({ request, env }) {
     const sortOrder = Number(cell(next.results[0].response.result.rows[0][0])) || 1;
     const r = await pipeline(env, [
       { type: 'execute', stmt: {
-        sql: 'INSERT INTO price_records (item_id,merchant,price,autoship_rate,autoship_price,bottle_size,pack_count,sort_order) VALUES (?,?,?,?,?,?,?,?) RETURNING id',
-        args: [I(b.item_id), T(b.merchant), N(b.price), N(b.autoship_rate), N(b.autoship_price), N(b.bottle_size), N(b.pack_count), I(sortOrder)],
+        sql: 'INSERT INTO price_records (item_id,merchant,price,autoship_rate,autoship_price,bottle_size,pack_count,sort_order,type) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id',
+        args: [I(b.item_id), T(b.merchant), N(b.price), N(b.autoship_rate), N(b.autoship_price), N(b.bottle_size), N(b.pack_count), I(sortOrder), T(normType(b.type))],
       } },
       { type: 'close' },
     ]);
@@ -123,7 +128,7 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-const COLS = { merchant: 'text', price: 'num', autoship_rate: 'num', autoship_price: 'num', bottle_size: 'num', pack_count: 'num', sort_order: 'int', payment_stack_id: 'nullint' };
+const COLS = { merchant: 'text', price: 'num', autoship_rate: 'num', autoship_price: 'num', bottle_size: 'num', pack_count: 'num', sort_order: 'int', payment_stack_id: 'nullint', type: 'type' };
 
 export async function onRequestPatch({ request, env }) {
   try {
@@ -134,7 +139,7 @@ export async function onRequestPatch({ request, env }) {
     const entries = Object.entries(body).filter(([k]) => k in COLS);
     if (!entries.length) return Response.json({ error: 'no valid fields' }, { status: 400 });
     const args = [
-      ...entries.map(([k, v]) => (COLS[k] === 'text' ? T(v) : COLS[k] === 'int' ? I(v || 0) : COLS[k] === 'nullint' ? (v == null || v === '' ? NULL : I(v)) : N(v))),
+      ...entries.map(([k, v]) => (COLS[k] === 'text' ? T(v) : COLS[k] === 'type' ? T(normType(v)) : COLS[k] === 'int' ? I(v || 0) : COLS[k] === 'nullint' ? (v == null || v === '' ? NULL : I(v)) : N(v))),
       I(id),
     ];
     await pipeline(env, [
