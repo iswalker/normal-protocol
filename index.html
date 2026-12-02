@@ -356,6 +356,17 @@
     /* Scan: top-right of the Inventory window, just left of the close button
        (it's what floats to the far right; close then follows it). */
     .inv-modal-head #inv-scan-btn { margin-left: auto; flex: none; }
+    /* Monthly Cost totals, centred in the header (it and Scan each take half of the free space) -- same look as the board's
+       month totals: the amount, with an italic caption under it */
+    .inv-modal-head { position: relative; }
+    .inv-cost-metrics { display: flex; align-items: center; margin-left: auto; flex: none; }
+    /* wide enough that the left-hand controls cannot reach it: dead centre of the window */
+    @media (min-width: 1500px) { .inv-cost-metrics { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; } }
+    .inv-metric { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 14px; line-height: 1.15; white-space: nowrap; }
+    .inv-metric + .inv-metric::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--ink-12); }
+    .inv-metric-amt { font-size: 14px; font-weight: 600; color: #3f8f87; font-variant-numeric: tabular-nums; }
+    .inv-metric-sub { font-size: 10.5px; font-style: italic; color: var(--ink-60); }
+    .inv-metric.is-zero .inv-metric-amt { color: var(--ink-60); }
     .inv-modal-body { overflow: auto; flex: 1 1 auto; }
     /* Loading / error / empty state for the list -- a block of its own, not a
        row inside the table: the table is display:none on mobile (the cards
@@ -2617,6 +2628,7 @@
          reach it. Wrap onto a second row instead, same fix as the board's
          month-head/ship-head above. */
       .inv-modal-head { flex-wrap: wrap; row-gap: 8px; }
+      .inv-cost-metrics { order: 3; flex-basis: 100%; justify-content: center; margin: 0; }
       .inv-modal-close, .inv-modal-head #inv-scan-btn { order: 2; }
       /* The Inventory window never scrolls sideways on a phone -- vertical only. */
       .inv-modal-ov, .inv-modal, .inv-modal-body { overflow-x: hidden; max-width: 100%; touch-action: pan-y pinch-zoom; }
@@ -2871,6 +2883,10 @@
     <button type="button" class="inv-scan-btn global-clear-btn" id="inv-search-clear" title="Clear search" aria-label="Clear search" disabled>&times;</button>
     <button class="inv-soon-btn inv-noorder-btn" id="inv-noorder-btn" title="Show only items with no upcoming order">No Order</button>
     <button class="inv-soon-btn" id="inv-soon-btn" title="Show only items running out within 30 days">⚠ Soon</button>
+    <div class="inv-cost-metrics" id="inv-cost-metrics" aria-label="Monthly Cost totals">
+      <div class="inv-metric is-zero" title="Total Monthly Cost of the items NOT on a Separate Budget"><span class="inv-metric-amt" id="inv-cost-optimal">$0.00</span><span class="inv-metric-sub">Optimal</span></div>
+      <div class="inv-metric is-zero" title="Total Monthly Cost of the items tracked via Separate Budget"><span class="inv-metric-amt" id="inv-cost-household">$0.00</span><span class="inv-metric-sub">Household</span></div>
+    </div>
     <button class="inv-scan-btn" id="inv-scan-btn" title="Scan a barcode to update inventory"><svg width="16" height="16" viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true" style="vertical-align:middle;margin-right:5px"><path d="m225 637.5h-150v-75h1050v75h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75zm-112.5-262.5h-75v-187.5c0-62.109 50.391-112.5 112.5-112.5h187.5v75h-187.5c-20.719 0-37.5 16.781-37.5 37.5zm1050 0h-75v-187.5c0-20.719-16.781-37.5-37.5-37.5h-187.5v-75h187.5c62.109 0 112.5 50.391 112.5 112.5zm-300 750v-75h187.5c9.9375 0 19.5-3.9375 26.531-10.969s10.969-16.594 10.969-26.531v-187.5h75v187.5c0 29.859-11.859 58.453-32.953 79.547s-49.688 32.953-79.547 32.953zm-825-300h75v187.5c0 9.9375 3.9375 19.5 10.969 26.531s16.594 10.969 26.531 10.969h187.5v75h-187.5c-29.859 0-58.453-11.859-79.547-32.953s-32.953-49.688-32.953-79.547zm937.5-337.5h-75v-187.5h75zm-675 0h-75v-187.5h75zm225 0h-75v-187.5h75zm225 0h-75v-187.5h75z" fill-rule="evenodd"/></svg> Scan</button>
     <button class="inv-modal-close" id="inv-modal-close" title="Close" aria-label="Close">&times;</button>
     <div class="inv-head-break"></div>
@@ -13044,11 +13060,30 @@
     return parts.join(' · ') + ' — click to manage price records';
   }
   const monthlyText = (meta) => { const m = recMonthlyCost(selectedRecord(meta), meta); return m == null ? '—' : fmtUsd(m); };
+  // The header totals: Monthly Cost of the items on screen (so a search / Soon / No Order filter narrows them, like the board's
+  // month totals do) -- "Optimal" for items NOT tracked via Separate Budget, "Household" for those that are.
+  function updateCostMetrics() {
+    const itemMap = window._INV_ITEM_MAP || {};
+    let optimal = 0, household = 0;
+    if (typeof body !== 'undefined' && body) body.querySelectorAll('tr[data-key]').forEach((tr) => {
+      if (tr.style.display === 'none') return;
+      const meta = itemMap[tr.dataset.key]; if (!meta) return;
+      const m = recMonthlyCost(selectedRecord(meta), meta);
+      if (m == null) return;
+      if (meta.separateBudget) household += m; else optimal += m;
+    });
+    [['inv-cost-optimal', optimal], ['inv-cost-household', household]].forEach(([id, v]) => {
+      const el = document.getElementById(id); if (!el) return;
+      el.textContent = fmtUsd(v);
+      el.closest('.inv-metric')?.classList.toggle('is-zero', !(v > 0));
+    });
+  }
   // Repaints the Price / Monthly Cost cells (table row and mobile card) for one item.
   function refreshPriceCells(key) {
     const meta = (window._INV_ITEM_MAP || {})[key] || {};
     const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
     document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); e.title = priceTitle(meta); });
+    updateCostMetrics();
   }
 
   // The Price Records window for one item.
@@ -14076,6 +14111,7 @@
     }
     const searchClearBtn = document.getElementById('inv-search-clear');
     if (searchClearBtn) searchClearBtn.disabled = !itemQRaw;
+    updateCostMetrics();
   }
 
   document.getElementById('inv-filter-item')?.addEventListener('input', applyFilters);

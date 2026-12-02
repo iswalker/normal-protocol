@@ -398,6 +398,32 @@ try {
   await page.waitForTimeout(1500);
   check('With no stack it is the lowest price per bottle (autoship $240 / 3 = 80)', (await addItem('o2', 'Omega 3')) === '80');
   check('An item with no price record in use starts blank (as before)', (await addItem('o2', 'Filler')) === '');
+  // ── the Monthly Cost totals in the Inventory header: Optimal (not Separate Budget) and Household (Separate Budget) ──
+  const zn = (await call(inventoryItems, 'Post', '', { name: 'Zinc', bottle_size: 60, daily_dose: 1, separate_budget: 1 }), (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Zinc'));
+  const znRec = await call(priceRecords, 'Post', '', { item_id: zn.id, merchant: 'Zed', price: 30, bottle_size: 60 });
+  await call(inventoryItems, 'Patch', 'id=' + zn.id, { price_record_id: znRec.body.id });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  const metric = (id) => page.locator('#' + id).textContent();
+  const omegaMonthly = (await rowText('inv-monthly')).trim();
+  const hdr = await page.evaluate(() => { const m = document.getElementById('inv-cost-metrics'), r = m.getBoundingClientRect(), sub = [...m.querySelectorAll('.inv-metric-sub')].map((e) => e.textContent), v = document.querySelector('#tab-inventory').getBoundingClientRect(); return { sub, center: (r.left + r.right) / 2, mid: (v.left + v.right) / 2 }; });
+  check('The Inventory header has two Monthly Cost totals, captioned "Optimal" and "Household", centred in the window', hdr.sub.join() === 'Optimal,Household' && Math.abs(hdr.center - hdr.mid) < 30, JSON.stringify(hdr));
+  check('Optimal totals the items NOT on a Separate Budget; Household totals those that are ($30 / 60 x 1 x 30 = $15.00)', (await metric('inv-cost-optimal')) === omegaMonthly && (await metric('inv-cost-household')) === '$15.00', (await metric('inv-cost-optimal')) + ' | ' + (await metric('inv-cost-household')) + ' | ' + omegaMonthly);
+  await page.locator('#inv-filter-item').fill('zinc');
+  await page.waitForTimeout(300);
+  check('They follow the search: with only Zinc showing, Optimal is $0.00 (greyed) and Household $15.00', (await metric('inv-cost-optimal')) === '$0.00' && (await metric('inv-cost-household')) === '$15.00' && (await page.locator('#inv-cost-optimal').evaluate((e) => e.closest('.inv-metric').classList.contains('is-zero'))));
+  await page.locator('#inv-filter-item').fill('');
+  await page.waitForTimeout(300);
+  await page.locator('#inv-body tr[data-key="zinc"] .inv-dose').click();
+  await page.locator('#inv-body tr[data-key="zinc"] .inv-dose input').fill('2');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  check('...and update when a Monthly Cost changes (Zinc at 2 a day: Household $30.00)', (await metric('inv-cost-household')) === '$30.00', await metric('inv-cost-household'));
+  await page.locator('#inv-body tr[data-key="zinc"] .inv-sb-chk').uncheck();
+  await page.waitForTimeout(1200);
+  check('...or when Separate Budget is switched off for an item (it moves from Household to Optimal)', (await metric('inv-cost-household')) === '$0.00' && (await metric('inv-cost-optimal')) !== omegaMonthly, (await metric('inv-cost-optimal')) + ' | ' + (await metric('inv-cost-household')));
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {
