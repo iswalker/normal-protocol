@@ -424,6 +424,46 @@ try {
   await page.locator('#inv-body tr[data-key="zinc"] .inv-sb-chk').uncheck();
   await page.waitForTimeout(1200);
   check('...or when Separate Budget is switched off for an item (it moves from Household to Optimal)', (await metric('inv-cost-household')) === '$0.00' && (await metric('inv-cost-optimal')) !== omegaMonthly, (await metric('inv-cost-optimal')) + ' | ' + (await metric('inv-cost-household')));
+  // ── an item with a price record in use takes its Bottle Size from that record ──
+  await call(inventoryItems, 'Post', '', { name: 'Magnesium', bottle_size: 50, daily_dose: 1 });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  const bsCell = (k) => page.locator('#inv-body tr[data-key="' + k + '"] .inv-bs');
+  const dbBs = (name) => turso.db.prepare('SELECT bottle_size b FROM inventory_items WHERE name = ?').get(name).b;
+  check('With a price record in use the Bottle Size cell reads from it (60), and its hover says so', (await bsCell('zinc').textContent()).trim() === '60' && (await bsCell('zinc').getAttribute('title')).includes('price record'));
+  await bsCell('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const foc = await page.evaluate(() => { const a = document.activeElement; return { f: a && a.dataset && a.dataset.f, whole: !!a && a.value && a.selectionStart === 0 && a.selectionEnd === a.value.length, v: a && a.value }; });
+  check('Clicking it opens the Price Records window with that record\'s Bottle Size focused and fully selected', foc.f === 'bottle_size' && foc.whole && foc.v === '60', JSON.stringify(foc));
+  await page.keyboard.type('90'); await page.keyboard.press('Enter');
+  await page.waitForTimeout(600);
+  check('Typing a new size there updates the item: its cell, Lasts For (90 / 2 a day = 1.5m) and the saved item', (await bsCell('zinc').textContent()).trim() === '90' && (await page.locator('#inv-body tr[data-key="zinc"] .inv-dpb').textContent()).trim() === '1.5m' && dbBs('Zinc') === 90, (await bsCell('zinc').textContent()) + ' ' + dbBs('Zinc'));
+  await page.locator('#pr-add').click();
+  await page.waitForFunction(() => document.querySelectorAll('#pr-body tr').length === 2);
+  const zr2 = page.locator('#pr-body tr').nth(1);
+  await zr2.locator('[data-f="bottle_size"]').fill('120'); await zr2.locator('[data-f="bottle_size"]').press('Enter');
+  await page.waitForTimeout(400);
+  check('A record that is not the one in use leaves the item\'s size alone', (await bsCell('zinc').textContent()).trim() === '90' && dbBs('Zinc') === 90);
+  await zr2.locator('.pr-radio').click();
+  await page.waitForTimeout(600);
+  check('Picking it makes its size the item\'s (120)', (await bsCell('zinc').textContent()).trim() === '120' && dbBs('Zinc') === 120, (await bsCell('zinc').textContent()) + ' ' + dbBs('Zinc'));
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
+  // no price record: keyed in by hand, as before
+  await bsCell('magnesium').click();
+  await page.waitForTimeout(250);
+  check('An item with no price record can still have its Bottle Size keyed in (the cell edits in place)', !(await page.locator('#price-overlay').isVisible()) && (await bsCell('magnesium').locator('input').count()) === 1 && (await bsCell('magnesium').getAttribute('title')) === 'Click to edit bottle size');
+  await bsCell('magnesium').locator('input').fill('75'); await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  check('...and it saves', (await bsCell('magnesium').textContent()).trim() === '75' && dbBs('Magnesium') === 75);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  check('After a reload the item still shows the size of the record in use (120) and the manual one (75)', (await bsCell('zinc').textContent()).trim() === '120' && (await bsCell('magnesium').textContent()).trim() === '75');
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {

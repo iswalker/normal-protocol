@@ -12244,6 +12244,7 @@
     }
     window._INV_ITEM_MAP    = itemMap;
     window._INV_BARCODE_MAP = barcodeMap;
+    try { window._INV_APPLY_RECORD_BS?.(); } catch {}
     return itemMap;
   }
 
@@ -12333,6 +12334,7 @@
     // the price records (a failed read leaves whatever was loaded before; Inventory works without them)
     try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) window._INV_PRICE_RECORDS = prices; } catch {}
     try { const stacks = await ((pre && pre.stacks) || getJson('/api/payment-stacks')); if (Array.isArray(stacks)) window._INV_STACKS = stacks; } catch {}
+    try { window._INV_APPLY_RECORD_BS?.(); } catch {} // (an item with a price record in use takes its Bottle Size from it)
     await fetchLogAndApply(logP);
   }
 
@@ -12940,7 +12942,7 @@
           + (nextOrder ? escHtml(nextOrder.month) : '—') + '</td>' +
         '<td class="inv-bottles" data-amount="' + currentAmount + '" data-key="' + key + '" title="Click to edit bottles">' + bottles + bottleBars + '</td>' +
         '<td class="inv-onhand" data-amount="' + currentAmount + '" data-key="' + key + '" title="Click to edit caps">' + fmtOnHand(currentAmount) + '</td>' +
-        '<td class="inv-num inv-bs" data-key="' + key + '" title="Click to edit bottle size">' + (bs || '—') + '</td>' +
+        '<td class="inv-num inv-bs" data-key="' + key + '" title="' + bsTitle(meta) + '">' + (bs || '—') + '</td>' +
         '<td class="inv-num inv-dose" data-key="' + key + '" title="Click to edit daily dose">' + (dose || '—') + '</td>' +
         '<td class="inv-num inv-dpb">' + fmtLastsFor(bs, dose) + '</td>' +
         '<td class="inv-num inv-reset">' + (amt.loggedOn ? ((d => (d.getMonth()+1)+'/'+d.getDate())(new Date(amt.loggedOn+'T00:00:00'))) : '—') + '</td>' +
@@ -13060,6 +13062,42 @@
     return parts.join(' · ') + ' — click to manage price records';
   }
   const monthlyText = (meta) => { const m = recMonthlyCost(selectedRecord(meta), meta); return m == null ? '—' : fmtUsd(m); };
+  // An item with a price record in use takes its Bottle Size from that record (when the record has one); the item's own value is
+  // what shows -- and can be typed in -- only while there is no record. Whenever the record's size changes, the item's follows
+  // (in the list, and saved on the item too, so unpicking the record leaves the last size behind).
+  const recordBottleSize = (meta) => { const rec = selectedRecord(meta); return rec && Number(rec.bottle_size) > 0 ? Number(rec.bottle_size) : null; };
+  const bsTitle = (meta) => (selectedRecord(meta) ? 'From the price record in use \u2014 click to edit it there' : 'Click to edit bottle size');
+  // (called after the items and records are loaded -- see run() / buildMapsFromItems)
+  window._INV_APPLY_RECORD_BS = function () {
+    Object.values(window._INV_ITEM_MAP || {}).forEach((meta) => { const v = recordBottleSize(meta); if (v != null) meta.bottleSize = v; });
+  };
+  function syncBottleSize(key) {
+    const itemMap = window._INV_ITEM_MAP || {};
+    const meta = itemMap[key];
+    if (!meta || !meta._id) return;
+    const v = recordBottleSize(meta);
+    if (v == null || Math.abs(v - (Number(meta.bottleSize) || 0)) < 1e-9) return;
+    const itemName = meta.name || key;
+    const rowEls = () => [...document.querySelectorAll('#inv-body tr[data-key="' + key + '"], #inv-cards .inv-card[data-key="' + key + '"]')];
+    // the size moves the run-out, exactly as typing a Bottle Size does (see startMetaEdit): the board's figures for this item wait for it
+    (window._INV_STALE_ITEMS = window._INV_STALE_ITEMS || new Set()).add(itemName);
+    window.SupplementBoard?.setItemLoading?.(itemName, true);
+    rowEls().forEach((e) => e.classList.add('inv-loading'));
+    window._INV_DIRTY = true; // see closeInventory
+    meta.bottleSize = v;
+    document.querySelectorAll('.inv-bs[data-key="' + key + '"]').forEach((el) => { el.textContent = v || '\u2014'; });
+    const tr = body.querySelector('tr[data-key="' + key + '"]');
+    const onHandCell = tr && tr.querySelector('.inv-onhand');
+    const currentCaps = onHandCell ? (Number(onHandCell.dataset.amount) || 0) : 0;
+    const dpbCell = tr && tr.querySelector('.inv-dpb');
+    if (dpbCell) dpbCell.textContent = fmtLastsFor(meta.bottleSize || 0, meta.dose || 0);
+    const base = computeOnHand(window._INV_LOG_ROWS || [])[key] || null;
+    refreshRow(key, currentCaps, base ? base.loggedOn : null, itemMap, base);
+    rowEls().forEach((e) => e.classList.remove('inv-loading')); // (this list is current; the board's spinner stays until it is)
+    fetch('/api/inventory-items?id=' + encodeURIComponent(meta._id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bottle_size: v }),
+    }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); }).catch((e) => console.error('Bottle size save failed:', e));
+  }
   // The header totals: Monthly Cost of the items on screen (so a search / Soon / No Order filter narrows them, like the board's
   // month totals do) -- "Optimal" for items NOT tracked via Separate Budget, "Household" for those that are.
   function updateCostMetrics() {
@@ -13083,6 +13121,7 @@
     const meta = (window._INV_ITEM_MAP || {})[key] || {};
     const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
     document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); e.title = priceTitle(meta); });
+    document.querySelectorAll('.inv-bs' + sel).forEach((e) => { e.title = bsTitle(meta); });
     updateCostMetrics();
   }
 
@@ -13091,7 +13130,8 @@
   const r2 = (x) => Math.round(x * 100) / 100;
   const prParse = (s) => { s = String(s == null ? '' : s).trim().replace(/[$,%\s]/g, ''); if (s === '') return null; const v = evalExpr(s); return Number.isFinite(v) ? v : NaN; };
   const prFmt = { money: (v) => (v == null ? '' : Number(v).toFixed(2)), rate: (v) => (v == null ? '' : String(+Number(v).toFixed(2))), qty: (v) => (v == null ? '' : String(+Number(v).toFixed(3))) };
-  function openPriceModal(key) {
+  function openPriceModal(key, opts) {
+    opts = opts || {};
     const itemMap = window._INV_ITEM_MAP || {};
     const meta = itemMap[key];
     if (!meta || !meta._id) return; // not in the catalog yet (nothing to hang records on)
@@ -13254,6 +13294,7 @@
       paintCalc(tr);
       refreshPriceCells(key);
       savePatch(r.id, patch);
+      if (f === 'bottle_size' && Number(meta.priceRecordId) === Number(r.id)) syncBottleSize(key);
     };
     tbody.onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.pr-in')) { e.preventDefault(); e.target.blur(); } };
     tbody.onclick = async (e) => {
@@ -13281,6 +13322,7 @@
         await saveSelected(off ? null : r.id);
         tbody.querySelectorAll('.pr-radio').forEach((x) => { x.checked = !off && Number(x.closest('tr').dataset.id) === Number(r.id); });
         refreshPriceCells(key);
+        syncBottleSize(key); // (the record now in use sets the item's Bottle Size)
         return;
       }
       if (e.target.closest('.pr-del')) {
@@ -13309,7 +13351,12 @@
     document.addEventListener('keydown', onKey, true);
     renderRows();
     prOv.style.display = 'flex';
-    setTimeout(() => (tbody.querySelector('.pr-merchant') || prOv.querySelector('#pr-add')).focus(), 40);
+    setTimeout(() => {
+      // opened from the Bottle Size cell: straight into that record's Bottle Size, selected, ready to type over
+      const bsInput = opts.focus === 'bottle_size' ? tbody.querySelector('tr[data-id="' + meta.priceRecordId + '"] [data-f="bottle_size"]') : null;
+      if (bsInput) { bsInput.focus(); bsInput.select(); return; }
+      (tbody.querySelector('.pr-merchant') || prOv.querySelector('#pr-add')).focus();
+    }, 40);
   }
 
   // ── Payment Stacks ────────────────────────────────────────────────────────
@@ -13586,7 +13633,8 @@
       if (!el) return;
       el.querySelectorAll('.inv-onhand').forEach((cell) => { cell.onclick = () => startEdit(cell, itemMap, 'caps'); });
       el.querySelectorAll('.inv-bottles').forEach((cell) => { cell.onclick = () => startEdit(cell, itemMap, 'bottles'); });
-      el.querySelectorAll('.inv-bs').forEach((cell) => { cell.onclick = () => startMetaEdit(cell, itemMap, 'bottle_size'); });
+      // (with a price record in use the size lives there: clicking opens that record on its Bottle Size field)
+      el.querySelectorAll('.inv-bs').forEach((cell) => { cell.onclick = () => { const m = itemMap[cell.dataset.key]; if (m && selectedRecord(m)) openPriceModal(cell.dataset.key, { focus: 'bottle_size' }); else startMetaEdit(cell, itemMap, 'bottle_size'); }; });
       el.querySelectorAll('.inv-dose').forEach((cell) => { cell.onclick = () => startMetaEdit(cell, itemMap, 'daily_dose'); });
       el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => startSupplierEdit(cell, itemMap); });
       el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
