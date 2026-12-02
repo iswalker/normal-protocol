@@ -571,6 +571,23 @@ try {
   await page.mouse.move(40, 800, { steps: 6 });
   await page.waitForTimeout(500);
   check('Moving away closes it again (nothing typed)', (await page.locator('.st-picker').count()) === 0);
+  // right-clicking the open list pins it (also its button): it stays when the pointer leaves, and only a left click away closes it
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  await page.locator('.st-picker .st-pick-opt').first().click({ button: 'right' });
+  await page.mouse.move(40, 800, { steps: 6 });
+  await page.waitForTimeout(700);
+  check('Right-clicking the Payment Stacks list pins it: it stays open after the pointer leaves', (await page.locator('.st-picker').count()) === 1);
+  await page.mouse.click(800, 600, { button: 'right' });
+  await page.waitForTimeout(250);
+  check('...a right-click elsewhere does not close it', (await page.locator('.st-picker').count()) === 1);
+  await page.mouse.click(800, 600);
+  await page.waitForTimeout(250);
+  check('...a left click off it does', (await page.locator('.st-picker').count()) === 0);
+  await page.mouse.move(700, 700, { steps: 3 });
+  // its arrow is the Order Status dropdown's
+  const carets = await page.evaluate(() => { const cs = (el) => { const s = getComputedStyle(el, '::after'); return s.content + '|' + s.fontSize + '|' + s.color; }; return { stacks: cs(document.getElementById('inv-stacks-btn')), status: cs(document.querySelector('.ship-stage-select')) }; });
+  check('The Payment Stacks arrow is the same caret as the Order Status dropdown\'s (glyph, size, colour)', carets.stacks === carets.status && carets.stacks.startsWith('"\u25be"'), JSON.stringify(carets));
   // edit the shared stack: both items follow, with a spinner on their Monthly Cost while it saves
   layerDelayMs = 900;
   await page.locator('#inv-stacks-btn').hover();

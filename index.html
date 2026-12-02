@@ -12,6 +12,18 @@
        InventoryWriter.run(true)); they resolve to null on any failure, which
        falls back to an ordinary fetch there. -->
   <script>
+    // Right-clicking an open dropdown / popover / context menu PINS it: it stays open when the pointer leaves (the hover ones
+    // normally close then) until you left-click somewhere off it, so it can be inspected in the dev tools. Each of them checks
+    // el._pinned before closing itself; this marks them all, wherever they live.
+    (function () {
+      const SEL = '.ship-ctx-menu, .inv-picker, .warn-ign-pop, .autoship-cal, .snm-dd-list';
+      document.addEventListener('contextmenu', (e) => {
+        const p = e.target.closest && e.target.closest(SEL);
+        if (p) { p._pinned = true; p.classList.add('is-pinned'); }
+      }, true);
+    })();
+  </script>
+  <script>
     (function () {
       const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       window._INV_LOADING = true; // cleared once the first load has been applied
@@ -518,7 +530,7 @@
       font-size: 13px;
     }
     .ship-ctx-item {
-      padding: 7px 11px; border-radius: 6px; cursor: pointer;
+      padding: 5px 11px; border-radius: 6px; cursor: pointer;
       color: var(--ink); transition: background 0.1s, color 0.1s;
     }
     @media (hover: hover) { .ship-ctx-item:hover { background: var(--cream); color: #3f8f87; } }
@@ -658,10 +670,12 @@
       background: #fff; color: var(--ink); cursor: pointer;
     }
     .pr-stack-btn .pr-stack-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pr-stack-btn svg { flex: none; width: 10px; height: 10px; color: var(--ink-60); }
+    /* the same caret as the Order Status dropdown (.ship-stage-select::after) */
+    .pr-stack-btn::after, .pr-type-btn::after, #inv-stacks-btn::after { content: '\25be'; flex: none; font-size: 17px; line-height: 1; color: #8a979e; margin: 0 -3px -2px -4px; }
+    #inv-stacks-btn { display: inline-flex; align-items: center; gap: 5px; }
     .pr-stack-btn.is-empty .pr-stack-val { color: var(--ink-60); }
     .pr-stack-btn.is-new .pr-stack-val { color: #3f8f87; font-weight: 500; }
-    .pr-stack-btn.is-new svg { display: none; }
+    .pr-stack-btn.is-new::after { display: none; }
     @media (hover: hover) { .pr-stack-btn:not(:disabled):hover { border-color: var(--teal); } }
     .pr-stack-btn:focus-visible, .pr-stack-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
     .pr-stack-btn:disabled { color: var(--ink-60); background: var(--cream); cursor: default; }
@@ -711,7 +725,6 @@
       background: #fff; color: var(--ink); cursor: pointer;
     }
     .pr-type-btn .pr-type-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pr-type-btn svg { flex: none; width: 10px; height: 10px; color: var(--ink-60); }
     .pr-type-btn.is-empty .pr-type-val { color: var(--ink-60); }
     @media (hover: hover) { .pr-type-btn:hover { border-color: var(--teal); } }
     .pr-type-btn:focus-visible, .pr-type-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
@@ -1769,6 +1782,7 @@
       --ip-reorder: #3f8f87; --ip-reorder-tint: #eaf6f4;
       --ip-mono: 'IBM Plex Mono', ui-monospace, monospace;
     }
+    .inv-picker:not(.scan-item-picker) { width: 360px; } /* (the picker's JS sizes it from this, see positionPortalPopover) */
     .inv-picker-search {
       width: 100%; border: 0; border-bottom: 1px solid var(--line); outline: none;
       padding: 9px 12px; font-family: var(--font-ui); font-size: 13px; color: var(--b-ink);
@@ -1780,7 +1794,7 @@
        a handful anyway, so there's no need to show them all at once. */
     .inv-picker-list { list-style: none; margin: 0; padding: 4px 0; max-height: 280px; overflow-y: auto; }
     .inv-picker-opt {
-      padding: 7px 13px; font-size: 13px; cursor: pointer; color: #1c2426;
+      padding: 5px 8px; font-size: 13px; cursor: pointer; color: #1c2426;
       transition: background .1s, color .12s; outline: none;
       border-radius: 6px; margin: 0 4px;
       display: grid; grid-template-columns: 145px 95px 1fr; align-items: center; gap: 8px;
@@ -2910,7 +2924,7 @@
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items tracked via Separate Budget"><span class="inv-metric-amt" id="inv-cost-household">$0.00</span><span class="inv-metric-sub">Household</span></div>
     </div>
     <button class="inv-scan-btn" id="inv-scan-btn" title="Scan a barcode to update inventory"><svg width="16" height="16" viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true" style="vertical-align:middle;margin-right:5px"><path d="m225 637.5h-150v-75h1050v75h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75zm-112.5-262.5h-75v-187.5c0-62.109 50.391-112.5 112.5-112.5h187.5v75h-187.5c-20.719 0-37.5 16.781-37.5 37.5zm1050 0h-75v-187.5c0-20.719-16.781-37.5-37.5-37.5h-187.5v-75h187.5c62.109 0 112.5 50.391 112.5 112.5zm-300 750v-75h187.5c9.9375 0 19.5-3.9375 26.531-10.969s10.969-16.594 10.969-26.531v-187.5h75v187.5c0 29.859-11.859 58.453-32.953 79.547s-49.688 32.953-79.547 32.953zm-825-300h75v187.5c0 9.9375 3.9375 19.5 10.969 26.531s16.594 10.969 26.531 10.969h187.5v75h-187.5c-29.859 0-58.453-11.859-79.547-32.953s-32.953-49.688-32.953-79.547zm937.5-337.5h-75v-187.5h75zm-675 0h-75v-187.5h75zm225 0h-75v-187.5h75zm225 0h-75v-187.5h75z" fill-rule="evenodd"/></svg> Scan</button>
-    <button type="button" class="inv-scan-btn" id="inv-stacks-btn" aria-haspopup="listbox" aria-expanded="false" title="Every payment stack, across merchants -- hover to browse, click one to edit it for every item that uses it">Payment Stacks <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;margin-left:3px"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button>
+    <button type="button" class="inv-scan-btn" id="inv-stacks-btn" aria-haspopup="listbox" aria-expanded="false" title="Every payment stack, across merchants -- hover to browse, click one to edit it for every item that uses it">Payment Stacks</button>
     <button class="inv-modal-close" id="inv-modal-close" title="Close" aria-label="Close">&times;</button>
     <div class="inv-head-break"></div>
   </div>
@@ -5520,9 +5534,10 @@
   let ignPop = null, ignPopYm = '', ignCloseTimer = null;
   const WIP_HOVER = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   function cancelIgnClose() { if (ignCloseTimer) { clearTimeout(ignCloseTimer); ignCloseTimer = null; } }
-  function scheduleIgnClose() { cancelIgnClose(); ignCloseTimer = setTimeout(closeIgnPop, 250); }
+  function scheduleIgnClose() { cancelIgnClose(); ignCloseTimer = setTimeout(() => { if (ignPop && ignPop._pinned && ignPop.style.display !== 'none') return; closeIgnPop(); }, 250); }
   function closeIgnPop() {
     cancelIgnClose();
+    if (ignPop) { ignPop._pinned = false; ignPop.classList.remove('is-pinned'); }
     if (ignPop) ignPop.style.display = 'none';
     ignPopYm = '';
     board.querySelectorAll('.warn-ign.is-open').forEach((b) => b.classList.remove('is-open'));
@@ -5606,7 +5621,7 @@
     placeIgnPop(chip);
   }
   if (WIP_HOVER) {
-    board.addEventListener('mouseover', (e) => { const chip = e.target.closest('.warn-ign'); if (chip) openIgnPop(chip); });
+    board.addEventListener('mouseover', (e) => { const chip = e.target.closest('.warn-ign'); if (chip && !(ignPop && ignPop._pinned && ignPop.style.display !== 'none')) openIgnPop(chip); });
     board.addEventListener('mouseout', (e) => {
       const chip = e.target.closest('.warn-ign');
       if (!chip || (e.relatedTarget && e.relatedTarget.closest('.warn-ign-pop'))) return;
@@ -8617,7 +8632,7 @@
   }
   function scheduleAutoshipCalClose() {
     cancelAutoshipCalClose();
-    autoshipCalCloseTimer = setTimeout(() => { window.closeDatePicker?.(); autoshipCalCloseTimer = null; }, 200);
+    autoshipCalCloseTimer = setTimeout(() => { autoshipCalCloseTimer = null; if (document.querySelector('.autoship-cal')?._pinned) return; window.closeDatePicker?.(); }, 200);
   }
   // Shared by the hover-open below (mouse/trackpad) and the hold-to-open
   // touch handler further down -- same guard either way: no date shown, a
@@ -8693,7 +8708,7 @@
   if (HOVER_CAPABLE) {
     board.addEventListener('mouseover', (e) => {
       const dateEl = e.target.closest('.autoship-date, .autoship-date-badge, .ship-autoship-date, .warn-date');
-      if (!dateEl) return;
+      if (!dateEl || document.querySelector('.autoship-cal')?._pinned) return; // (a pinned calendar is not swapped for another date's)
       cancelAutoshipCalClose();
       openAutoshipCalFor(dateEl);
     });
@@ -10178,7 +10193,7 @@
       if (opt) commit(opt.dataset.name);
     });
 
-    positionPortalPopover(picker, anchor, 350);
+    positionPortalPopover(picker, anchor, 360);
     activePicker = picker;
     renderList('');
     input.focus();
@@ -10324,7 +10339,7 @@
       if (opt) commit(opt.dataset.name);
     });
 
-    positionPortalPopover(picker, anchor, 350);
+    positionPortalPopover(picker, anchor, 360);
     activePicker = picker;
     renderList('');
     input.focus();
@@ -10471,9 +10486,10 @@
   // inspected in the browser's dev tools. (The browser's own right-click menu still appears.)
   document.addEventListener('contextmenu', (e) => {
     const m = e.target.closest && e.target.closest('.ship-ctx-menu');
-    if (!m || m !== activeCtxMenu) return;
+    const own = !!(activeCtxMenu && activeCtxMenu._forBtn && activeCtxMenu._forBtn.contains && activeCtxMenu._forBtn.contains(e.target));
+    if (!activeCtxMenu || !((m && m === activeCtxMenu) || own)) return;
     activeCtxMenu._pinned = true;
-    m.classList.add('is-pinned');
+    activeCtxMenu.classList.add('is-pinned');
     cancelStageHoverClose(); cancelMonthCountHoverClose(); cancelGripHoverClose(); cancelGripHoverOpen();
   }, true);
 
@@ -13248,13 +13264,13 @@
     const rowHtml = (r) => '<tr data-id="' + r.id + '"' + (r.draft ? ' data-draft="1"' : '') + '>' +
       '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (r.draft ? ' disabled' : '') + (!r.draft && Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
       '<td><input class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
-      '<td><button type="button" class="pr-type-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Type"><span class="pr-type-val"></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button></td>' +
+      '<td><button type="button" class="pr-type-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Type"><span class="pr-type-val"></span></button></td>' +
       '<td><input class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="autoship_rate" inputmode="text" placeholder="%" value="' + prFmt.rate(r.autoship_rate) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
-      '<td><button type="button" class="pr-stack-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Payment Stack"><span class="pr-stack-val"></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button></td>' +
+      '<td><button type="button" class="pr-stack-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Payment Stack"><span class="pr-stack-val"></span></button></td>' +
       '<td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
       '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
     // The Payment Stack button: the stack in use; "Select stack" when the merchant has some but none is picked; and "+ New Stack"
@@ -13522,7 +13538,7 @@
   // edit that stack, and "+ New Stack" last. Opens under its button like the Order Status menu.
   let stMenu = null;
   const PENCIL_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/><path d="M9.5 4 12 6.5"/></svg>';
-  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn, .pr-type-btn')) closeStackMenu(); };
+  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn, .pr-type-btn')) { if (stMenu._pinned && e.button !== 0) return; closeStackMenu(); } };
   const stMenuOnKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); closeStackMenu(); } };
   function closeStackMenu() {
     if (stMenu) { stMenu.remove(); stMenu = null; }
@@ -13796,12 +13812,12 @@
       document.removeEventListener('mousedown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
     }
-    const onDown = (e) => { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) close(); };
+    const onDown = (e) => { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) { if (pop._pinned && e.button !== 0) return; close(); } };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
     // leaving closes it after a beat -- unless a search is typed in (then it stays until you click away or press Escape)
     const scheduleClose = () => {
       cancelClose();
-      closeTimer = setTimeout(() => { closeTimer = null; if (pop && !pop.querySelector('.inv-picker-search').value.trim()) close(); }, 250);
+      closeTimer = setTimeout(() => { closeTimer = null; if (pop && !pop._pinned && !pop.querySelector('.inv-picker-search').value.trim()) close(); }, 250);
     };
     function open() {
       cancelClose();
@@ -13860,6 +13876,7 @@
       document.addEventListener('keydown', onKey, true);
       input.focus();
     }
+    btn.addEventListener('contextmenu', () => { if (pop) { pop._pinned = true; pop.classList.add('is-pinned'); } }); // (right-clicking its button pins it too)
     btn.addEventListener('mouseenter', open);
     btn.addEventListener('mouseleave', scheduleClose);
     btn.addEventListener('click', () => { open(); pop?.querySelector('.inv-picker-search')?.focus(); }); // (touch: a tap opens it; it never toggles shut under a hovering mouse)

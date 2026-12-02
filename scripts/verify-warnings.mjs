@@ -1692,6 +1692,23 @@ try {
     await pp.mouse.move(60, 700, { steps: 6 });
     await pp.waitForTimeout(500);
     check('...after which hover menus close on leave again', !(await menuOpen()));
+    // the Order Status dropdown pins the same way
+    await pp.mouse.move(60, 700, { steps: 4 });
+    await pp.waitForTimeout(400);
+    const stageBtn = pp.locator('.shipment[data-id="o_pin"] .ship-stage-select');
+    if (await stageBtn.isVisible()) {
+      await stageBtn.hover();
+      await pp.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
+      const sb = await pp.locator('.ship-ctx-menu').boundingBox();
+      await pp.mouse.move(sb.x + sb.width / 2, sb.y + 14, { steps: 4 });
+      await pp.mouse.click(sb.x + sb.width / 2, sb.y + 14, { button: 'right' });
+      await pp.mouse.move(60, 700, { steps: 6 });
+      await pp.waitForTimeout(700);
+      check('Order Status dropdown: right-clicking it pins it open after the pointer leaves', await menuOpen());
+      await pp.mouse.click(60, 700);
+      await pp.waitForTimeout(300);
+      check('...and a click off it closes it', !(await menuOpen()));
+    } else check('Order Status dropdown is on screen for the pin check', false);
     check('Pinned menu: no page errors', errs.length === 0, JSON.stringify(errs));
     await pc.close();
   }
