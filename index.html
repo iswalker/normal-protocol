@@ -9091,7 +9091,12 @@
       const shipEl = act.closest('.shipment');
       const body = shipEl.querySelector('.ship-body');
       const shipName = (STATE.shipmentData[shipEl.dataset.id]?.name || '').trim();
-      showItemPicker(act, (id) => { const c = el(cardHTML(id)); body.prepend(c); finishAdd(c); }, shipName || null);
+      showItemPicker(act, (id) => {
+        // the price starts as the item's price-record subtotal when that record is from this order's merchant (see defaultItemPrice)
+        const d = window.InventoryWriter?.defaultItemPrice?.(STATE.cardData[id]?.name, shipName);
+        if (d != null && d > 0 && STATE.cardData[id]) STATE.cardData[id].price = d;
+        const c = el(cardHTML(id)); body.prepend(c); finishAdd(c);
+      }, shipName || null);
       return;
     }
     if (a === 'add-ship') {
@@ -13271,13 +13276,30 @@
       .map((l) => ((l.percent != null ? fmtPct(l.percent) + '% ' : '') + (l.name || '').trim()).trim());
     return parts.length ? fmtPct(stackTotalPct(s)) + '%: ' + parts.join(' + ') : '';
   }
-  function stackNet(base, s) {
-    const layers = (s && s.layers) || [];
-    const sub = layers.filter((l) => l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
-    const post = layers.filter((l) => !l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
-    const subtotal = Math.max(0, base * (1 - sub / 100));
-    return Math.max(0, subtotal * (1 - post / 100));
+  // the price after the ticked (subtotal) layers only
+  function stackSubtotal(base, s) {
+    const sub = ((s && s.layers) || []).filter((l) => l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
+    return Math.max(0, base * (1 - sub / 100));
   }
+  function stackNet(base, s) {
+    const post = ((s && s.layers) || []).filter((l) => !l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
+    return Math.max(0, stackSubtotal(base, s) * (1 - post / 100));
+  }
+  // What a NEW item on the board starts with as its Price / bottle: the SUBTOTAL of the price record the item is costed from
+  // (its lowest price less the subtotal layers of its Payment Stack, not the post-subtotal ones), per bottle of the pack --
+  // but only when that record's merchant is the order the item is being added to. null = no default (leave it blank).
+  function defaultItemPrice(itemName, orderName) {
+    const meta = (window._INV_ITEM_MAP || {})[merchKey(itemName)];
+    const rec = selectedRecord(meta);
+    if (!rec || !merchKey(rec.merchant) || merchKey(rec.merchant) !== merchKey(orderName)) return null;
+    const base = recBestPrice(rec);
+    if (base == null) return null;
+    const s = stackById(rec.payment_stack_id);
+    const sub = s ? stackSubtotal(base, s) : base;
+    const pack = Number(rec.pack_count) > 0 ? Number(rec.pack_count) : 1;
+    return Math.round((sub / pack) * 100) / 100;
+  }
+  if (window.InventoryWriter) window.InventoryWriter.defaultItemPrice = defaultItemPrice; // (the board asks for it when an item is added)
   // what the record really costs: its lowest price, less its Payment Stack (if it has one)
   function recNetPrice(r) {
     const b = recBestPrice(r);

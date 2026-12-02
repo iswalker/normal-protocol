@@ -135,8 +135,14 @@ const base = 'http://localhost:' + server.address().port + '/';
 const d = new Date(); const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ORDERS = {
   months: [{ month: MON[d.getMonth()], year: d.getFullYear(), position: 1 }],
-  orders: [{ order_id: 'o1', month: MON[d.getMonth()], year: d.getFullYear(), merchant: 'Alpha', position: 1, status: 'Staged', notes: null }],
-  items: [{ order_item_id: 'i1', order_id: 'o1', month: MON[d.getMonth()], year: d.getFullYear(), block_position: 1, item_position: 1, supplement: 'Omega 3', price_per_bottle: 10, order_qty_bottles: 1, include_in_total: true, notes: null }],
+  orders: [
+    { order_id: 'o1', month: MON[d.getMonth()], year: d.getFullYear(), merchant: 'Alpha', position: 1, status: 'Staged', notes: null },
+    { order_id: 'o2', month: MON[d.getMonth()], year: d.getFullYear(), merchant: 'Amazon', position: 2, status: 'Staged', notes: null },
+  ],
+  items: [
+    { order_item_id: 'i1', order_id: 'o1', month: MON[d.getMonth()], year: d.getFullYear(), block_position: 1, item_position: 1, supplement: 'Omega 3', price_per_bottle: 10, order_qty_bottles: 1, include_in_total: true, notes: null },
+    { order_item_id: 'i2', order_id: 'o2', month: MON[d.getMonth()], year: d.getFullYear(), block_position: 2, item_position: 1, supplement: 'Filler', price_per_bottle: 5, order_qty_bottles: 1, include_in_total: true, notes: null },
+  ],
 };
 await call(inventoryItems, 'Post', '', { name: 'Omega 3', bottle_size: 100, daily_dose: 2 });
 const itemId = (await call(inventoryItems, 'Get')).body[0].id;
@@ -328,6 +334,34 @@ try {
   check('Deleting a stack that a record uses puts that record back on the plain price', turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c === 0 && dbRecs()[0].payment_stack_id === null && (await page.locator('.st-card[data-draft]').count()) === 1 && (await mrow.locator('.pr-monthly').textContent()) === '$120.00');
   await page.keyboard.press('Escape');
   await page.locator('#pr-done').click();
+  // ── a new item's price starts as the subtotal of the price record it is costed from (when the record's merchant is the order's) ──
+  await page.locator('#inv-modal-close').click();
+  await page.waitForTimeout(400);
+  // the Amazon record: a 3-pack for $300 with a 10% sale (subtotal) + 4% loyalty (after the subtotal): subtotal $270 = $90 a bottle
+  const amzRec = dbRecs()[0];
+  turso.db.prepare('UPDATE price_records SET price = 300, pack_count = 3 WHERE id = ?').run(amzRec.id);
+  const stk = await call(paymentStacks, 'Post', '', { merchant: 'Amazon', layers: [{ name: 'sale', percent: 10, affects_subtotal: 1 }, { name: 'loyalty', percent: 4, affects_subtotal: 0 }] });
+  await call(priceRecords, 'Patch', 'id=' + amzRec.id, { payment_stack_id: stk.body.id });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.shipment[data-id="o2"] .card[data-id="i2"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1500);
+  const addItem = async (shipId, name) => {
+    const before = await page.evaluate((s) => [...document.querySelectorAll('.shipment[data-id="' + s + '"] .card[data-id]')].map((c) => c.dataset.id), shipId);
+    await page.locator('.shipment[data-id="' + shipId + '"] [data-act="add-card-ship"]').click();
+    await page.locator('.inv-picker-search').last().fill(name);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    return page.evaluate(({ s, before }) => { const c = [...document.querySelectorAll('.shipment[data-id="' + s + '"] .card[data-id]')].find((x) => !before.includes(x.dataset.id)); return c ? c.querySelector('input[data-field="price"]').value : null; }, { s: shipId, before });
+  };
+  check('A new item in an order from the price record\'s merchant starts at the record\'s subtotal per bottle ($300 - 10% = $270, / 3 = 90)', (await addItem('o2', 'Omega 3')) === '90', 'got ' + await page.evaluate(() => document.querySelector('.shipment[data-id="o2"] input[data-field="price"]').value));
+  check('...in an order from another merchant, the price stays blank', (await addItem('o1', 'Omega 3')) === '');
+  // no stack: the lowest price (autoship if lower) per bottle
+  await call(priceRecords, 'Patch', 'id=' + amzRec.id, { payment_stack_id: null, autoship_price: 240, autoship_rate: 20 });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.shipment[data-id="o2"] .card[data-id="i2"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1500);
+  check('With no stack it is the lowest price per bottle (autoship $240 / 3 = 80)', (await addItem('o2', 'Omega 3')) === '80');
+  check('An item with no price record in use starts blank (as before)', (await addItem('o2', 'Filler')) === '');
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {
