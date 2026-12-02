@@ -572,24 +572,26 @@
     /* ── Inventory column widths (px) — edit these to resize columns ──────
        Cells clip with ellipsis; headers still wrap freely.
        Cols map 1-to-1 with <col> elements in <colgroup> below.          */
-    #inv-table col.ci-item     { width: 146px; }
-    #inv-table col.ci-sb       { width:  66px; }
-    #inv-table col.ci-runout   { width: 150px; }
-    #inv-table col.ci-nextorder { width: 84px; }
-    #inv-table col.ci-bottles  { width:  116px; }
-    #inv-table col.ci-onhand   { width:  66px; }
-    #inv-table col.ci-bs       { width:  78px; }
-    #inv-table col.ci-dose     { width:  74px; }
-    #inv-table col.ci-lasts    { width:  66px; }
-    #inv-table col.ci-reset    { width:  70px; }
-    #inv-table col.ci-annual   { width: 100px; }
-    #inv-table col.ci-offcycle { width: 92px; }
-    #inv-table col.ci-anyday   { width: 90px; }
-    #inv-table col.ci-monthly  { width:  88px; }
-    #inv-table col.ci-del      { width:  32px; }
+    #inv-table col.ci-item     { width: 11.08%; }
+    #inv-table col.ci-sb       { width:  5.01%; }
+    #inv-table col.ci-runout   { width: 11.38%; }
+    #inv-table col.ci-nextorder { width: 6.37%; }
+    #inv-table col.ci-bottles  { width:  8.8%; }
+    #inv-table col.ci-onhand   { width:  5.01%; }
+    #inv-table col.ci-bs       { width:  5.92%; }
+    #inv-table col.ci-dose     { width:  5.61%; }
+    #inv-table col.ci-lasts    { width:  5.01%; }
+    #inv-table col.ci-reset    { width:  5.31%; }
+    #inv-table col.ci-annual   { width: 7.59%; }
+    #inv-table col.ci-offcycle { width: 6.98%; }
+    #inv-table col.ci-anyday   { width: 6.83%; }
+    #inv-table col.ci-monthly  { width:  6.68%; }
+    #inv-table col.ci-del      { width:  2.43%; }
     /* ─────────────────────────────────────────────────────────────────── */
 
-    #inv-table { table-layout: fixed; }
+    /* (the widths above are shares of the table, not pixels: the table shrinks with the window instead of getting a sideways scrollbar,
+       down to its min-width) */
+    #inv-table { table-layout: fixed; width: 100%; min-width: 1060px; }
     #inv-table thead { position: sticky; top: 0; z-index: 10; }
     #inv-table thead th { background: var(--cream); }
 
@@ -669,8 +671,10 @@
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
     .inv-card-val.inv-monthly { cursor: pointer; }
     /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
-    .scan-overlay > .scan-modal.pr-modal { width: fit-content; min-width: min(720px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
-    .pr-modal .pr-note { width: 0; min-width: 100%; } /* (wraps to the table's width instead of stretching the window) */
+    /* The window never scrolls itself (a scrollbar of its own would take width from content it was sized to fit -- and show a sideways
+       bar, with square corners, along its bottom edge): only the table's own box scrolls, vertically, and reserves room for its bar. */
+    .scan-overlay > .scan-modal.pr-modal { width: fit-content; min-width: min(720px, calc(100vw - 24px)); max-width: calc(100vw - 24px); display: flex; flex-direction: column; overflow: hidden; }
+    .pr-modal .pr-note { width: 0; min-width: 100%; margin: 0 0 10px; padding: 0 2px; box-sizing: border-box; } /* (wraps to the table's width instead of stretching the window) */
     /* the Payment Stack picker: a button that opens a small menu like the Order Status one (.ship-ctx-menu) */
     .pr-stack-btn {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 210px; box-sizing: border-box; text-align: left;
@@ -708,7 +712,7 @@
     }
     .inv-card-val.inv-monthly.is-calc { position: relative; color: transparent; display: inline-block; min-width: 40px; }
     .scan-overlay > .scan-modal.st-modal { width: min(1020px, calc(100vw - 24px)); max-width: none; }
-    .st-list { display: flex; flex-direction: column; gap: 12px; max-height: min(56vh, 480px); overflow: auto; margin-bottom: 4px; }
+    .st-list { display: flex; flex-direction: column; gap: 12px; max-height: min(56vh, 480px); overflow: auto; scrollbar-gutter: stable; margin-bottom: 4px; }
     .st-card { border: 1.5px solid var(--ink-12); border-radius: 9px; padding: 8px 10px 10px; background: #fff; }
     .st-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
     .st-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -733,7 +737,8 @@
     .st-addlayer { background: none; border: none; cursor: pointer; font: inherit; font-size: 12px; color: #3f8f87; padding: 2px 2px; }
     @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
-    .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
+    .pr-scroll { overflow: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; }
+    .pr-modal > * { flex: none; } .pr-modal > .pr-scroll { flex: 1 1 auto; }
     .pr-table { width: 1268px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
     .pr-table th:nth-child(1) { width: 34px; } .pr-table th:nth-child(2) { width: 150px; } .pr-table th:nth-child(3) { width: 122px; }
     .pr-table th:nth-child(4), .pr-table th:nth-child(6) { width: 92px; } .pr-table th:nth-child(5), .pr-table th:nth-child(7), .pr-table th:nth-child(8) { width: 84px; }

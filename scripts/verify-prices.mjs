@@ -769,6 +769,27 @@ try {
   check('(the duplicate can be deleted again)', znRecs().length === rowsBefore && (await page.locator('#pr-body tr').count()) === rowsBefore);
   await page.locator('#pr-done').click();
   await page.waitForTimeout(250);
+  // ── no sideways scrollbar on the Price Records window, even once the list is long enough to scroll vertically ──
+  const extra = [];
+  for (let n = 0; n < 20; n++) extra.push((await call(priceRecords, 'Post', '', { item_id: zn.id, merchant: 'Many ' + n, price: 10 + n, bottle_size: 60 })).body.id);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(350);
+  const geo = (w) => page.evaluate(() => { const m = document.querySelector('.pr-modal'), s = document.querySelector('.pr-scroll'), cs = getComputedStyle(m); return { rows: document.querySelectorAll('#pr-body tr').length, scrollOverX: s.scrollWidth - s.clientWidth, scrollOverY: s.scrollHeight - s.clientHeight, modalOverX: m.scrollWidth - m.clientWidth, modalW: Math.round(m.getBoundingClientRect().width), vw: innerWidth, radius: cs.borderBottomLeftRadius + '/' + cs.borderBottomRightRadius, bottomOverflow: cs.overflowX + '/' + cs.overflowY }; });
+  const g1600 = await geo();
+  check('A long list of price records (it scrolls vertically) still has no sideways scrollbar: the window is as wide as it needs, with room for the vertical bar', g1600.rows >= 20 && g1600.scrollOverY > 0 && g1600.scrollOverX <= 0 && g1600.modalOverX <= 0 && g1600.modalW < g1600.vw - 24, JSON.stringify(g1600));
+  check('...and the window keeps all four rounded corners', /^(?!0px)[0-9.]+px\/[0-9.]+px$/.test(g1600.radius), g1600.radius);
+  await page.setViewportSize({ width: 1366, height: 900 }); await page.waitForTimeout(300);
+  const g1366 = await geo();
+  check('(also at 1366 wide)', g1366.scrollOverX <= 0 && g1366.modalOverX <= 0, JSON.stringify(g1366));
+  await page.setViewportSize({ width: 1600, height: 900 }); await page.waitForTimeout(200);
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
+  for (const id of extra) await call(priceRecords, 'Delete', 'id=' + id);
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {
