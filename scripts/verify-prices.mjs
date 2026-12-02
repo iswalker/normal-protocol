@@ -248,6 +248,7 @@ try {
   await page.locator('#pr-done').click(); await page.waitForTimeout(250);
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(200); // (the window focuses its first field shortly after opening)
   const srow = page.locator('#pr-body tr').first();
   await srow.locator('[data-f="price"]').fill('100'); await srow.locator('[data-f="price"]').press('Enter');
   await srow.locator('.pr-radio').click();
