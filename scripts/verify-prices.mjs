@@ -704,6 +704,30 @@ try {
   check('Removing the excluded item (its x) brings the layer back for it: both $24.00 again', (await page.locator('.st-chip').count()) === 0 && (await mon('magnesium').textContent()).trim() === '$24.00' && (await mon('zinc').textContent()).trim() === '$24.00');
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
+  // ── several blank layers can be added in a row, and filled in any order ──
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  await page.locator('.st-picker .st-pick-opt', { hasText: 'test' }).click();
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const addL = page.locator('.st-addlayer');
+  await addL.click(); await addL.click(); await addL.click();
+  check('"+ Layer" can be clicked again and again: three blank layers are added without typing anything in the last', (await page.locator('.st-row').count()) === 4 && (await page.locator('.st-row[data-draft]').count()) === 3);
+  const layersDb = () => turso.db.prepare("SELECT name FROM stack_layers WHERE stack_id = ? ORDER BY sort_order, id").all(smallId).map((r) => r.name).join(',');
+  const third = page.locator('.st-row').nth(3), second = page.locator('.st-row').nth(2);
+  await third.locator('.st-name').fill('c'); await third.locator('.st-pct').fill('5'); await third.locator('.st-pct').press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.st-row[data-draft]').length === 2);
+  await second.locator('.st-name').fill('b'); await second.locator('.st-pct').fill('3'); await second.locator('.st-pct').press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.st-row[data-draft]').length === 1);
+  await page.waitForTimeout(500);
+  check('They can be filled in any order: they are saved in the order they sit in on screen (test, b, c)', layersDb() === 'test,b,c' && (await page.locator('.st-text').first().textContent()).includes('3% b + 5% c'), layersDb() + ' | ' + (await page.locator('.st-text').first().textContent()));
+  await page.locator('.st-row').nth(1).locator('.st-x').click(); // the blank one
+  await page.locator('.st-row').nth(1).locator('.st-x').click(); // b
+  await page.locator('.st-row').nth(1).locator('.st-x').click(); // c
+  await page.waitForTimeout(400);
+  check('(cleaned up: a blank layer can be removed, and the saved ones deleted)', layersDb() === 'test' && (await page.locator('.st-row').count()) === 1);
+  await page.locator('#st-done').click();
+  await page.waitForTimeout(250);
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {

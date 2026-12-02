@@ -13737,6 +13737,21 @@
       '<div class="st-layers">' + ((s.layers && s.layers.length) ? s.layers : [blankLayer()]).map(layerHtml).join('') + '</div>' +
       '<button type="button" class="st-addlayer">+ Layer</button></div>';
     const stackOfCard = (card) => stacksAll().find((s) => Number(s.id) === Number(card.dataset.id));
+    // The saved order follows the order on screen: used after a drag, and after a blank layer is filled in (several can be added
+    // at once and filled in any order, so the order they get saved in need not be the order they sit in)
+    const applyDomOrder = (card) => {
+      const s = stackOfCard(card); if (!s) return;
+      const ids = [...card.querySelectorAll('.st-layers .st-row:not([data-draft])')].map((r) => Number(r.dataset.id));
+      const byId = new Map(s.layers.map((l) => [Number(l.id), l]));
+      const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+      if (ordered.length !== s.layers.length) return;
+      s.layers = ordered;
+      ordered.forEach((l, i) => {
+        if (Number(l.sort_order) === i + 1) return;
+        l.sort_order = i + 1;
+        send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', { sort_order: i + 1 }).catch((err) => console.error('Layer order save failed:', err));
+      });
+    };
     // Layers are re-ordered by dragging their grip; the new order is what gets saved (and what the stack's text reads)
     const initSort = (card) => {
       const box = card.querySelector('.st-layers');
@@ -13744,20 +13759,7 @@
       box._sortable = new Sortable(box, {
         animation: 150, handle: '.st-grip', draggable: '.st-row:not([data-draft])',
         forceFallback: true, fallbackOnBody: true, ghostClass: 'st-ghost', chosenClass: 'st-chosen', dragClass: 'st-dragging',
-        onEnd: () => {
-          const s = stackOfCard(card); if (!s) return;
-          const ids = [...box.querySelectorAll('.st-row:not([data-draft])')].map((r) => Number(r.dataset.id));
-          const byId = new Map(s.layers.map((l) => [Number(l.id), l]));
-          const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
-          if (ordered.length !== s.layers.length) return;
-          s.layers = ordered;
-          ordered.forEach((l, i) => {
-            if (Number(l.sort_order) === i + 1) return;
-            l.sort_order = i + 1;
-            send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', { sort_order: i + 1 }).catch((err) => console.error('Layer order save failed:', err));
-          });
-          paintText(card); changed();
-        },
+        onEnd: () => { applyDomOrder(card); paintText(card); changed(); },
       });
     };
     const render = () => {
@@ -13826,6 +13828,7 @@
             if (!row._making) row._making = send('/api/stack-layers', 'POST', { stack_id: Number(card.dataset.id), ...vals }).then((j) => {
               stackOfCard(card).layers.push({ id: j.id, stack_id: Number(card.dataset.id), sort_order: j.sort_order || 0, ...vals });
               row.dataset.id = j.id; delete row.dataset.draft;
+              applyDomOrder(card);
             }).finally(() => { row._making = null; });
             await row._making;
           }
@@ -13848,16 +13851,15 @@
     list.onclick = async (e) => {
       const card = e.target.closest('.st-card'); if (!card) return;
       if (e.target.closest('.st-addlayer')) {
-        if (card.dataset.draft) { card.querySelector('.st-pct').focus(); return; } // (type in the first layer to create the stack)
-        const existing = card.querySelector('.st-row[data-draft]');
-        if (existing) { existing.querySelector('.st-pct').focus(); return; }
+        // (blank layers are only saved once something is typed in them, so any number can be added up front)
         card.querySelector('.st-layers').insertAdjacentHTML('beforeend', layerHtml(blankLayer()));
-        card.querySelector('.st-row[data-draft] .st-pct').focus();
+        const rows = card.querySelectorAll('.st-row'), nr = rows[rows.length - 1];
+        paintChips(nr); nr.querySelector('.st-pct').focus();
         return;
       }
       if (e.target.closest('.st-x')) {
         const row = e.target.closest('.st-row');
-        if (row.dataset.draft) { if (!card.dataset.draft) row.remove(); else { row.querySelector('.st-name').value = ''; row.querySelector('.st-pct').value = ''; row.querySelector('.st-sub').checked = false; } return; }
+        if (row.dataset.draft) { if (!card.dataset.draft || card.querySelectorAll('.st-row').length > 1) row.remove(); else { row.querySelector('.st-name').value = ''; row.querySelector('.st-pct').value = ''; row.querySelector('.st-sub').checked = false; } return; }
         const l = layerOfRow(row), s = stackOfCard(card); if (!l || !s) return;
         s.layers.splice(s.layers.indexOf(l), 1);
         row.remove();
