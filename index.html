@@ -673,6 +673,18 @@
     @media (hover: hover) { .pr-sm-edit:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
     .pr-sm-new { color: #3f8f87; font-weight: 500; border-top: 1px solid var(--ink-12); margin-top: 3px; padding-top: 7px; }
     .pr-sm-new:first-child { border-top: 0; margin-top: 0; padding-top: 5px; }
+    /* the header's Payment Stacks list: a search box over one line per stack, "Merchant | total%: layers" */
+    .st-picker .inv-picker-list { max-height: min(60vh, 420px); }
+    .inv-picker-opt.st-pick-opt { display: block; white-space: normal; line-height: 1.4; }
+    .st-pick-opt .stp-m { font-weight: 600; }
+    .st-pick-opt .stp-t { color: var(--ink-60); }
+    /* a stack being saved: the Monthly Cost of the items using it shows the same spinner as a board Run-Out after a Dose / Day edit */
+    #inv-table td.inv-monthly.is-calc { position: relative; color: transparent; }
+    #inv-table td.inv-monthly.is-calc::after, .inv-card-val.inv-monthly.is-calc::after {
+      content: ''; position: absolute; right: 14px; top: 50%; width: 13px; height: 13px; margin-top: -7px;
+      border: 2px solid #d3dcde; border-top-color: var(--teal); border-radius: 50%; animation: inv-spin .7s linear infinite;
+    }
+    .inv-card-val.inv-monthly.is-calc { position: relative; color: transparent; display: inline-block; min-width: 40px; }
     .scan-overlay > .scan-modal.st-modal { width: min(720px, calc(100vw - 24px)); max-width: none; }
     .st-list { display: flex; flex-direction: column; gap: 12px; max-height: min(56vh, 480px); overflow: auto; margin-bottom: 4px; }
     .st-card { border: 1.5px solid var(--ink-12); border-radius: 9px; padding: 8px 10px 10px; background: #fff; }
@@ -2639,7 +2651,7 @@
          month-head/ship-head above. */
       .inv-modal-head { flex-wrap: wrap; row-gap: 8px; }
       .inv-cost-metrics { order: 3; flex-basis: 100%; justify-content: center; margin: 0; }
-      .inv-modal-close, .inv-modal-head #inv-scan-btn { order: 2; }
+      .inv-modal-close, .inv-modal-head #inv-scan-btn, .inv-modal-head #inv-stacks-btn { order: 2; }
       /* The Inventory window never scrolls sideways on a phone -- vertical only. */
       .inv-modal-ov, .inv-modal, .inv-modal-body { overflow-x: hidden; max-width: 100%; touch-action: pan-y pinch-zoom; }
       .inv-modal-ov { overflow: hidden; }
@@ -2898,6 +2910,7 @@
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items tracked via Separate Budget"><span class="inv-metric-amt" id="inv-cost-household">$0.00</span><span class="inv-metric-sub">Household</span></div>
     </div>
     <button class="inv-scan-btn" id="inv-scan-btn" title="Scan a barcode to update inventory"><svg width="16" height="16" viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true" style="vertical-align:middle;margin-right:5px"><path d="m225 637.5h-150v-75h1050v75h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75zm-112.5-262.5h-75v-187.5c0-62.109 50.391-112.5 112.5-112.5h187.5v75h-187.5c-20.719 0-37.5 16.781-37.5 37.5zm1050 0h-75v-187.5c0-20.719-16.781-37.5-37.5-37.5h-187.5v-75h187.5c62.109 0 112.5 50.391 112.5 112.5zm-300 750v-75h187.5c9.9375 0 19.5-3.9375 26.531-10.969s10.969-16.594 10.969-26.531v-187.5h75v187.5c0 29.859-11.859 58.453-32.953 79.547s-49.688 32.953-79.547 32.953zm-825-300h75v187.5c0 9.9375 3.9375 19.5 10.969 26.531s16.594 10.969 26.531 10.969h187.5v75h-187.5c-29.859 0-58.453-11.859-79.547-32.953s-32.953-49.688-32.953-79.547zm937.5-337.5h-75v-187.5h75zm-675 0h-75v-187.5h75zm225 0h-75v-187.5h75zm225 0h-75v-187.5h75z" fill-rule="evenodd"/></svg> Scan</button>
+    <button type="button" class="inv-scan-btn" id="inv-stacks-btn" aria-haspopup="listbox" aria-expanded="false" title="Every payment stack, across merchants -- hover to browse, click one to edit it for every item that uses it">Payment Stacks <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;margin-left:3px"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button>
     <button class="inv-modal-close" id="inv-modal-close" title="Close" aria-label="Close">&times;</button>
     <div class="inv-head-break"></div>
   </div>
@@ -13659,6 +13672,8 @@
       const inp = e.target.closest('.st-name, .st-pct, .st-sub'); if (!inp) return;
       const row = inp.closest('.st-row'), card = inp.closest('.st-card');
       const vals = readRow(row);
+      const busyId = card.dataset.draft ? null : Number(card.dataset.id); // (a saved stack: its items' Monthly Cost shows a spinner meanwhile)
+      if (busyId) setStackBusy(busyId, true);
       try {
         if (card.dataset.draft || row.dataset.draft) {
           if (!vals.name && vals.percent == null) return; // (nothing real entered yet: a lone tick creates nothing)
@@ -13691,6 +13706,7 @@
         if (inp.classList.contains('st-pct')) inp.value = vals.percent == null ? '' : fmtPct(vals.percent);
         paintText(card); changed();
       } catch (err) { console.error('Stack save failed:', err); }
+      finally { if (busyId) setStackBusy(busyId, false); }
     };
     list.onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.st-name, .st-pct')) { e.preventDefault(); e.target.blur(); } };
     list.onclick = async (e) => {
@@ -13711,7 +13727,8 @@
         row.remove();
         if (!card.querySelector('.st-row')) card.querySelector('.st-layers').insertAdjacentHTML('beforeend', layerHtml(blankLayer()));
         paintText(card); changed();
-        fetch('/api/stack-layers?id=' + encodeURIComponent(l.id), { method: 'DELETE' }).catch((err) => console.error('Layer delete failed:', err));
+        setStackBusy(s.id, true);
+        fetch('/api/stack-layers?id=' + encodeURIComponent(l.id), { method: 'DELETE' }).catch((err) => console.error('Layer delete failed:', err)).finally(() => setStackBusy(s.id, false));
         return;
       }
       if (e.target.closest('.st-delstack')) {
@@ -13735,6 +13752,118 @@
     stOv.style.display = 'flex';
     setTimeout(() => list.querySelector('.st-name')?.focus(), 40);
   }
+
+  // ── Payment Stacks dropdown (Inventory header) ───────────────────────────
+  // Every stack, whichever merchant, as "Merchant | 48.02%: 10% super sale + ..." -- merchants A-Z, then the biggest total first.
+  // Opens on hover (like the Order Status menu) with its search box focused; clicking a stack opens its edit window. Editing a
+  // stack there changes it for every price record (and so every item) that uses it, in one go.
+  const stackSortKey = (s) => [merchKey(s.merchant), -stackTotalPct(s)];
+  const sortedStacks = () => [...stacksAll()].sort((a, b) => {
+    const ka = stackSortKey(a), kb = stackSortKey(b);
+    return ka[0].localeCompare(kb[0], undefined, { numeric: true }) || ka[1] - kb[1] || Number(a.id) - Number(b.id);
+  });
+  const stackLine = (s) => (s.merchant || '') + ' | ' + (stackText(s) || '(empty stack)');
+
+  // Monthly Cost cells of the items whose price record in use has this stack show a spinner while a change to it is being saved
+  // (the same spinner the board's Run-Out figures get after a Dose / Day edit)
+  const stackBusy = new Map(); // stack id -> { n, keys }
+  function setStackBusy(stackId, on) {
+    if (stackId == null) return;
+    let e = stackBusy.get(Number(stackId));
+    if (on) {
+      if (!e) { e = { n: 0, keys: [] }; stackBusy.set(Number(stackId), e); }
+      e.n++;
+      const itemMap = window._INV_ITEM_MAP || {};
+      e.keys = Object.keys(itemMap).filter((k) => { const r = selectedRecord(itemMap[k]); return r && Number(r.payment_stack_id) === Number(stackId); });
+      e.keys.forEach((k) => document.querySelectorAll('.inv-monthly[data-key="' + k.replace(/"/g, '\\"') + '"]').forEach((c) => c.classList.add('is-calc')));
+    } else if (e) {
+      if (--e.n > 0) return;
+      stackBusy.delete(Number(stackId));
+      e.keys.forEach((k) => { refreshPriceCells(k); document.querySelectorAll('.inv-monthly[data-key="' + k.replace(/"/g, '\\"') + '"]').forEach((c) => c.classList.remove('is-calc')); });
+    }
+  }
+
+  (function initStacksDropdown() {
+    const btn = document.getElementById('inv-stacks-btn');
+    if (!btn) return;
+    let pop = null, closeTimer = null;
+    const cancelClose = () => { if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; } };
+    const isOpen = () => !!pop;
+    function close() {
+      cancelClose();
+      if (pop) { pop.remove(); pop = null; }
+      btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    }
+    const onDown = (e) => { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) close(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
+    // leaving closes it after a beat -- unless a search is typed in (then it stays until you click away or press Escape)
+    const scheduleClose = () => {
+      cancelClose();
+      closeTimer = setTimeout(() => { closeTimer = null; if (pop && !pop.querySelector('.inv-picker-search').value.trim()) close(); }, 250);
+    };
+    function open() {
+      cancelClose();
+      if (pop) return;
+      pop = document.createElement('div');
+      pop.className = 'inv-picker st-picker';
+      pop.innerHTML = '<input class="inv-picker-search" type="text" placeholder="Search payment stacks…" autocomplete="off" aria-label="Search payment stacks"><ul class="inv-picker-list" role="listbox"></ul>';
+      const input = pop.querySelector('.inv-picker-search'), list = pop.querySelector('.inv-picker-list');
+      const render = () => {
+        const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const all = sortedStacks();
+        const shown = all.filter((s) => { const line = stackLine(s).toLowerCase(); return words.every((w) => line.includes(w)); });
+        list.innerHTML = '';
+        shown.forEach((s) => {
+          const li = document.createElement('li');
+          li.className = 'inv-picker-opt st-pick-opt'; li.tabIndex = 0; li.dataset.id = s.id; li.setAttribute('role', 'option');
+          const m = document.createElement('span'); m.className = 'stp-m'; m.textContent = s.merchant || '';
+          const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + (stackText(s) || '(empty stack)');
+          li.append(m, t);
+          list.appendChild(li);
+        });
+        if (!shown.length) {
+          const li = document.createElement('li');
+          li.className = 'inv-picker-empty';
+          li.textContent = all.length ? 'No stacks match' : 'No payment stacks yet — make one from an item’s price record';
+          list.appendChild(li);
+        }
+      };
+      const choose = (li) => {
+        const s = stacksAll().find((x) => Number(x.id) === Number(li && li.dataset.id)); if (!s) return;
+        close();
+        openStackModal(s.merchant, refreshAllPriceCells, undefined, { stackId: s.id });
+      };
+      input.addEventListener('input', render);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); choose(list.querySelector('.inv-picker-opt')); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); list.querySelector('.inv-picker-opt')?.focus(); }
+      });
+      list.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(e.target.closest('.inv-picker-opt')); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); const p = e.target.previousElementSibling; if (p) p.focus(); else input.focus(); }
+      });
+      list.addEventListener('click', (e) => choose(e.target.closest('.inv-picker-opt')));
+      pop.addEventListener('mouseenter', cancelClose);
+      pop.addEventListener('mouseleave', scheduleClose);
+      render();
+      document.body.appendChild(pop);
+      const r = btn.getBoundingClientRect();
+      pop.style.position = 'fixed';
+      pop.style.width = Math.min(680, window.innerWidth - 16) + 'px';
+      pop.style.top = (r.bottom + 4) + 'px';
+      pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+      btn.setAttribute('aria-expanded', 'true');
+      document.addEventListener('mousedown', onDown, true);
+      document.addEventListener('keydown', onKey, true);
+      input.focus();
+    }
+    btn.addEventListener('mouseenter', open);
+    btn.addEventListener('mouseleave', scheduleClose);
+    btn.addEventListener('click', () => { open(); pop?.querySelector('.inv-picker-search')?.focus(); }); // (touch: a tap opens it; it never toggles shut under a hovering mouse)
+  })();
 
   function attachEditHandlers(itemMap) {
     const wireContainer = (el) => {

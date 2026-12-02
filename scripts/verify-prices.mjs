@@ -118,6 +118,7 @@ const call = async (mod, method, qs, body) => {
 const ROUTES = {
   '/api/inventory-items': inventoryItems, '/api/price-records': priceRecords, '/api/payment-stacks': paymentStacks, '/api/stack-layers': stackLayers, '/api/meta': meta,
 };
+let layerDelayMs = 0; // (a test can slow the saving of stack layers down, to see the spinner)
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
@@ -130,6 +131,7 @@ const server = createServer(async (req, res) => {
     if (ROUTES[url.pathname]) {
       const h = ROUTES[url.pathname]['onRequest' + req.method[0] + req.method.slice(1).toLowerCase()];
       if (!h) { res.writeHead(405); res.end(); return; }
+      if (layerDelayMs && url.pathname === '/api/stack-layers' && req.method === 'PATCH') await new Promise((r) => setTimeout(r, layerDelayMs));
       const r = await h({ env, request: { url: 'http://localhost' + req.url, json: async () => JSON.parse(buf.toString('utf8') || '{}') }, params: {} });
       res.writeHead(r.status, { 'content-type': 'application/json' }); res.end(await r.text()); return;
     }
@@ -528,6 +530,65 @@ try {
   await page.waitForTimeout(1200);
   await openInv();
   check('After a reload the record-fed Off-Cycle column and the hand-keyed ones are as left', (await sup('zinc', 'off_cycle_sale').textContent()).trim() === 'Zeta' && (await sup('zinc', 'annual_sale').textContent()).trim() === 'ManualCo' && (await sup('magnesium', 'anyday').textContent()).trim() === 'Costco');
+  // ── the Payment Stacks dropdown in the Inventory header ──
+  await call(paymentStacks, 'Delete', 'id=' + stk.body.id); // (left over from the new-item test above)
+  const mk = async (merchant, layers) => (await call(paymentStacks, 'Post', '', { merchant, layers })).body.id;
+  const bigId = await mk('Life Extension', [
+    { name: 'super sale', percent: 10, affects_subtotal: 1 }, { name: 'Black Friday', percent: 15, affects_subtotal: 0 }, { name: 'Rakuten', percent: 15, affects_subtotal: 0 },
+    { name: 'loyalty', percent: 4, affects_subtotal: 0 }, { name: 'BofA Offer', percent: 3, affects_subtotal: 0 }, { name: 'Customized Cash', percent: 5.25, affects_subtotal: 0 }]);
+  const smallId = await mk('Life Extension', [{ name: 'test', percent: 10, affects_subtotal: 1 }]);
+  await mk('Amazon', [{ name: 'prime', percent: 5, affects_subtotal: 0 }]);
+  // Zinc's and Magnesium's records both use the small Life Extension stack (30 / 60 x 2 a day x 30 = $30; 50 / 50 x 1 x 30 = $30; less 10% = $27.00 each)
+  const znSel = (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Zinc').price_record_id;
+  await call(priceRecords, 'Patch', 'id=' + znSel, { merchant: 'Life Extension', payment_stack_id: smallId, price: 30, bottle_size: 60 });
+  const mg = (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Magnesium');
+  const mgRec = await call(priceRecords, 'Post', '', { item_id: mg.id, merchant: 'Life Extension', price: 50, bottle_size: 50 });
+  await call(priceRecords, 'Patch', 'id=' + mgRec.body.id, { payment_stack_id: smallId });
+  await call(inventoryItems, 'Patch', 'id=' + mg.id, { price_record_id: mgRec.body.id });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  const mon = (k) => page.locator('#inv-body tr[data-key="' + k + '"] .inv-monthly');
+  check('Setup: two items share the stack, each at $27.00 a month', (await mon('zinc').textContent()).trim() === '$27.00' && (await mon('magnesium').textContent()).trim() === '$27.00', (await mon('zinc').textContent()) + ' ' + (await mon('magnesium').textContent()));
+  const order = await page.evaluate(() => { const b = document.getElementById('inv-stacks-btn'), s = document.getElementById('inv-scan-btn'), c = document.getElementById('inv-modal-close'); return b.getBoundingClientRect().left >= s.getBoundingClientRect().right && b.getBoundingClientRect().right <= c.getBoundingClientRect().left && /Payment Stacks/.test(b.textContent); });
+  check('The header has a "Payment Stacks" button to the right of Scan', order);
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker', { timeout: 3000 });
+  await page.waitForTimeout(100);
+  const rows = await page.locator('.st-picker .st-pick-opt').allTextContents();
+  check('Hovering it (no click) opens the list with its search box focused', rows.length === 3 && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('inv-picker-search'))), JSON.stringify(rows));
+  check('Each line is "Merchant | total%: layers"; merchants A-Z, then the biggest total first', rows[0].startsWith('Amazon | 5%: 5% prime') && rows[1].startsWith('Life Extension | 48.0') && rows[1].includes('10% super sale + 15% Black Friday + 15% Rakuten + 4% loyalty + 3% BofA Offer + 5.25% Customized Cash') && rows[2] === 'Life Extension | 10%: 10% test' && rows.length === 3, JSON.stringify(rows));
+  await page.keyboard.type('amaz');
+  await page.waitForTimeout(150);
+  check('Typing narrows it', (await page.locator('.st-picker .st-pick-opt').count()) === 1 && (await page.locator('.st-picker .st-pick-opt').textContent()).startsWith('Amazon'));
+  await page.keyboard.press('Escape');
+  check('Escape closes it, and leaves Inventory open', !(await page.locator('.st-picker').count()) && (await page.locator('#inv-modal-ov').evaluate((e) => e.classList.contains('open'))));
+  await page.mouse.move(40, 800, { steps: 4 }); // (off the button, so hovering it again is a fresh hover)
+  await page.waitForTimeout(150);
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  await page.mouse.move(40, 800, { steps: 6 });
+  await page.waitForTimeout(500);
+  check('Moving away closes it again (nothing typed)', (await page.locator('.st-picker').count()) === 0);
+  // edit the shared stack: both items follow, with a spinner on their Monthly Cost while it saves
+  layerDelayMs = 900;
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  await page.locator('.st-picker .st-pick-opt', { hasText: '10% test' }).click();
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(200);
+  check('Clicking one opens the edit window for just that stack', (await page.locator('#st-merchant').textContent()) === 'Life Extension' && (await page.locator('.st-card').count()) === 1 && (await page.locator('.st-text').first().textContent()) === '10%: 10% test' && !(await page.locator('.st-picker').count()));
+  await page.locator('.st-pct').first().fill('20'); await page.locator('.st-pct').first().press('Enter');
+  await page.waitForTimeout(250);
+  const spin = await page.evaluate(() => [...document.querySelectorAll('#inv-body td.inv-monthly.is-calc')].map((c) => c.dataset.key).sort().join(','));
+  check('While it saves, the Monthly Cost of the items using that stack (and only those) shows a spinner', spin === 'magnesium,zinc', spin);
+  await page.waitForTimeout(1400);
+  check('...then both items are re-priced in one go: 20% off = $24.00 each', !(await page.evaluate(() => document.querySelectorAll('#inv-body td.inv-monthly.is-calc').length)) && (await mon('zinc').textContent()).trim() === '$24.00' && (await mon('magnesium').textContent()).trim() === '$24.00', (await mon('zinc').textContent()) + ' ' + (await mon('magnesium').textContent()));
+  check('...and it is saved once for all of them', turso.db.prepare("SELECT percent p FROM stack_layers WHERE name = 'test'").get().p === 20 && turso.db.prepare('SELECT COUNT(*) c FROM price_records WHERE payment_stack_id = ?').get(smallId).c === 2);
+  layerDelayMs = 0;
+  await page.locator('#st-done').click();
+  await page.waitForTimeout(250);
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {
