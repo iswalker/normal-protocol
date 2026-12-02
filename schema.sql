@@ -42,4 +42,6 @@ CREATE TABLE IF NOT EXISTS stack_layers (
 );
 CREATE INDEX IF NOT EXISTS idx_stack_layers_stack ON stack_layers(stack_id);
 -- payment_stacks.month (TEXT, '' by default): the Month a stack is associated with ("Black Friday", "Prime Day", "November", ...).
--- stack_layers.excluded_items (TEXT, '[]' by default): JSON array of inventory_items ids this layer does NOT apply to.
+-- stack_layers.excluded_brands (TEXT, '[]' by default): JSON array of Brand names (price_records.brand, case ignored) this layer does NOT apply to.
+--   (stack_layers.excluded_items, the older JSON array of inventory_items ids, is no longer read or written.)
+-- price_records.brand (TEXT, '' by default): the product's Brand (free text), first column of the Price Records window.

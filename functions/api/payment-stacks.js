@@ -61,7 +61,16 @@ export const normExcluded = (v) => {
   if (!Array.isArray(a)) a = [];
   return JSON.stringify([...new Set(a.map(Number).filter((n) => Number.isInteger(n) && n > 0))]);
 };
-const parseExcluded = (c) => { const v = cell(c); if (v == null || v === '') return []; try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(Number) : []; } catch { return []; } };
+// A layer's Excluded Brands: the Brand names (price_records.brand) it does NOT apply to; stored as a JSON array, each name once (case ignored)
+export const normBrands = (v) => {
+  let a = v;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = []; } }
+  if (!Array.isArray(a)) a = [];
+  const seen = new Set(), out = [];
+  a.forEach((x) => { const s = String(x == null ? '' : x).trim(); if (s && !seen.has(s.toLowerCase())) { seen.add(s.toLowerCase()); out.push(s); } });
+  return JSON.stringify(out);
+};
+const parseBrands = (c) => { const v = cell(c); if (v == null || v === '') return []; try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
 // A stack's Months ("Black Friday", "Prime Day", ...): any number, stored comma-separated in the month column
 const splitMonths = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(',')).map((s) => String(s).trim()).filter(Boolean);
 export const normMonths = (v) => [...new Set(splitMonths(v))].join(',');
@@ -76,6 +85,7 @@ export async function ensureStackTables(env) {
     { type: 'close' },
   ]);
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE stack_layers ADD COLUMN excluded_items TEXT NOT NULL DEFAULT '[]'" } }, { type: 'close' }]); } catch { /* already there */ }
+  try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE stack_layers ADD COLUMN excluded_brands TEXT NOT NULL DEFAULT '[]'" } }, { type: 'close' }]); } catch { /* already there */ }
   // the Month (e.g. "Black Friday", "Prime Day", "November") a stack is associated with; '' = none
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE payment_stacks ADD COLUMN month TEXT NOT NULL DEFAULT ''" } }, { type: 'close' }]); } catch { /* already there */ }
   ensured = true;
@@ -84,9 +94,9 @@ export async function ensureStackTables(env) {
 export const toLayer = (row) => ({
   id: Number(cell(row[0])), stack_id: Number(cell(row[1])), name: cell(row[2]) || '',
   percent: num(row[3]), affects_subtotal: Number(cell(row[4])) ? 1 : 0, sort_order: num(row[5]) || 0,
-  excluded_items: parseExcluded(row[6]),
+  excluded_brands: parseBrands(row[6]),
 });
-export const LAYER_SEL = 'SELECT id,stack_id,name,percent,affects_subtotal,sort_order,excluded_items FROM stack_layers';
+export const LAYER_SEL = 'SELECT id,stack_id,name,percent,affects_subtotal,sort_order,excluded_brands FROM stack_layers';
 
 export async function onRequestGet({ env, request }) {
   try {
@@ -131,7 +141,7 @@ export async function onRequestPost({ request, env }) {
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i] || {};
       const lr = await pipeline(env, [
-        { type: 'execute', stmt: { sql: 'INSERT INTO stack_layers (stack_id,name,percent,affects_subtotal,sort_order,excluded_items) VALUES (?,?,?,?,?,?) RETURNING id', args: [I(id), T(l.name), N(l.percent), I(l.affects_subtotal ? 1 : 0), I(i + 1), T(normExcluded(l.excluded_items))] } },
+        { type: 'execute', stmt: { sql: 'INSERT INTO stack_layers (stack_id,name,percent,affects_subtotal,sort_order,excluded_brands) VALUES (?,?,?,?,?,?) RETURNING id', args: [I(id), T(l.name), N(l.percent), I(l.affects_subtotal ? 1 : 0), I(i + 1), T(normBrands(l.excluded_brands))] } },
         { type: 'close' },
       ]);
       layerIds.push(Number(cell(lr.results[0].response.result.rows[0][0])));

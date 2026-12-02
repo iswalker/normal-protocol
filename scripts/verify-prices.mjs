@@ -118,14 +118,18 @@ const call = async (mod, method, qs, body) => {
   sms = (await call(paymentStacks, 'Get', 'merchant=month co')).body;
   check('...changed (or cleared) with PATCH, which no longer needs a merchant', sms.find((s) => s.id === sm2.body.id).month === 'Prime Day' && sms.find((s) => s.id === sm.body.id).month === '' && (await call(paymentStacks, 'Patch', 'id=' + sm.body.id, {})).status === 400);
   await call(paymentStacks, 'Delete', 'id=' + sm.body.id); await call(paymentStacks, 'Delete', 'id=' + sm2.body.id);
-  // a layer's Excluded Items (inventory item ids it does not apply to)
-  const sx = await call(paymentStacks, 'Post', '', { merchant: 'Excl Co', layers: [{ name: 'code', percent: 10, excluded_items: [7, 9, 9, 'x', -3] }, { name: 'plain', percent: 5 }] });
+  // a layer's Excluded Brands (the Brand names it does not apply to), and a price record's Brand
+  const sx = await call(paymentStacks, 'Post', '', { merchant: 'Excl Co', layers: [{ name: 'code', percent: 10, excluded_brands: [' Acme ', 'acme', 'Zeta Labs', '', 7] }, { name: 'plain', percent: 5 }] });
   let sxl = (await call(paymentStacks, 'Get', 'merchant=excl co')).body[0].layers;
-  check('A layer has Excluded Items: item ids, stored cleaned (whole positive numbers, once each); none by default', JSON.stringify(sxl.map((l) => l.excluded_items)) === '[[7,9],[]]', JSON.stringify(sxl.map((l) => l.excluded_items)));
-  await call(stackLayers, 'Patch', 'id=' + sxl[1].id, { excluded_items: [4] });
-  const sxn = await call(stackLayers, 'Post', '', { stack_id: sx.body.id, name: 'third', percent: 1, excluded_items: [2, 3] });
+  check('A layer has Excluded Brands: names, stored cleaned (trimmed, blanks dropped, each once whatever the case); none by default', JSON.stringify(sxl.map((l) => l.excluded_brands)) === '[["Acme","Zeta Labs","7"],[]]', JSON.stringify(sxl.map((l) => l.excluded_brands)));
+  await call(stackLayers, 'Patch', 'id=' + sxl[1].id, { excluded_brands: ['Now'] });
+  const sxn = await call(stackLayers, 'Post', '', { stack_id: sx.body.id, name: 'third', percent: 1, excluded_brands: ['B1', 'b2'] });
   sxl = (await call(paymentStacks, 'Get', 'merchant=excl co')).body[0].layers;
-  check('...and can be changed with PATCH, or given when a layer is added', JSON.stringify(sxl.map((l) => l.excluded_items)) === '[[7,9],[4],[2,3]]', JSON.stringify(sxl.map((l) => l.excluded_items)));
+  check('...and can be changed with PATCH, or given when a layer is added', JSON.stringify(sxl.map((l) => l.excluded_brands)) === '[["Acme","Zeta Labs","7"],["Now"],["B1","b2"]]', JSON.stringify(sxl.map((l) => l.excluded_brands)));
+  const bi = await call(priceRecords, 'Post', '', { item_id: 1, merchant: 'M', brand: '  Acme ' });
+  const bj = await call(priceRecords, 'Get', 'item_id=1');
+  check('A price record has a Brand (trimmed; blank by default), changed with PATCH', bj.body.find((r) => r.id === bi.body.id).brand === 'Acme' && (await call(priceRecords, 'Patch', 'id=' + bi.body.id, { brand: 'Zeta' })).status === 200 && (await call(priceRecords, 'Get', 'item_id=1')).body.find((r) => r.id === bi.body.id).brand === 'Zeta');
+  await call(priceRecords, 'Delete', 'id=' + bi.body.id);
   await call(paymentStacks, 'Delete', 'id=' + sx.body.id);
   await call(paymentStacks, 'Delete', 'id=' + s2.body.id);
   await call(priceRecords, 'Delete', 'id=' + rec3.body.id);
@@ -204,7 +208,7 @@ try {
   check('Clicking the Price cell opens the Price Records window for that item', (await page.locator('#pr-item').textContent()) === 'Omega 3');
   const row = page.locator('#pr-body tr').first();
   await page.waitForTimeout(150);
-  check('With no records yet it opens on a blank row, ready to type in (focused, Bottle Size filled in), nothing saved yet', (await page.locator('#pr-body tr').count()) === 1 && (await row.getAttribute('data-draft')) === '1' && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('pr-merchant'))) && (await row.locator('[data-f="bottle_size"]').inputValue()) === '100' && dbRecs().length === 0);
+  check('With no records yet it opens on a blank row, ready to type in (focused, Bottle Size filled in), nothing saved yet', (await page.locator('#pr-body tr').count()) === 1 && (await row.getAttribute('data-draft')) === '1' && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('pr-brand'))) && (await row.locator('[data-f="bottle_size"]').inputValue()) === '100' && dbRecs().length === 0);
   await page.locator('#pr-done').click();
   await page.waitForTimeout(200);
   check('Closing it untouched creates nothing', dbRecs().length === 0 && (await rowText('inv-monthly')).trim() === '—');
@@ -240,7 +244,7 @@ try {
   await page.locator('#pr-add').click();
   await page.waitForFunction(() => document.querySelectorAll('#pr-body tr').length === 2);
   const row2 = page.locator('#pr-body tr').nth(1);
-  check('(no "Use" toggle any more: each record row starts with its Merchant)', (await page.locator('#pr-body tr .pr-radio').count()) === 0 && (await row.locator('td').first().locator('.pr-merchant').count()) === 1);
+  check('(no "Use" toggle any more: each record row starts with its Brand, then its Merchant)', (await page.locator('#pr-body tr .pr-radio').count()) === 0 && (await row.locator('td').first().locator('.pr-brand').count()) === 1 && (await row.locator('td').nth(1).locator('.pr-merchant').count()) === 1);
   await row2.locator('[data-f="merchant"]').fill('Amazon'); await row2.locator('[data-f="merchant"]').press('Enter');
   await row2.locator('[data-f="price"]').fill('50'); await row2.locator('[data-f="price"]').press('Enter');
   await page.keyboard.press('Escape');
@@ -708,7 +712,25 @@ try {
   layerDelayMs = 0;
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
-  // ── Excluded Items: a layer that does not apply to some items ──
+  // ── Excluded Brands: a layer that does not apply to some brands (set on each price record's Brand) ──
+  const setBrand = async (rowLoc, v) => { const i = rowLoc.locator('[data-f="brand"]'); await i.fill(v); await i.press('Enter'); await page.waitForTimeout(350); };
+  await mon('magnesium').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const brHeads = await page.locator('.pr-table thead th').allTextContents();
+  check('The first column of the Price Records window is Brand, a text input at the start of each row (before Merchant)', brHeads[0] === 'Brand' && brHeads[1] === 'Merchant' && (await page.locator('#pr-body tr').first().locator('td').first().locator('input[data-f="brand"]').count()) === 1, JSON.stringify(brHeads));
+  await setBrand(page.locator('#pr-body tr').first(), 'Acme');
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  await setBrand(page.locator('#pr-body tr').filter({ has: page.locator('input[data-f="merchant"][value="Life Extension"]') }).first(), 'Zeta Labs');
+  const brandOpts = await page.locator('#pr-brands option').evaluateAll((os) => os.map((o) => o.value));
+  check('Brand suggests the brands already entered on any price record (any item), A-Z, each once', JSON.stringify(brandOpts) === '["Acme","Zeta Labs"]', JSON.stringify(brandOpts));
+  check('A brand is saved on its record', turso.db.prepare("SELECT group_concat(brand) b FROM (SELECT brand FROM price_records WHERE brand <> '' ORDER BY brand)").get().b === 'Acme,Zeta Labs');
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
   await page.mouse.move(700, 700, { steps: 3 });
   await page.waitForTimeout(300);
   await page.locator('#inv-stacks-btn').hover();
@@ -717,15 +739,15 @@ try {
   await page.waitForSelector('#stack-overlay', { state: 'visible' });
   await page.waitForTimeout(250);
   const xrow = page.locator('.st-row').first();
-  check('Each layer has an Excluded Items lookup after "Affects subtotal"', await xrow.evaluate((r) => { const c = r.querySelector('.st-chk').getBoundingClientRect(), x = r.querySelector('.st-excl').getBoundingClientRect(); return x.left >= c.right - 1 && !!r.querySelector('.st-excl-in'); }));
-  const itemNames = await page.locator('#st-item-names option').evaluateAll((os) => os.map((o) => o.value));
-  check('...which suggests the Inventory items', itemNames.includes('Magnesium') && itemNames.includes('Zinc') && itemNames.includes('Omega 3'), JSON.stringify(itemNames));
-  await xrow.locator('.st-excl-in').fill('Magnes');
+  check('Each layer has an Excluded Brands lookup after "Affects subtotal"', await xrow.evaluate((r) => { const c = r.querySelector('.st-chk').getBoundingClientRect(), x = r.querySelector('.st-excl').getBoundingClientRect(); return x.left >= c.right - 1 && !!r.querySelector('.st-excl-in'); }));
+  const itemNames = await page.locator('#st-brand-names option').evaluateAll((os) => os.map((o) => o.value));
+  check('...which suggests the brands entered on the price records (and not the item names)', JSON.stringify(itemNames) === '["Acme","Zeta Labs"]', JSON.stringify(itemNames));
+  await xrow.locator('.st-excl-in').fill('acm');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(400);
   const chips = await xrow.locator('.st-chip').allTextContents();
-  check('Typing an item and pressing Enter adds it as an excluded item (saved on the layer, by item id)', chips.length === 1 && chips[0].startsWith('Magnesium') && JSON.stringify(JSON.parse(turso.db.prepare("SELECT excluded_items e FROM stack_layers WHERE name = 'test'").get().e)) === JSON.stringify([mg.id]), JSON.stringify(chips));
-  check('That item no longer gets the layer: Magnesium is back to the plain $30.00 while Zinc keeps its 20% off ($24.00)', (await mon('magnesium').textContent()).trim() === '$30.00' && (await mon('zinc').textContent()).trim() === '$24.00', (await mon('magnesium').textContent()) + ' ' + (await mon('zinc').textContent()));
+  check('Typing a brand and pressing Enter adds it as an excluded brand (saved on the layer, by name, as spelled on the record)', chips.length === 1 && chips[0].startsWith('Acme') && JSON.stringify(JSON.parse(turso.db.prepare("SELECT excluded_brands e FROM stack_layers WHERE name = 'test'").get().e)) === JSON.stringify(['Acme']), JSON.stringify(chips));
+  check('Records of that brand no longer get the layer: Magnesium (Acme) is back to the plain $30.00 while Zinc (Zeta Labs) keeps its 20% off ($24.00)', (await mon('magnesium').textContent()).trim() === '$30.00' && (await mon('zinc').textContent()).trim() === '$24.00', (await mon('magnesium').textContent()) + ' ' + (await mon('zinc').textContent()));
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
   await mon('magnesium').click();
@@ -747,7 +769,7 @@ try {
   await page.waitForTimeout(250);
   await page.locator('.st-row').first().locator('.st-chip-x').click();
   await page.waitForTimeout(400);
-  check('Removing the excluded item (its x) brings the layer back for it: both $24.00 again', (await page.locator('.st-chip').count()) === 0 && (await mon('magnesium').textContent()).trim() === '$24.00' && (await mon('zinc').textContent()).trim() === '$24.00');
+  check('Removing the excluded brand (its x) brings the layer back for it: both $24.00 again', (await page.locator('.st-chip').count()) === 0 && (await mon('magnesium').textContent()).trim() === '$24.00' && (await mon('zinc').textContent()).trim() === '$24.00');
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
   // ── several blank layers can be added in a row, and filled in any order ──

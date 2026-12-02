@@ -756,11 +756,11 @@
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; }
     .pr-modal > * { flex: none; } .pr-modal > .pr-scroll { flex: 1 1 auto; }
-    .pr-table { width: 1176px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
-    .pr-table th:nth-child(1) { width: 130px; } .pr-table th:nth-child(2) { width: 108px; } .pr-table th:nth-child(3), .pr-table th:nth-child(5) { width: 80px; }
-    .pr-table th:nth-child(4), .pr-table th:nth-child(6), .pr-table th:nth-child(7) { width: 74px; } .pr-table th:nth-child(8) { width: 200px; }
-    .pr-table th:nth-child(9) { width: 78px; } .pr-table th:nth-child(10) { width: 66px; } .pr-table th:nth-child(11) { width: 76px; } .pr-table th:nth-child(12) { width: 78px; }
-    .pr-table th:nth-child(13) { width: 62px; }
+    .pr-table { width: 1192px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    .pr-table th:nth-child(1) { width: 104px; } .pr-table th:nth-child(2) { width: 116px; } .pr-table th:nth-child(3) { width: 100px; } .pr-table th:nth-child(4), .pr-table th:nth-child(6) { width: 72px; }
+    .pr-table th:nth-child(5), .pr-table th:nth-child(7) { width: 68px; } .pr-table th:nth-child(8) { width: 64px; } .pr-table th:nth-child(9) { width: 190px; }
+    .pr-table th:nth-child(10) { width: 74px; } .pr-table th:nth-child(11) { width: 60px; } .pr-table th:nth-child(12) { width: 72px; } .pr-table th:nth-child(13) { width: 74px; }
+    .pr-table th:nth-child(14) { width: 58px; }
     .pr-type-btn {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 96px; box-sizing: border-box; text-align: left;
       border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
@@ -779,6 +779,7 @@
     }
     .pr-in:focus { outline: none; border-color: var(--teal); }
     .pr-in.pr-merchant { min-width: 100px; }
+    .pr-in.pr-brand { min-width: 90px; }
     .pr-in.pr-num { text-align: right; min-width: 52px; }
     .pr-table .pr-calc { font-variant-numeric: tabular-nums; color: var(--ink-60); text-align: right; white-space: nowrap; padding-right: 8px; }
     .pr-table .pr-monthly { color: var(--ink); font-weight: 500; }
@@ -13177,7 +13178,7 @@
     if (rec.price > 0) parts.push('price ' + fmtUsd(rec.price));
     if (rec.autoship_price > 0) parts.push('autoship ' + fmtUsd(rec.autoship_price));
     const st = stackById(rec.payment_stack_id);
-    const sv = stackView(st, rec.item_id);
+    const sv = stackView(st, rec.brand);
     if (sv && stackText(sv)) parts.push('after ' + stackText(sv));
     return parts.join(' · ') + ' — click to manage price records';
   }
@@ -13350,7 +13351,7 @@
           <div class="pr-scroll">
             <table class="pr-table">
               <thead><tr>
-                <th>Merchant</th><th>Type</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
+                <th title="The product's brand: a Payment Stack layer can be set not to apply to some brands">Brand</th><th>Merchant</th><th>Type</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
                 <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r" title="The lowest price less the Payment Stack's subtotal layers (before the layers taken off the subtotal afterwards)">Subtotal</th><th class="pr-th-r" title="Autoship % + the Payment Stack's total % off">% Off</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
               </tr></thead>
               <tbody id="pr-body"></tbody>
@@ -13358,6 +13359,7 @@
             <div class="pr-empty" id="pr-empty">No price records yet.</div>
           </div>
           <datalist id="pr-merchants"></datalist>
+          <datalist id="pr-brands"></datalist>
           <div class="snm-footer">
             <button class="snm-cancel" id="pr-add" type="button">+ Add Price Record</button>
             <button class="snm-confirm" id="pr-done" type="button">Done</button>
@@ -13373,10 +13375,15 @@
     priceRecords().forEach((r) => { if (r.merchant) known.add(r.merchant); });
     prOv.querySelector('#pr-merchants').innerHTML = [...known].sort((a, b) => a.localeCompare(b)).map((v) => '<option value="' + escHtml(v).replace(/"/g, '&quot;') + '"></option>').join('');
 
+    // brands entered on any price record (any item) are offered while typing one, so a brand is always spelled the same way
+    const fillBrands = () => { prOv.querySelector('#pr-brands').innerHTML = knownBrands().map((v) => '<option value="' + escHtml(v).replace(/"/g, '&quot;') + '"></option>').join(''); };
+    fillBrands();
+
     // With no records yet the window opens on a blank row ready to type into (a "draft"): the record is only created, and
     // saved, once something is entered in it.
-    const draftRec = () => ({ id: '', draft: true, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null });
+    const draftRec = () => ({ id: '', draft: true, brand: '', merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null });
     const rowHtml = (r) => '<tr data-id="' + r.id + '"' + (r.draft ? ' data-draft="1"' : '') + '>' +
+      '<td><input spellcheck="false" class="pr-in pr-brand" data-f="brand" list="pr-brands" placeholder="Brand" autocomplete="off" value="' + escHtml(r.brand || '').replace(/"/g, '&quot;') + '"></td>' +
       '<td><input spellcheck="false" class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
       '<td><button type="button" class="pr-type-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Type"><span class="pr-type-val"></span></button></td>' +
       '<td><input spellcheck="false" class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
@@ -13404,7 +13411,7 @@
       const s = r ? stackById(r.payment_stack_id) : null;
       const has = r ? stacksFor(r.merchant).length : 0;
       let text, empty = false;
-      if (s) text = stackText(stackView(s, r.item_id)) || '(empty stack)';
+      if (s) text = stackText(stackView(s, r.brand)) || '(empty stack)';
       else if (has) { text = 'Select stack'; empty = true; }
       else { text = '+ New Stack'; empty = true; }
       btn.querySelector('.pr-stack-val').textContent = text;
@@ -13419,9 +13426,9 @@
       const r = recOfRow(tr); if (!r) return;
       // Subtotal: the lowest price after the stack's subtotal layers (but before the layers that come off the subtotal) -- read-only
       const subBase = recBestPrice(r);
-      tr.querySelector('.pr-sub').textContent = subBase == null ? '\u2014' : fmtUsd(stackById(r.payment_stack_id) ? stackSubtotal(subBase, stackView(stackById(r.payment_stack_id), r.item_id)) : subBase);
+      tr.querySelector('.pr-sub').textContent = subBase == null ? '\u2014' : fmtUsd(stackById(r.payment_stack_id) ? stackSubtotal(subBase, stackView(stackById(r.payment_stack_id), r.brand)) : subBase);
       // % Off: the Autoship % plus what the Payment Stack takes off (read-only)
-      const off = (Number(r.autoship_rate) > 0 ? Number(r.autoship_rate) : 0) + stackTotalPct(stackView(stackById(r.payment_stack_id), r.item_id));
+      const off = (Number(r.autoship_rate) > 0 ? Number(r.autoship_rate) : 0) + stackTotalPct(stackView(stackById(r.payment_stack_id), r.brand));
       tr.querySelector('.pr-off').textContent = off > 0 ? fmtPct(off) + '%' : '\u2014';
       const u = recUnitPrice(r, meta.bottleSize), m = recMonthlyCost(r, meta);
       tr.querySelector('.pr-unit').textContent = u == null ? '—' : '$' + (u < 1 ? u.toFixed(4) : u.toFixed(3));
@@ -13445,11 +13452,11 @@
 
     // Creates a record for the item (the first one is the one in use until another is picked) and returns it.
     const createRecord = async () => {
-      const body = { item_id: meta._id, merchant: '', bottle_size: meta.bottleSize || null };
+      const body = { item_id: meta._id, brand: '', merchant: '', bottle_size: meta.bottleSize || null };
       const res = await fetch('/api/price-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
-      const rec = { id: j.id, item_id: meta._id, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null, sort_order: j.sort_order || 0 };
+      const rec = { id: j.id, item_id: meta._id, brand: '', merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null, sort_order: j.sort_order || 0 };
       priceRecords().push(rec);
       return rec;
     };
@@ -13473,7 +13480,12 @@
       if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
       const r = recOfRow(tr); if (!r) return;
       const f = inp.dataset.f, patch = {};
-      if (f === 'merchant') {
+      if (f === 'brand') {
+        // (which of the stack's layers apply depends on the brand: the stack picker's text and every cost follow)
+        r.brand = inp.value.trim(); patch.brand = r.brand;
+        paintStackSelect(tr); fillBrands();
+      }
+      else if (f === 'merchant') {
         r.merchant = inp.value.trim(); patch.merchant = r.merchant;
         // a stack belongs to a merchant: moving the record to another one lets go of it
         const st = stackById(r.payment_stack_id);
@@ -13496,10 +13508,10 @@
         }
       }
       paintInputs(tr);
-      inp.value = f === 'merchant' ? r.merchant : ({ price: prFmt.money, autoship_rate: prFmt.rate, autoship_price: prFmt.money, bottle_size: prFmt.qty, pack_count: prFmt.qty })[f](r[f]);
+      inp.value = (f === 'merchant' || f === 'brand') ? r[f] : ({ price: prFmt.money, autoship_rate: prFmt.rate, autoship_price: prFmt.money, bottle_size: prFmt.qty, pack_count: prFmt.qty })[f](r[f]);
       paintCalc(tr);
       refreshPriceCells(key);
-      if (f === 'merchant') window._INV_DIRTY = true;
+      if (f === 'merchant' || f === 'brand') window._INV_DIRTY = true;
       savePatch(r.id, patch);
       syncBottleSize(key); // (the item's size follows the record that sets its Monthly Cost)
     };
@@ -13532,8 +13544,8 @@
         closeStackMenu(); applyType(tr, rec, opts[i].v);
       } else {
         const r = recOfRow(tr); if (!r) return;
-        const list = stacksForSorted(r.merchant, r.item_id); if (!list.length) return;
-        const i = bestFit(list.map((s) => stackText(stackView(s, r.item_id)) || '(empty stack)'), typeBuf); if (i < 0) return;
+        const list = stacksForSorted(r.merchant, r.brand); if (!list.length) return;
+        const i = bestFit(list.map((s) => stackText(stackView(s, r.brand)) || '(empty stack)'), typeBuf); if (i < 0) return;
         closeStackMenu(); applyStack(tr, r, list[i].id);
       }
     };
@@ -13571,7 +13583,7 @@
       if (e.target.closest('.pr-copy')) {
         // a duplicate: every field (merchant, type, prices, sizes, stack) copied, added at the end and opened on its Merchant
         try {
-          const body = { item_id: meta._id, merchant: r.merchant, type: r.type || '', price: r.price, autoship_rate: r.autoship_rate, autoship_price: r.autoship_price, bottle_size: r.bottle_size, pack_count: r.pack_count, payment_stack_id: r.payment_stack_id };
+          const body = { item_id: meta._id, brand: r.brand || '', merchant: r.merchant, type: r.type || '', price: r.price, autoship_rate: r.autoship_rate, autoship_price: r.autoship_price, bottle_size: r.bottle_size, pack_count: r.pack_count, payment_stack_id: r.payment_stack_id };
           const res = await fetch('/api/price-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const j = await res.json();
@@ -13589,12 +13601,12 @@
     };
     prOv.querySelector('#pr-add').onclick = async () => {
       const draft = tbody.querySelector('tr[data-draft]');
-      if (draft) { draft.querySelector('.pr-merchant').focus(); return; } // (the blank row is already waiting)
+      if (draft) { draft.querySelector('.pr-brand').focus(); return; } // (the blank row is already waiting)
       const btn = prOv.querySelector('#pr-add'); btn.disabled = true;
       try {
         const rec = await createRecord();
         renderRows(); refreshPriceCells(key);
-        tbody.querySelector('tr[data-id="' + rec.id + '"] .pr-merchant')?.focus();
+        tbody.querySelector('tr[data-id="' + rec.id + '"] .pr-brand')?.focus();
       } catch (err) { console.error('Add price record failed:', err); }
       finally { btn.disabled = false; }
     };
@@ -13612,7 +13624,7 @@
       if (bsInput) { bsInput.focus(); bsInput.select(); return; }
       const mInput = opts.focus === 'merchant' && opts.recId != null ? tbody.querySelector('tr[data-id="' + opts.recId + '"] [data-f="merchant"]') : null;
       if (mInput) { mInput.focus(); mInput.select(); return; }
-      (tbody.querySelector('.pr-merchant') || prOv.querySelector('#pr-add')).focus();
+      (tbody.querySelector('.pr-brand') || prOv.querySelector('#pr-add')).focus();
     }, 40);
   }
 
@@ -13626,10 +13638,13 @@
   // e.g. $1.00, 10% sale (ticked) + 4% loyalty (unticked): subtotal $0.90, loyalty $0.036 -> $0.864.
   const stacksAll = () => (window._INV_STACKS || (window._INV_STACKS = []));
   const stackById = (id) => (id == null ? null : stacksAll().find((s) => Number(s.id) === Number(id)) || null);
+  // Brands (price_records.brand) entered anywhere, each once (case ignored), A-Z; and the key two spellings of one brand share
+  const brandKey = (b) => String(b == null ? '' : b).trim().toLowerCase();
+  const knownBrands = () => { const seen = new Map(); priceRecords().forEach((r) => { const b = String(r.brand == null ? '' : r.brand).trim(); if (b && !seen.has(b.toLowerCase())) seen.set(b.toLowerCase(), b); }); return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })); };
   const merchKey = (m) => String(m == null ? '' : m).trim().toLowerCase();
   const stacksFor = (merchant) => { const k = merchKey(merchant); return k ? stacksAll().filter((s) => merchKey(s.merchant) === k) : []; };
   // ...as the record's picker lists them: the biggest total discount first (then oldest first)
-  const stacksForSorted = (merchant, itemId) => stacksFor(merchant).sort((a, b) => stackTotalPct(stackView(b, itemId)) - stackTotalPct(stackView(a, itemId)) || Number(a.id) - Number(b.id));
+  const stacksForSorted = (merchant, brand) => stacksFor(merchant).sort((a, b) => stackTotalPct(stackView(b, brand)) - stackTotalPct(stackView(a, brand)) || Number(a.id) - Number(b.id));
   const layerPct = (l) => (Number(l.percent) > 0 ? Number(l.percent) : 0);
   const fmtPct = (n) => String(+Number(n).toFixed(2));
   // The total % a stack takes off the base price. The layers that come off the subtotal are worth a little less than their
@@ -13651,7 +13666,7 @@
     return parts.length ? fmtPct(stackTotalPct(s)) + '%: ' + parts.join(' + ') : '';
   }
   // A layer can exclude Inventory items (coupon codes that do not work on everything): for an item, the stack is just its other layers.
-  const stackView = (s, itemId) => (!s ? null : { ...s, layers: (s.layers || []).filter((l) => !(Array.isArray(l.excluded_items) && l.excluded_items.map(Number).includes(Number(itemId)))) });
+  const stackView = (s, brand) => (!s ? null : { ...s, layers: (s.layers || []).filter((l) => !(brandKey(brand) && Array.isArray(l.excluded_brands) && l.excluded_brands.some((b) => brandKey(b) === brandKey(brand)))) });
   // the price after the ticked (subtotal) layers only
   function stackSubtotal(base, s) {
     const sub = ((s && s.layers) || []).filter((l) => l.affects_subtotal).reduce((t, l) => t + layerPct(l), 0);
@@ -13672,7 +13687,7 @@
     const base = recBestPrice(rec);
     if (base == null) return null;
     const s = stackById(rec.payment_stack_id);
-    const sub = s ? stackSubtotal(base, stackView(s, rec.item_id)) : base;
+    const sub = s ? stackSubtotal(base, stackView(s, rec.brand)) : base;
     const pack = Number(rec.pack_count) > 0 ? Number(rec.pack_count) : 1;
     return Math.round((sub / pack) * 100) / 100;
   }
@@ -13682,7 +13697,7 @@
     const b = recBestPrice(r);
     if (b == null) return null;
     const s = stackById(r.payment_stack_id);
-    return s ? stackNet(b, stackView(s, r.item_id)) : b;
+    return s ? stackNet(b, stackView(s, r.brand)) : b;
   }
   // every item's Monthly Cost (a stack changed): one pass over the cells, then the totals and the order once
   const refreshAllPriceCells = () => {
@@ -13736,7 +13751,7 @@
   const STACK_MONTHS = ['Black Friday', 'Prime Day', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   // A new stack made as a copy of an existing one (same merchant, same layers), saved straight away; returns it.
   async function copyStack(src) {
-    const layers = (src.layers || []).map((l) => ({ name: l.name || '', percent: l.percent, affects_subtotal: l.affects_subtotal ? 1 : 0, excluded_items: l.excluded_items || [] }));
+    const layers = (src.layers || []).map((l) => ({ name: l.name || '', percent: l.percent, affects_subtotal: l.affects_subtotal ? 1 : 0, excluded_brands: l.excluded_brands || [] }));
     const res = await fetch('/api/payment-stacks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: src.merchant, months: src.months || [], layers }) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
@@ -13785,12 +13800,12 @@
     const menu = document.createElement('div');
     menu.className = 'ship-ctx-menu pr-stack-menu';
     menu.setAttribute('role', 'listbox');
-    stacksForSorted(rec.merchant, rec.item_id).forEach((s) => {
+    stacksForSorted(rec.merchant, rec.brand).forEach((s) => {
       const inUse = Number(rec.payment_stack_id) === Number(s.id);
       const row = document.createElement('div');
       row.className = 'ship-ctx-item pr-sm-item' + (inUse ? ' ctx-active' : '');
       row.dataset.id = s.id; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(inUse));
-      const text = document.createElement('span'); text.className = 'pr-sm-text'; text.textContent = stackText(stackView(s, rec.item_id)) || '(empty stack)'; text.title = text.textContent;
+      const text = document.createElement('span'); text.className = 'pr-sm-text'; text.textContent = stackText(stackView(s, rec.brand)) || '(empty stack)'; text.title = text.textContent;
       const edit = document.createElement('button');
       edit.type = 'button'; edit.className = 'pr-sm-edit'; edit.title = 'Edit this stack'; edit.setAttribute('aria-label', 'Edit this stack'); edit.innerHTML = PENCIL_SVG;
       edit.addEventListener('click', (e) => { e.stopPropagation(); closeStackMenu(); cb.edit(s); });
@@ -13842,7 +13857,7 @@
           <div class="pr-note">Discounts that stack when paying here. <b>Affects subtotal</b> ticked: taken off the lowest price (a $92 price with a 10% layer is $9.20 off, $82.80). Unticked: taken off that subtotal afterwards, all in parallel (a 4% layer is 4% of $82.80, not of $92).</div>
           <div class="st-list" id="st-list"></div>
           <datalist id="st-layer-names"></datalist>
-          <datalist id="st-item-names"></datalist>
+          <datalist id="st-brand-names"></datalist>
           <div class="snm-footer">
             <button class="snm-confirm" id="st-done" type="button">Done</button>
           </div>
@@ -13862,28 +13877,22 @@
     fillNames();
     const changed = () => { fillNames(); try { onChange && onChange(); } catch (e) { console.error(e); } };
     const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
-    const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + ' data-excl="' + attrEsc(JSON.stringify((l.excluded_items || []).map(Number))) + '">' +
+    const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + ' data-excl="' + attrEsc(JSON.stringify((l.excluded_brands || []).map(String))) + '">' +
       '<span class="st-grip" title="Drag to reorder" aria-label="Drag to reorder">\u22ee\u22ee</span>' +
       '<input spellcheck="false" class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '"><span class="st-pctsign" aria-hidden="true">%</span>' +
       '<input spellcheck="false" class="pr-in st-name" list="st-layer-names" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
       '<label class="st-chk" title="Ticked: taken off the lowest price. Unticked: taken off the subtotal afterwards, in parallel with the other unticked layers."><input type="checkbox" class="st-sub"' + (l.affects_subtotal ? ' checked' : '') + '> Affects subtotal</label>' +
-      '<div class="st-excl" title="Inventory items this layer does NOT apply to (a coupon that is not valid on them)"><span class="st-chips"></span><input spellcheck="false" class="st-excl-in" list="st-item-names" placeholder="Excluded items\u2026" autocomplete="off"></div>' +
+      '<div class="st-excl" title="Brands this layer does NOT apply to (a coupon that is not valid on them): price records with one of these Brands skip the layer"><span class="st-chips"></span><input spellcheck="false" class="st-excl-in" list="st-brand-names" placeholder="Excluded brands\u2026" autocomplete="off"></div>' +
       '<button type="button" class="pr-del st-x" title="Delete this layer" aria-label="Delete this layer">✕</button></div>';
-    const blankLayer = () => ({ id: '', draft: true, name: '', percent: null, affects_subtotal: 0, excluded_items: [] });
-    const itemMetas = () => Object.values(window._INV_ITEM_MAP || {}).filter((m) => m && m._id != null);
-    const exclOf = (row) => { try { return JSON.parse(row.dataset.excl || '[]').map(Number); } catch { return []; } };
+    const blankLayer = () => ({ id: '', draft: true, name: '', percent: null, affects_subtotal: 0, excluded_brands: [] });
+    const exclOf = (row) => { try { return JSON.parse(row.dataset.excl || '[]').map(String); } catch { return []; } };
     const paintChips = (row) => {
-      const metas = itemMetas();
-      row.querySelector('.st-chips').innerHTML = exclOf(row).map((id) => {
-        const m = metas.find((x) => Number(x._id) === id);
-        return '<span class="st-chip" data-id="' + id + '">' + escHtml(m ? m.name : '(removed item)') + '<button type="button" class="st-chip-x" title="Allow this layer on it again" aria-label="Remove">\u00d7</button></span>';
-      }).join('');
-      row.querySelector('.st-excl-in').placeholder = exclOf(row).length ? '+ add' : 'Excluded items\u2026';
+      row.querySelector('.st-chips').innerHTML = exclOf(row).map((b) => '<span class="st-chip" data-b="' + attrEsc(b) + '">' + escHtml(b) + '<button type="button" class="st-chip-x" title="Apply this layer to this brand again" aria-label="Remove">\u00d7</button></span>').join('');
+      row.querySelector('.st-excl-in').placeholder = exclOf(row).length ? '+ add' : 'Excluded brands\u2026';
     };
-    const fillItemNames = () => {
-      stOv.querySelector('#st-item-names').innerHTML = itemMetas().map((m) => m.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => '<option value="' + attrEsc(n) + '"></option>').join('');
-    };
-    fillItemNames();
+    // the brands entered on the price records are what a layer can be told not to apply to
+    const fillBrandNames = () => { stOv.querySelector('#st-brand-names').innerHTML = knownBrands().map((n) => '<option value="' + attrEsc(n) + '"></option>').join(''); };
+    fillBrandNames();
     const monthsOfCard = (card) => { try { return JSON.parse(card.dataset.months || '[]'); } catch { return []; } };
     const monthBtnHtml = (ms) => '<button type="button" class="st-month-btn' + (ms && ms.length ? '' : ' is-empty') + '" title="Associate this stack with one or more months (e.g. Black Friday, Prime Day)" aria-haspopup="listbox" aria-expanded="false">' + (ms && ms.length ? escHtml(ms.join(', ')) : '+ Month') + '</button>';
     const cardHtml = (s) => '<div class="st-card" data-id="' + (s.id || '') + '"' + (s.draft ? ' data-draft="1"' : '') + ' data-months="' + attrEsc(JSON.stringify(s.months || [])) + '">' +
@@ -13926,7 +13935,7 @@
     const paintText = (card) => { const s = stackOfCard(card); card.querySelector('.st-text').textContent = (s && stackText(s)) || 'New stack'; };
     const readRow = (row) => {
       const pct = prParse(row.querySelector('.st-pct').value);
-      return { name: row.querySelector('.st-name').value.trim(), percent: Number.isNaN(pct) || (pct != null && pct < 0) ? null : pct, affects_subtotal: row.querySelector('.st-sub').checked ? 1 : 0, excluded_items: exclOf(row) };
+      return { name: row.querySelector('.st-name').value.trim(), percent: Number.isNaN(pct) || (pct != null && pct < 0) ? null : pct, affects_subtotal: row.querySelector('.st-sub').checked ? 1 : 0, excluded_brands: exclOf(row) };
     };
     const json = (res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); };
     const send = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(json);
@@ -13937,25 +13946,25 @@
       card.querySelector('.st-text').textContent = stackText({ layers }) || 'New stack';
     };
     list.oninput = (e) => { const inp = e.target.closest('.st-name, .st-pct, .st-sub'); if (inp) paintLive(inp.closest('.st-card')); };
-    const setExcl = (row, ids) => { row.dataset.excl = JSON.stringify(ids); paintChips(row); list.onchange({ target: row.querySelector('.st-excl-in'), _excl: true }); };
-    // typed text -> an Inventory item (exact name, else the only one it starts)
-    const itemFor = (text) => {
-      const q = String(text || '').trim().toLowerCase(); if (!q) return null;
-      const metas = itemMetas();
-      return metas.find((m) => m.name.toLowerCase() === q) || (() => { const s = metas.filter((m) => m.name.toLowerCase().startsWith(q)); return s.length === 1 ? s[0] : null; })();
+    const setExcl = (row, brands) => { row.dataset.excl = JSON.stringify(brands); paintChips(row); list.onchange({ target: row.querySelector('.st-excl-in'), _excl: true }); };
+    // typed text -> a known Brand (exact, else the only one it starts)
+    const brandFor = (text) => {
+      const q = brandKey(text); if (!q) return null;
+      const all = knownBrands();
+      return all.find((b) => brandKey(b) === q) || (() => { const s = all.filter((b) => brandKey(b).startsWith(q)); return s.length === 1 ? s[0] : null; })();
     };
     const addExclFromInput = (inp) => {
-      const row = inp.closest('.st-row'), m = itemFor(inp.value);
-      if (!m) return;
+      const row = inp.closest('.st-row'), b = brandFor(inp.value);
+      if (!b) return;
       inp.value = '';
-      const ids = exclOf(row); if (!ids.includes(Number(m._id))) setExcl(row, [...ids, Number(m._id)]);
+      const cur = exclOf(row); if (!cur.some((x) => brandKey(x) === brandKey(b))) setExcl(row, [...cur, b]);
     };
     list.addEventListener('change', (e) => { const inp = e.target.closest('.st-excl-in'); if (inp && !e._excl) addExclFromInput(inp); });
     list.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest('.st-excl-in')) { e.preventDefault(); addExclFromInput(e.target); } });
     list.addEventListener('click', (e) => {
       const x = e.target.closest('.st-chip-x'); if (!x) return;
-      const row = x.closest('.st-row'), id = Number(x.closest('.st-chip').dataset.id);
-      setExcl(row, exclOf(row).filter((n) => n !== id));
+      const row = x.closest('.st-row'), b = x.closest('.st-chip').dataset.b;
+      setExcl(row, exclOf(row).filter((n) => n !== b));
     });
     list.onchange = async (e) => {
       const inp = e.target.closest('.st-name, .st-pct, .st-sub, .st-excl-in'); if (!inp) return;
@@ -13991,7 +14000,7 @@
           const patch = {};
           if (inp.classList.contains('st-name')) { l.name = vals.name; patch.name = vals.name; }
           else if (inp.classList.contains('st-pct')) { l.percent = vals.percent; patch.percent = vals.percent; inp.value = vals.percent == null ? '' : fmtPct(vals.percent); }
-          else if (isExcl) { l.excluded_items = vals.excluded_items; patch.excluded_items = vals.excluded_items; }
+          else if (isExcl) { l.excluded_brands = vals.excluded_brands; patch.excluded_brands = vals.excluded_brands; }
           else { l.affects_subtotal = vals.affects_subtotal; patch.affects_subtotal = vals.affects_subtotal; }
           paintText(card);
           await send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', patch);

@@ -19,7 +19,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 | `functions/api/orders.js` | board load/save (`PATCH` = delta save of changed rows) |
 | `functions/api/inventory-items.js`, `inventory.js` | Inventory items (+ `price_record_id`, `separate_budget`) and the on-hand log |
 | `functions/api/price-records.js` | **Price Records** table `price_records` (incl. `type`, `payment_stack_id`) |
-| `functions/api/payment-stacks.js`, `stack-layers.js` | **Payment Stacks** `payment_stacks` (+ `month` = comma list) and **Layers** `stack_layers` (+ `excluded_items` JSON ids) |
+| `functions/api/payment-stacks.js`, `stack-layers.js` | **Payment Stacks** `payment_stacks` (+ `month` = comma list) and **Layers** `stack_layers` (+ `excluded_brands` JSON names) |
 | `functions/api/board-settings.js`, `meta.js` | settings/pinned merchants; `sync_meta` "changed elsewhere" timestamp |
 | `scripts/verify-*.mjs`, `fake-turso.mjs`, `board-model.mjs` | offline tests (Playwright + fake Turso) |
 | `schema.sql` | table docs (tables are also created lazily by the API files) |
@@ -50,14 +50,14 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 ### Inventory UI block (12739–15443) — key anchors, top to bottom
 1. Helpers & run-out: `computeOnHand`, `estimateRunOut`, `buildNextOrderMap`, `paintInventory` (builds table rows + mobile cards).
 2. **`@@price-records`** (banner `// ── Price Records`): `priceRecords()`, `recordsOf`, `costRecords`/`selectedRecord` (cheapest typed record), `maxMonthly`, `recUnitPrice`, `recMonthlyCost`, `recNetPrice`, `minMax`/`maxCostText`/`savingsText`, bottle-size override (`recordBottleSize`, `syncBottleSize`), merchant overrides by Type (`SUPPLIER_FIELDS`, `recordForSupplier`, `applySupplierOverrides`, `refreshSupplierCells`), **cell index** (`cellIndex`, never use per-item `document.querySelectorAll`), `updateCostMetrics` (header Optimal/Max/Household), `refreshPriceCells`, **`openPriceModal`** (rows, Type menu, duplicate, delete, type-ahead).
-3. **`@@payment-stacks`** (banner `// ── Payment Stacks`): `stacksAll`, `stackById`, `stacksFor(Sorted)`, `stackText`, `stackTotalPct`, `stackView(stack,itemId)` (drops excluded layers per item), `stackSubtotal`, `stackNet`, `defaultItemPrice`, `refreshAllPriceCells`; menus `openChoiceMenu`, `openToggleMenu`, `openStackMenu`; editor **`openStackModal`** (layers, drag order `applyDomOrder`, excluded items chips, month toggle, copy `copyStack`); header list `initStacksDropdown`; spinner `setStackBusy`.
+3. **`@@payment-stacks`** (banner `// ── Payment Stacks`): `stacksAll`, `stackById`, `stacksFor(Sorted)`, `stackText`, `stackTotalPct`, `stackView(stack,brand)` (drops layers whose Excluded Brands include the record's Brand), `stackSubtotal`, `stackNet`, `defaultItemPrice`, `refreshAllPriceCells`; menus `openChoiceMenu`, `openToggleMenu`, `openStackMenu`; editor **`openStackModal`** (layers, drag order `applyDomOrder`, excluded-brands chips, month toggle, copy `copyStack`); header list `initStacksDropdown`; spinner `setStackBusy`.
 4. Table interaction: `attachEditHandlers`, `startEdit/startMetaEdit/startSupplierEdit/startNameEdit`, `refreshRow`, sorting `orderInvRows` (cost desc, then A–Z) + `queueInvSort`, hover overlays `initInvHover`, `applyFilters`, delete flow, `showInventory`, barcode scanner, New Item dialog.
 
 ## Data model (pricing)
-- `price_records`: item_id, merchant, price, autoship_rate/price (linked %↔$), bottle_size, pack_count, `type` (annual_sale|off_cycle_sale|anyday|''), `payment_stack_id`.
+- `price_records`: item_id, brand, merchant, price, autoship_rate/price (linked %↔$), bottle_size, pack_count, `type` (annual_sale|off_cycle_sale|anyday|''), `payment_stack_id`.
 - Cost math: best = min(price, autoship_price); net = best × (1 − Σ ticked layer %) × (1 − Σ unticked layer %) (unticked are parallel on the subtotal); unit = net ÷ (bottle_size × pack); monthly = unit × dose × 30.
-  Item **Optimal Cost = cheapest typed record** (all records if none typed); **Off-Cycle Cost = cheapest record of Type Off-Cycle** (blank if none); **Max Cost = dearest typed** (shown only if higher). Savings are shown *inside* the cells (no Sale Savings column): Off-Cycle cell = Off-Cycle − Max; Optimal cell = Optimal − Off-Cycle, else Optimal − Max, else nothing (see ).
-- `payment_stacks`: merchant (name link), `month` (comma list: Black Friday, Prime Day, month names); layers: name, percent, affects_subtotal, sort_order, excluded_items.
+  Item **Optimal Cost = cheapest typed record** (all records if none typed); **Off-Cycle Cost = cheapest record of Type Off-Cycle** (blank if none); **Max Cost = dearest typed** (shown only if higher). Savings are shown *inside* the cells (no Sale Savings column): Off-Cycle cell = Off-Cycle − Max; Optimal cell = Optimal − Off-Cycle, else Optimal − Max, else nothing (see optimalSavings / offSavings / costHtml).
+- `payment_stacks`: merchant (name link), `month` (comma list: Black Friday, Prime Day, month names); layers: name, percent, affects_subtotal, sort_order, excluded_brands (Brand names the layer skips; `price_records.brand` is the match).
 - Item fields overridden from records: bottle size (cheapest record), Annual Sale/Off-Cycle/Anyday merchant (by Type; hand-keyed value kept as `own*`).
 
 ## Performance notes (don't regress)
