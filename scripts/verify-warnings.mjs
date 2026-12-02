@@ -1637,6 +1637,65 @@ try {
     await mc.close();
   }
 
+  // ── right-clicking an open context menu pins it until a click outside ──
+  {
+    const pc = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+    const pp = await pc.newPage();
+    const errs = [];
+    pp.on('pageerror', (e) => errs.push(String(e)));
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [{ order_id: 'o_pin', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null }],
+      items: [card('oi_pin', 'o_pin', M0, 1, 1, 'Aone', { price_per_bottle: 10, order_qty_bottles: 1 })],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await pp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'pn', prev_updated_at: 'pn' })));
+    await pp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await pp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await pp.goto(base, { waitUntil: 'load' });
+    await pp.waitForSelector('.card[data-id="oi_pin"]', { state: 'attached', timeout: 15000 });
+    await pp.waitForTimeout(1500);
+    const menuOpen = () => pp.evaluate(() => !!document.querySelector('.ship-ctx-menu'));
+    const openByHover = async () => {
+      const g = await pp.locator('.card[data-id="oi_pin"] .card-grip').boundingBox();
+      await pp.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+      await pp.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
+    };
+    // unpinned: it goes when the pointer leaves
+    await openByHover();
+    let mb = await pp.locator('.ship-ctx-menu').boundingBox();
+    await pp.mouse.move(mb.x + mb.width / 2, mb.y + 14, { steps: 4 });
+    await pp.mouse.move(60, 700, { steps: 6 });
+    await pp.waitForTimeout(500);
+    check('A hover-opened menu closes when the pointer leaves it (as before)', !(await menuOpen()));
+    // right-click on it: pinned
+    await openByHover();
+    mb = await pp.locator('.ship-ctx-menu').boundingBox();
+    await pp.mouse.move(mb.x + mb.width / 2, mb.y + 14, { steps: 4 });
+    await pp.mouse.click(mb.x + mb.width / 2, mb.y + 14, { button: 'right' });
+    await pp.mouse.move(60, 700, { steps: 6 });
+    await pp.waitForTimeout(700);
+    check('Right-clicking an open menu pins it: it stays open after the pointer leaves', (await menuOpen()) && (await pp.evaluate(() => document.querySelector('.ship-ctx-menu').classList.contains('is-pinned'))));
+    // hovering another opener does not swap it
+    await pp.evaluate(() => document.querySelector('.card[data-id="oi_pin"]').scrollIntoView());
+    const sg = await pp.locator('.shipment[data-id="o_pin"] .ship-grip').boundingBox();
+    await pp.mouse.move(sg.x + sg.width / 2, sg.y + sg.height / 2, { steps: 4 });
+    await pp.waitForTimeout(700);
+    check('...and hovering another grip does not replace it', (await pp.evaluate(() => document.querySelectorAll('.ship-ctx-menu').length)) === 1 && (await pp.evaluate(() => /Move to Top|Delete/.test(document.querySelector('.ship-ctx-menu').textContent))));
+    await pp.mouse.click(60, 700);
+    await pp.waitForTimeout(300);
+    check('A click outside closes it', !(await menuOpen()));
+    // and after that, hover menus behave normally again
+    await openByHover();
+    mb = await pp.locator('.ship-ctx-menu').boundingBox();
+    await pp.mouse.move(mb.x + mb.width / 2, mb.y + 14, { steps: 4 });
+    await pp.mouse.move(60, 700, { steps: 6 });
+    await pp.waitForTimeout(500);
+    check('...after which hover menus close on leave again', !(await menuOpen()));
+    check('Pinned menu: no page errors', errs.length === 0, JSON.stringify(errs));
+    await pc.close();
+  }
+
   // ── the month strip: $0 months are greyed; a month with no column (hidden by a filter) cannot be jumped to; the unfiltered-totals button ──
   {
     const sc = await browser.newContext({ viewport: { width: 1600, height: 900 } });

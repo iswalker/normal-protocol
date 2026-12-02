@@ -8414,12 +8414,12 @@
   }
   function scheduleStageHoverClose() {
     cancelStageHoverClose();
-    stageHoverCloseTimer = setTimeout(() => { closeCtxMenu(); stageHoverCloseTimer = null; }, 200);
+    stageHoverCloseTimer = setTimeout(() => { if (!(activeCtxMenu && activeCtxMenu._pinned)) closeCtxMenu(); stageHoverCloseTimer = null; }, 200);
   }
   if (HOVER_CAPABLE) {
     board.addEventListener('mouseover', (e) => {
       const btn = e.target.closest('.ship-stage-select');
-      if (!btn) return;
+      if (!btn || (activeCtxMenu && activeCtxMenu._pinned)) return;
       cancelStageHoverClose();
       if (activeCtxMenu && activeCtxMenu._forBtn === btn) return;
       openStageMenu(btn);
@@ -8451,12 +8451,12 @@
   }
   function scheduleMonthCountHoverClose() {
     cancelMonthCountHoverClose();
-    monthCountHoverCloseTimer = setTimeout(() => { closeCtxMenu(); monthCountHoverCloseTimer = null; }, 200);
+    monthCountHoverCloseTimer = setTimeout(() => { if (!(activeCtxMenu && activeCtxMenu._pinned)) closeCtxMenu(); monthCountHoverCloseTimer = null; }, 200);
   }
   if (HOVER_CAPABLE) {
     board.addEventListener('mouseover', (e) => {
       const btn = e.target.closest('.mcount');
-      if (!btn) return;
+      if (!btn || (activeCtxMenu && activeCtxMenu._pinned)) return;
       cancelMonthCountHoverClose();
       if (activeCtxMenu && activeCtxMenu._forBtn === btn) return;
       openMonthOrderSummary(btn);
@@ -8489,7 +8489,7 @@
   }
   function scheduleGripHoverClose() {
     cancelGripHoverClose();
-    gripHoverCloseTimer = setTimeout(() => { closeCtxMenu(); gripHoverCloseTimer = null; }, 200);
+    gripHoverCloseTimer = setTimeout(() => { if (!(activeCtxMenu && activeCtxMenu._pinned)) closeCtxMenu(); gripHoverCloseTimer = null; }, 200);
   }
   // Opening on a bare mouseover (like the stage dropdown does) would fire on
   // every drag too -- grabbing the grip to reorder a card starts with the
@@ -8511,7 +8511,7 @@
       // menu can never appear mid-drag no matter whose handle it passes over.
       if (document.body.classList.contains('sb-dragging')) return;
       const grip = e.target.closest('.card-grip, .ship-grip');
-      if (!grip) return;
+      if (!grip || (activeCtxMenu && activeCtxMenu._pinned)) return;
       const isShip = grip.classList.contains('ship-grip');
       const ownerEl = isShip ? grip.closest('.shipment') : grip.closest('.card[data-id]');
       if (!ownerEl) return;
@@ -10411,6 +10411,16 @@
   function closeCtxMenu() {
     if (activeCtxMenu) { activeCtxMenu.remove(); activeCtxMenu = null; }
   }
+  // Right-clicking an open menu PINS it: it no longer closes when the pointer leaves it (the hover menus do), nor is it swapped
+  // for another by hovering something else, until you click somewhere outside it (or press Escape / pick an item) -- so it can be
+  // inspected in the browser's dev tools. (The browser's own right-click menu still appears.)
+  document.addEventListener('contextmenu', (e) => {
+    const m = e.target.closest && e.target.closest('.ship-ctx-menu');
+    if (!m || m !== activeCtxMenu) return;
+    activeCtxMenu._pinned = true;
+    m.classList.add('is-pinned');
+    cancelStageHoverClose(); cancelMonthCountHoverClose(); cancelGripHoverClose(); cancelGripHoverOpen();
+  }, true);
 
   function buildCtxMenu(e, buildFn) {
     const menu = document.createElement('div');
