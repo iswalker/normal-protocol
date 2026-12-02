@@ -662,7 +662,9 @@
     #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
     .inv-card-val.inv-monthly { cursor: pointer; }
-    .scan-overlay > .scan-modal.pr-modal { width: min(1180px, calc(100vw - 24px)); max-width: none; }
+    /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
+    .scan-overlay > .scan-modal.pr-modal { width: fit-content; min-width: min(720px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+    .pr-modal .pr-note { width: 0; min-width: 100%; } /* (wraps to the table's width instead of stretching the window) */
     /* the Payment Stack picker: a button that opens a small menu like the Order Status one (.ship-ctx-menu) */
     .pr-stack-btn {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 210px; box-sizing: border-box; text-align: left;
@@ -682,9 +684,9 @@
     .ship-ctx-menu.pr-stack-menu { max-width: min(520px, calc(100vw - 16px)); }
     .pr-sm-item { display: flex; align-items: center; gap: 10px; }
     .pr-sm-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pr-sm-edit { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
-    .pr-sm-edit svg { width: 14px; height: 14px; }
-    @media (hover: hover) { .pr-sm-edit:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
+    .pr-sm-edit, .pr-sm-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
+    .pr-sm-edit svg, .pr-sm-copy svg { width: 14px; height: 14px; }
+    @media (hover: hover) { .pr-sm-edit:hover, .pr-sm-copy:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
     .pr-sm-new { color: #3f8f87; font-weight: 500; border-top: 1px solid var(--ink-12); margin-top: 3px; padding-top: 7px; }
     .pr-sm-new:first-child { border-top: 0; margin-top: 0; padding-top: 5px; }
     /* the header's Payment Stacks list: a search box over one line per stack, "Merchant | total%: layers" */
@@ -706,7 +708,8 @@
     .st-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .st-delstack { background: none; border: none; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--ink-60); padding: 2px 6px; border-radius: 4px; }
     @media (hover: hover) { .st-delstack:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
-    .st-row { display: grid; grid-template-columns: 16px 84px minmax(0, 1fr) auto 28px; gap: 6px; align-items: center; margin-bottom: 5px; background: #fff; }
+    .st-row { display: grid; grid-template-columns: 16px 84px 10px minmax(0, 1fr) auto 28px; gap: 6px; align-items: center; margin-bottom: 5px; background: #fff; }
+    .st-pctsign { color: var(--ink-60); font-size: 13px; text-align: center; margin: 0 -4px; user-select: none; }
     .st-grip { cursor: grab; color: var(--ink-60); font-size: 17px; line-height: 1; letter-spacing: -2px; text-align: center; user-select: none; }
     @media (hover: hover) { .st-grip:hover { color: #3f8f87; } }
     .st-row[data-draft] .st-grip { visibility: hidden; }
@@ -718,7 +721,11 @@
     @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
-    .pr-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 960px; }
+    .pr-table { width: 1240px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    .pr-table th:nth-child(1) { width: 34px; } .pr-table th:nth-child(2) { width: 150px; } .pr-table th:nth-child(3) { width: 122px; }
+    .pr-table th:nth-child(4), .pr-table th:nth-child(6) { width: 92px; } .pr-table th:nth-child(5), .pr-table th:nth-child(7), .pr-table th:nth-child(8) { width: 84px; }
+    .pr-table th:nth-child(9) { width: 230px; } .pr-table th:nth-child(10) { width: 66px; } .pr-table th:nth-child(11), .pr-table th:nth-child(12) { width: 84px; }
+    .pr-table th:nth-child(13) { width: 34px; }
     .pr-type-btn {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 118px; box-sizing: border-box; text-align: left;
       border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
@@ -13394,7 +13401,39 @@
       savePatch(r.id, patch);
       if (f === 'bottle_size' && Number(meta.priceRecordId) === Number(r.id)) syncBottleSize(key);
     };
-    tbody.onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.pr-in')) { e.preventDefault(); e.target.blur(); } };
+    // What picking a Type / a Payment Stack does (from the menu, or by typing -- see onkeydown)
+    const applyType = (tr, rec, v) => {
+      rec.type = v; paintTypeBtn(tr);
+      refreshPriceCells(key); window._INV_DIRTY = true; // (the Inventory columns follow; the board re-reads on close)
+      savePatch(rec.id, { type: v });
+    };
+    const applyStack = (tr, r, id) => { r.payment_stack_id = id; paintCalc(tr); paintStackSelect(tr); refreshPriceCells(key); savePatch(r.id, { payment_stack_id: id }); };
+    // Typing on a focused Type / Payment Stack picker jumps to the best fit, as typing over a native dropdown does ("Ann" -> Annual
+    // Sale): the letters add up for a moment, the first option starting with them wins (else one containing them). Up / Down open it.
+    let typeBuf = '', typeTimer = null;
+    const bestFit = (labels, buf) => { const b = buf.toLowerCase(); const i = labels.findIndex((l) => l.toLowerCase().startsWith(b)); return i >= 0 ? i : labels.findIndex((l) => l.toLowerCase().includes(b)); };
+    tbody.onkeydown = async (e) => {
+      if (e.key === 'Enter' && e.target.closest('.pr-in')) { e.preventDefault(); e.target.blur(); return; }
+      const btn = e.target.closest('.pr-type-btn, .pr-stack-btn');
+      if (!btn || btn.disabled || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (btn.getAttribute('aria-expanded') !== 'true') { e.preventDefault(); btn.click(); } return; }
+      if (e.key.length !== 1 || e.key === ' ') return;
+      e.preventDefault();
+      typeBuf += e.key; clearTimeout(typeTimer); typeTimer = setTimeout(() => { typeBuf = ''; }, 900);
+      const tr = btn.closest('tr');
+      if (btn.classList.contains('pr-type-btn')) {
+        if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { return; } }
+        const rec = recOfRow(tr); if (!rec) return;
+        const opts = [{ v: '', l: 'None' }, ...SUPPLIER_FIELDS.map((f) => ({ v: f.field, l: f.label }))];
+        const i = bestFit(opts.map((o) => o.l), typeBuf); if (i < 0) return;
+        closeStackMenu(); applyType(tr, rec, opts[i].v);
+      } else {
+        const r = recOfRow(tr); if (!r) return;
+        const list = stacksForSorted(r.merchant); if (!list.length) return;
+        const i = bestFit(list.map((s) => stackText(s) || '(empty stack)'), typeBuf); if (i < 0) return;
+        closeStackMenu(); applyStack(tr, r, list[i].id);
+      }
+    };
     tbody.onclick = async (e) => {
       const tr = e.target.closest('tr'); if (!tr) return;
       const typeBtn = e.target.closest('.pr-type-btn');
@@ -13402,11 +13441,7 @@
         if (typeBtn.getAttribute('aria-expanded') === 'true') { closeStackMenu(); return; }
         if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
         const rec = recOfRow(tr); if (!rec) return;
-        openChoiceMenu(typeBtn, [{ value: '', label: 'None' }, ...SUPPLIER_FIELDS.map((f) => ({ value: f.field, label: f.label }))], rec.type || '', (v) => {
-          rec.type = v; paintTypeBtn(tr);
-          refreshPriceCells(key); window._INV_DIRTY = true; // (the Inventory columns follow; the board re-reads on close)
-          savePatch(rec.id, { type: v });
-        });
+        openChoiceMenu(typeBtn, [{ value: '', label: 'None' }, ...SUPPLIER_FIELDS.map((f) => ({ value: f.field, label: f.label }))], rec.type || '', (v) => applyType(tr, rec, v));
         return;
       }
       const r = recOfRow(tr); if (!r) return;
@@ -13419,8 +13454,13 @@
         if (!stacksFor(r.merchant).length) { launch({ isNew: true }); return; }
         openStackMenu(stackBtn, r, {
           // (picking the one already in use lets it go)
-          pick: (id) => { r.payment_stack_id = id; paintCalc(tr); paintStackSelect(tr); refreshPriceCells(key); savePatch(r.id, { payment_stack_id: id }); },
+          pick: (id) => applyStack(tr, r, id),
           edit: (s) => launch({ stackId: s.id }),
+          // a copy is made at once, picked for this record, and opened to edit
+          copy: async (s) => {
+            try { const c = await copyStack(s); applyStack(tr, r, c.id); stacksChanged(); launch({ stackId: c.id }); }
+            catch (err) { console.error('Copy stack failed:', err); }
+          },
           create: () => launch({ isNew: true }),
         });
         return;
@@ -13482,6 +13522,8 @@
   const stackById = (id) => (id == null ? null : stacksAll().find((s) => Number(s.id) === Number(id)) || null);
   const merchKey = (m) => String(m == null ? '' : m).trim().toLowerCase();
   const stacksFor = (merchant) => { const k = merchKey(merchant); return k ? stacksAll().filter((s) => merchKey(s.merchant) === k) : []; };
+  // ...as the record's picker lists them: the biggest total discount first (then oldest first)
+  const stacksForSorted = (merchant) => stacksFor(merchant).sort((a, b) => stackTotalPct(b) - stackTotalPct(a) || Number(a.id) - Number(b.id));
   const layerPct = (l) => (Number(l.percent) > 0 ? Number(l.percent) : 0);
   const fmtPct = (n) => String(+Number(n).toFixed(2));
   // The total % a stack takes off the base price. The layers that come off the subtotal are worth a little less than their
@@ -13571,12 +13613,23 @@
     document.addEventListener('mousedown', stMenuOnDown, true);
     document.addEventListener('keydown', stMenuOnKey, true);
   }
+  // A new stack made as a copy of an existing one (same merchant, same layers), saved straight away; returns it.
+  async function copyStack(src) {
+    const layers = (src.layers || []).map((l) => ({ name: l.name || '', percent: l.percent, affects_subtotal: l.affects_subtotal ? 1 : 0 }));
+    const res = await fetch('/api/payment-stacks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: src.merchant, layers }) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    const s = { id: j.id, merchant: src.merchant, sort_order: j.sort_order || 0, layers: layers.map((l, i) => ({ id: j.layer_ids[i], stack_id: j.id, sort_order: i + 1, ...l })) };
+    stacksAll().push(s);
+    return s;
+  }
+  const COPY_SVG = '<svg viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true"><path d="m1128 24h-768c-26.531 0-48 21.469-48 48v240h-240c-26.531 0-48 21.469-48 48v768c0 26.531 21.469 48 48 48h768c26.531 0 48-21.469 48-48v-240h240c26.531 0 48-21.469 48-48v-768c0-26.531-21.469-48-48-48zm-336 1056h-672v-672h672zm288-288h-192v-432c0-26.531-21.469-48-48-48h-432v-192h672z"/></svg>';
   function openStackMenu(btn, rec, cb) {
     closeStackMenu();
     const menu = document.createElement('div');
     menu.className = 'ship-ctx-menu pr-stack-menu';
     menu.setAttribute('role', 'listbox');
-    stacksFor(rec.merchant).forEach((s) => {
+    stacksForSorted(rec.merchant).forEach((s) => {
       const inUse = Number(rec.payment_stack_id) === Number(s.id);
       const row = document.createElement('div');
       row.className = 'ship-ctx-item pr-sm-item' + (inUse ? ' ctx-active' : '');
@@ -13585,7 +13638,10 @@
       const edit = document.createElement('button');
       edit.type = 'button'; edit.className = 'pr-sm-edit'; edit.title = 'Edit this stack'; edit.setAttribute('aria-label', 'Edit this stack'); edit.innerHTML = PENCIL_SVG;
       edit.addEventListener('click', (e) => { e.stopPropagation(); closeStackMenu(); cb.edit(s); });
-      row.append(text, edit);
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.className = 'pr-sm-copy'; copy.title = 'Copy this stack into a new one'; copy.setAttribute('aria-label', 'Copy this stack into a new one'); copy.innerHTML = COPY_SVG;
+      copy.addEventListener('click', (e) => { e.stopPropagation(); closeStackMenu(); cb.copy(s); });
+      row.append(text, edit, copy);
       row.addEventListener('click', () => { closeStackMenu(); cb.pick(inUse ? null : s.id); });
       menu.appendChild(row);
     });
@@ -13623,6 +13679,7 @@
           </div>
           <div class="pr-note">Discounts that stack when paying here. <b>Affects subtotal</b> ticked: taken off the lowest price (a $92 price with a 10% layer is $9.20 off, $82.80). Unticked: taken off that subtotal afterwards, all in parallel (a 4% layer is 4% of $82.80, not of $92).</div>
           <div class="st-list" id="st-list"></div>
+          <datalist id="st-layer-names"></datalist>
           <div class="snm-footer">
             <button class="snm-confirm" id="st-done" type="button">Done</button>
           </div>
@@ -13633,12 +13690,19 @@
     const list = stOv.querySelector('#st-list');
     const only = { id: opts.stackId || null }; // (the one stack shown; none yet for a new one)
     const mine = () => (only.id ? stacksFor(merchant).filter((s) => Number(s.id) === Number(only.id)) : []);
-    const changed = () => { try { onChange && onChange(); } catch (e) { console.error(e); } };
+    // Every layer name used on any stack (any merchant) is offered while typing one, so the same discount is called the same thing
+    const fillNames = () => {
+      const seen = new Map();
+      stacksAll().forEach((s) => (s.layers || []).forEach((l) => { const n = (l.name || '').trim(); if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); }));
+      stOv.querySelector('#st-layer-names').innerHTML = [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => '<option value="' + escHtml(n).replace(/"/g, '&quot;') + '"></option>').join('');
+    };
+    fillNames();
+    const changed = () => { fillNames(); try { onChange && onChange(); } catch (e) { console.error(e); } };
     const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
     const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + '>' +
       '<span class="st-grip" title="Drag to reorder" aria-label="Drag to reorder">\u22ee\u22ee</span>' +
-      '<input class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '">' +
-      '<input class="pr-in st-name" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
+      '<input class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '"><span class="st-pctsign" aria-hidden="true">%</span>' +
+      '<input class="pr-in st-name" list="st-layer-names" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
       '<label class="st-chk" title="Ticked: taken off the lowest price. Unticked: taken off the subtotal afterwards, in parallel with the other unticked layers."><input type="checkbox" class="st-sub"' + (l.affects_subtotal ? ' checked' : '') + '> Affects subtotal</label>' +
       '<button type="button" class="pr-del st-x" title="Delete this layer" aria-label="Delete this layer">✕</button></div>';
     const blankLayer = () => ({ id: '', draft: true, name: '', percent: null, affects_subtotal: 0 });
@@ -13684,6 +13748,12 @@
     const json = (res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); };
     const send = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(json);
 
+    // the stack's one-line text (and its total %) at the top of the card follows every keystroke, not just leaving the field
+    const paintLive = (card) => {
+      const layers = [...card.querySelectorAll('.st-row')].map(readRow);
+      card.querySelector('.st-text').textContent = stackText({ layers }) || 'New stack';
+    };
+    list.oninput = (e) => { const inp = e.target.closest('.st-name, .st-pct, .st-sub'); if (inp) paintLive(inp.closest('.st-card')); };
     list.onchange = async (e) => {
       const inp = e.target.closest('.st-name, .st-pct, .st-sub'); if (!inp) return;
       const row = inp.closest('.st-row'), card = inp.closest('.st-card');
@@ -13728,11 +13798,11 @@
     list.onclick = async (e) => {
       const card = e.target.closest('.st-card'); if (!card) return;
       if (e.target.closest('.st-addlayer')) {
-        if (card.dataset.draft) { card.querySelector('.st-name').focus(); return; } // (type in the first layer to create the stack)
+        if (card.dataset.draft) { card.querySelector('.st-pct').focus(); return; } // (type in the first layer to create the stack)
         const existing = card.querySelector('.st-row[data-draft]');
-        if (existing) { existing.querySelector('.st-name').focus(); return; }
+        if (existing) { existing.querySelector('.st-pct').focus(); return; }
         card.querySelector('.st-layers').insertAdjacentHTML('beforeend', layerHtml(blankLayer()));
-        card.querySelector('.st-row[data-draft] .st-name').focus();
+        card.querySelector('.st-row[data-draft] .st-pct').focus();
         return;
       }
       if (e.target.closest('.st-x')) {
@@ -13766,7 +13836,7 @@
     document.addEventListener('keydown', onKey, true);
     render();
     stOv.style.display = 'flex';
-    setTimeout(() => list.querySelector('.st-name')?.focus(), 40);
+    setTimeout(() => list.querySelector('.st-pct')?.focus(), 40);
   }
 
   // ── Payment Stacks dropdown (Inventory header) ───────────────────────────
