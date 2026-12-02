@@ -115,8 +115,8 @@ export async function onRequestPost({ request, env }) {
     const sortOrder = Number(cell(next.results[0].response.result.rows[0][0])) || 1;
     const r = await pipeline(env, [
       { type: 'execute', stmt: {
-        sql: 'INSERT INTO price_records (item_id,merchant,price,autoship_rate,autoship_price,bottle_size,pack_count,sort_order,type) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id',
-        args: [I(b.item_id), T(b.merchant), N(b.price), N(b.autoship_rate), N(b.autoship_price), N(b.bottle_size), N(b.pack_count), I(sortOrder), T(normType(b.type))],
+        sql: 'INSERT INTO price_records (item_id,merchant,price,autoship_rate,autoship_price,bottle_size,pack_count,sort_order,type,payment_stack_id) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id',
+        args: [I(b.item_id), T(b.merchant), N(b.price), N(b.autoship_rate), N(b.autoship_price), N(b.bottle_size), N(b.pack_count), I(sortOrder), T(normType(b.type)), (b.payment_stack_id == null || b.payment_stack_id === '' ? NULL : I(b.payment_stack_id))],
       } },
       { type: 'close' },
     ]);

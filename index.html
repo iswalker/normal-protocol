@@ -681,7 +681,7 @@
     @media (hover: hover) { .pr-stack-btn:not(:disabled):hover { border-color: var(--teal); } }
     .pr-stack-btn:focus-visible, .pr-stack-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
     .pr-stack-btn:disabled { color: var(--ink-60); background: var(--cream); cursor: default; }
-    .ship-ctx-menu.pr-stack-menu { max-width: min(520px, calc(100vw - 16px)); }
+    .ship-ctx-menu.pr-stack-menu { width: max-content; } /* (sized in openStackMenu: every line on one row, up to the Inventory window's width) */
     .pr-sm-item { display: flex; align-items: center; gap: 10px; }
     .pr-sm-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pr-sm-edit, .pr-sm-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
@@ -728,11 +728,11 @@
     @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; max-height: min(56vh, 460px); }
-    .pr-table { width: 1240px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    .pr-table { width: 1268px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
     .pr-table th:nth-child(1) { width: 34px; } .pr-table th:nth-child(2) { width: 150px; } .pr-table th:nth-child(3) { width: 122px; }
     .pr-table th:nth-child(4), .pr-table th:nth-child(6) { width: 92px; } .pr-table th:nth-child(5), .pr-table th:nth-child(7), .pr-table th:nth-child(8) { width: 84px; }
     .pr-table th:nth-child(9) { width: 230px; } .pr-table th:nth-child(10) { width: 66px; } .pr-table th:nth-child(11), .pr-table th:nth-child(12) { width: 84px; }
-    .pr-table th:nth-child(13) { width: 34px; }
+    .pr-table th:nth-child(13) { width: 62px; }
     .pr-type-btn {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 118px; box-sizing: border-box; text-align: left;
       border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
@@ -756,6 +756,10 @@
     .pr-in.pr-num { text-align: right; min-width: 70px; }
     .pr-table .pr-calc { font-variant-numeric: tabular-nums; color: var(--ink-60); text-align: right; white-space: nowrap; padding-right: 8px; }
     .pr-table .pr-monthly { color: var(--ink); font-weight: 500; }
+    .pr-acts { white-space: nowrap; text-align: right; }
+    .pr-copy { background: none; border: none; cursor: pointer; color: var(--ink-60); padding: 3px 4px; border-radius: 4px; line-height: 1; vertical-align: middle; }
+    .pr-copy svg { width: 14px; height: 14px; display: block; }
+    @media (hover: hover) { .pr-copy:hover { color: #3f8f87; background: rgba(112,196,187,0.2); } }
     .pr-del { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 14px; padding: 3px 6px; border-radius: 4px; line-height: 1; }
     @media (hover: hover) { .pr-del:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
     .pr-empty { text-align: center; color: var(--ink-60); font-size: 12.5px; padding: 18px 0 10px; }
@@ -13225,6 +13229,7 @@
     document.querySelectorAll('.inv-bs' + sel).forEach((e) => { e.title = bsTitle(meta); });
     refreshSupplierCells(key);
     updateCostMetrics();
+    if (typeof queueInvSort === 'function') queueInvSort();
   }
 
   // The Price Records window for one item.
@@ -13287,7 +13292,7 @@
       '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
       '<td><button type="button" class="pr-stack-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Payment Stack"><span class="pr-stack-val"></span></button></td>' +
       '<td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
-      '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
+      '<td class="pr-acts"><button type="button" class="pr-copy" title="Duplicate this price record" aria-label="Duplicate this price record">' + COPY_SVG + '</button><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
     // The Payment Stack button: the stack in use; "Select stack" when the merchant has some but none is picked; and "+ New Stack"
     // when it has none (one click then goes straight to making one).
     // Type: which of the item's Annual Sale / Off-Cycle / Anyday columns this record's merchant feeds (blank = none)
@@ -13473,6 +13478,19 @@
         });
         return;
       }
+      if (e.target.closest('.pr-copy')) {
+        // a duplicate: every field (merchant, type, prices, sizes, stack) copied, added at the end and opened on its Merchant
+        try {
+          const body = { item_id: meta._id, merchant: r.merchant, type: r.type || '', price: r.price, autoship_rate: r.autoship_rate, autoship_price: r.autoship_price, bottle_size: r.bottle_size, pack_count: r.pack_count, payment_stack_id: r.payment_stack_id };
+          const res = await fetch('/api/price-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const j = await res.json();
+          priceRecords().push({ ...body, id: j.id, sort_order: j.sort_order || 0 });
+          renderRows(); refreshPriceCells(key);
+          const mi = tbody.querySelector('tr[data-id="' + j.id + '"] .pr-merchant'); if (mi) { mi.focus(); mi.select(); mi.closest('tr').scrollIntoView({ block: 'nearest' }); }
+        } catch (err) { console.error('Duplicate price record failed:', err); }
+        return;
+      }
       if (e.target.closest('.pr-radio')) {
         // clicking the one already in use lets it go (no record picked)
         const off = Number(meta.priceRecordId) === Number(r.id);
@@ -13549,6 +13567,7 @@
     if (!s || !Array.isArray(s.layers)) return '';
     const parts = s.layers.filter((l) => l.percent != null || (l.name || '').trim())
       .map((l) => ((l.percent != null ? fmtPct(l.percent) + '% ' : '') + (l.name || '').trim()).trim());
+    if (parts.length === 1) return parts[0]; // (one layer: its total is itself)
     return parts.length ? fmtPct(stackTotalPct(s)) + '%: ' + parts.join(' + ') : '';
   }
   // A layer can exclude Inventory items (coupon codes that do not work on everything): for an item, the stack is just its other layers.
@@ -13660,12 +13679,16 @@
     nw.addEventListener('click', () => { closeStackMenu(); cb.create(); });
     menu.appendChild(nw);
     const r = btn.getBoundingClientRect();
-    menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 4) + 'px'; menu.style.minWidth = r.width + 'px';
+    // as wide as its longest line needs (every stack on one row), up to the Inventory window's own width
+    const invR = (document.getElementById('tab-inventory') || document.body).getBoundingClientRect();
+    const lo = Math.max(8, invR.left + 8), hi = Math.min(window.innerWidth - 8, invR.right - 8);
+    menu.style.maxWidth = (hi - lo) + 'px';
+    menu.style.left = lo + 'px'; menu.style.top = (r.bottom + 4) + 'px'; menu.style.minWidth = Math.min(r.width, hi - lo) + 'px';
     document.body.appendChild(menu);
     stMenu = menu;
     btn.setAttribute('aria-expanded', 'true');
     const mr = menu.getBoundingClientRect();
-    if (mr.right > window.innerWidth - 8) menu.style.left = Math.max(8, window.innerWidth - mr.width - 8) + 'px';
+    menu.style.left = Math.max(lo, Math.min(r.left, hi - mr.width)) + 'px';
     if (mr.bottom > window.innerHeight - 8) menu.style.top = Math.max(8, r.top - mr.height - 4) + 'px';
     document.addEventListener('mousedown', stMenuOnDown, true);
     document.addEventListener('keydown', stMenuOnKey, true);
@@ -13990,9 +14013,17 @@
       document.body.appendChild(pop);
       const r = btn.getBoundingClientRect();
       pop.style.position = 'fixed';
-      pop.style.width = Math.min(680, window.innerWidth - 16) + 'px';
       pop.style.top = (r.bottom + 4) + 'px';
-      pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+      pop.style.left = '0px';
+      // as wide as its longest line needs (every stack on one row), up to the Inventory window's own width
+      pop.style.width = 'max-content';
+      const invR = (document.getElementById('tab-inventory') || document.body).getBoundingClientRect();
+      const lo = Math.max(8, invR.left + 8), hi = Math.min(window.innerWidth - 8, invR.right - 8);
+      pop.style.maxWidth = (hi - lo) + 'px';
+      pop.style.minWidth = Math.min(360, hi - lo) + 'px';
+      const w = Math.ceil(pop.getBoundingClientRect().width) + 1; // (measured on the whole list, then kept: narrowing the list by typing must not make it jump about)
+      pop.style.width = w + 'px';
+      pop.style.left = Math.max(lo, Math.min(r.right - w, hi - w)) + 'px';
       btn.setAttribute('aria-expanded', 'true');
       document.addEventListener('mousedown', onDown, true);
       document.addEventListener('keydown', onKey, true);
@@ -14453,6 +14484,32 @@
     return /EMPTY/.test(text || '') ? -1 : 1e9;
   }
 
+  // The list's order: biggest Monthly Cost first, then A-Z by item name (an item with no cost yet goes after those that have one);
+  // while "Soon" is on, running out soonest leads. Only moves rows when the order actually changed.
+  function orderInvRows(container, selector, runoutOf) {
+    if (!container) return;
+    const itemMap = window._INV_ITEM_MAP || {};
+    const costOf = (key) => { const m = itemMap[key]; const v = m ? recMonthlyCost(selectedRecord(m), m) : null; return v == null ? -1 : v; };
+    const items = [...container.querySelectorAll(selector)];
+    const keyOf = (el) => [soonOnly ? runoutDays(runoutOf(el)) : 0, -costOf(el.dataset.key), Number(el.dataset.ord) || 0]; // (ord = A-Z position)
+    const sorted = items.map((el) => ({ el, k: keyOf(el) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.el);
+    if (!sorted.some((el, i) => el !== items[i])) return;
+    sorted.forEach((el) => container.appendChild(el));
+    // (the "+ Add [query]" row / card stays last)
+    const addRow = document.getElementById('inv-add-row'), addCard = document.getElementById('inv-add-card');
+    if (addRow && container === body) container.appendChild(addRow);
+    if (addCard && container.id === 'inv-cards') container.appendChild(addCard);
+  }
+  // after a price / dose change: re-sort once, when things settle (the price window can fire a lot of changes)
+  let invSortQueued = 0;
+  function queueInvSort() {
+    if (invSortQueued) return;
+    invSortQueued = requestAnimationFrame(() => {
+      invSortQueued = 0;
+      orderInvRows(body, 'tr[data-key]', (tr) => tr.querySelector('td.inv-runout')?.textContent);
+      orderInvRows(document.getElementById('inv-cards'), '.inv-card[data-key]', (card) => card.querySelector('.inv-card-runout')?.textContent);
+    });
+  }
   function applyFilters() {
     // Drop any previous "+ Add [query]" affordance before filtering, so it isn't
     // caught by the row/card loops below (re-added at the end if still wanted).
@@ -14476,14 +14533,7 @@
 
     // Items running out soonest first while "Soon" is on (EMPTY ones lead);
     // otherwise back to the list's normal alphabetical order.
-    const orderRows = (container, selector, runoutOf) => {
-      if (!container) return;
-      const items = [...container.querySelectorAll(selector)];
-      const keyOf = (el) => [soonOnly ? runoutDays(runoutOf(el)) : 0, Number(el.dataset.ord) || 0];
-      items.sort((a, b) => { const ka = keyOf(a), kb = keyOf(b); return ka[0] - kb[0] || ka[1] - kb[1]; });
-      items.forEach((el) => container.appendChild(el));
-    };
-    orderRows(body, 'tr[data-key]', (tr) => tr.querySelector('td.inv-runout')?.textContent);
+    orderInvRows(body, 'tr[data-key]', (tr) => tr.querySelector('td.inv-runout')?.textContent);
 
     // "+ Add [query]" when the Item filter doesn't exactly match an existing
     // item — the same affordance as the "+ Item" and scan search pickers, so a
@@ -14507,7 +14557,7 @@
     // unconditionally regardless of which view is actually visible, CSS
     // decides that per viewport.
     const cardQ = (document.getElementById('inv-filter-item')?.value || '').trim().toLowerCase();
-    orderRows(document.getElementById('inv-cards'), '.inv-card[data-key]', (card) => card.querySelector('.inv-card-runout')?.textContent);
+    orderInvRows(document.getElementById('inv-cards'), '.inv-card[data-key]', (card) => card.querySelector('.inv-card-runout')?.textContent);
     let visibleCardCount = 0;
     document.getElementById('inv-cards')?.querySelectorAll('.inv-card').forEach((card) => {
       const name = card.querySelector('.inv-card-name')?.textContent || '';
