@@ -313,6 +313,8 @@
     .inv-modal-ov.open .inv-modal { animation: np-pop-in .26s cubic-bezier(.2, .8, .2, 1); }
     /* Closing (closeInventory adds .closing, then removes .open once this has played) */
     .inv-modal-ov.open.closing { animation: np-backdrop-out .18s ease-in forwards; }
+    /* while it fades out the window no longer takes the pointer: the board underneath is usable (and hovers) straight away */
+    .inv-modal-ov.open.closing { pointer-events: none; }
     .inv-modal-ov.open.closing .inv-modal { animation: np-pop-out .18s ease-in forwards; }
     /* On a phone the window is the whole screen, so it rides up from the bottom like a sheet and drops back down */
     @media (max-width: 680px) {

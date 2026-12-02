@@ -965,6 +965,7 @@ try {
   // closing Inventory with nothing edited does not recalculate the whole board
   await page.evaluate(() => { window._INV_DIRTY = false; window.__syncCalls = 0; const o = window.InventoryWriter.syncBoard; window.InventoryWriter.syncBoard = (...a) => { window.__syncCalls++; return o(...a); }; });
   await page.locator('#inv-modal-close').click();
+  check('While the Inventory window fades out it no longer takes the pointer (the board under it is usable straight away)', await page.evaluate(() => { const o = document.getElementById('inv-modal-ov'); return o.classList.contains('closing') && getComputedStyle(o).pointerEvents === 'none'; }));
   await page.waitForTimeout(900);
   check('Closing Inventory without having edited anything pushes nothing to the board (that recalculation made the page sluggish for seconds)', (await page.evaluate(() => window.__syncCalls)) === 0);
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
