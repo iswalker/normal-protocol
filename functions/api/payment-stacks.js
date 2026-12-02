@@ -61,6 +61,9 @@ export const normExcluded = (v) => {
   return JSON.stringify([...new Set(a.map(Number).filter((n) => Number.isInteger(n) && n > 0))]);
 };
 const parseExcluded = (c) => { const v = cell(c); if (v == null || v === '') return []; try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(Number) : []; } catch { return []; } };
+// A stack's Months ("Black Friday", "Prime Day", ...): any number, stored comma-separated in the month column
+const splitMonths = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(',')).map((s) => String(s).trim()).filter(Boolean);
+export const normMonths = (v) => [...new Set(splitMonths(v))].join(',');
 let ensured = false;
 export async function ensureStackTables(env) {
   if (ensured) return;
@@ -98,7 +101,7 @@ export async function onRequestGet({ env, request }) {
     const layers = r.results[1].response.result.rows.map(toLayer);
     const stacks = r.results[0].response.result.rows.map((row) => {
       const id = Number(cell(row[0]));
-      return { id, merchant: cell(row[1]) || '', sort_order: num(row[2]) || 0, month: cell(row[3]) || '', layers: layers.filter((l) => l.stack_id === id) };
+      return { id, merchant: cell(row[1]) || '', sort_order: num(row[2]) || 0, month: cell(row[3]) || '', months: splitMonths(cell(row[3]) || ''), layers: layers.filter((l) => l.stack_id === id) };
     });
     return Response.json(stacks, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
@@ -118,7 +121,7 @@ export async function onRequestPost({ request, env }) {
     ]);
     const sortOrder = Number(cell(next.results[0].response.result.rows[0][0])) || 1;
     const r = await pipeline(env, [
-      { type: 'execute', stmt: { sql: 'INSERT INTO payment_stacks (merchant,sort_order,month) VALUES (?,?,?) RETURNING id', args: [T(merchant), I(sortOrder), T(String(b.month == null ? '' : b.month).trim())] } },
+      { type: 'execute', stmt: { sql: 'INSERT INTO payment_stacks (merchant,sort_order,month) VALUES (?,?,?) RETURNING id', args: [T(merchant), I(sortOrder), T(normMonths(b.months != null ? b.months : b.month))] } },
       { type: 'close' },
     ]);
     const id = Number(cell(r.results[0].response.result.rows[0][0]));
@@ -150,7 +153,7 @@ export async function onRequestPatch({ request, env }) {
       if (!String(b.merchant).trim()) return Response.json({ error: 'merchant required' }, { status: 400 });
       sets.push('merchant = ?'); args.push(T(String(b.merchant).trim()));
     }
-    if (b.month != null) { sets.push('month = ?'); args.push(T(String(b.month).trim())); }
+    if (b.months != null || b.month != null) { sets.push('month = ?'); args.push(T(normMonths(b.months != null ? b.months : b.month))); }
     if (!sets.length) return Response.json({ error: 'no valid fields' }, { status: 400 });
     await pipeline(env, [
       { type: 'execute', stmt: { sql: 'UPDATE payment_stacks SET ' + sets.join(', ') + ' WHERE id = ?', args: [...args, I(id)] } },

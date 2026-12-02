@@ -196,6 +196,7 @@ try {
   const iAny = heads.indexOf('Anyday');
   check('Inventory has a "Monthly Cost" column right after Anyday (and no separate Price column)', iAny > 0 && heads[iAny + 1] === 'Monthly Cost' && !heads.includes('Price'), JSON.stringify(heads));
   const tip = () => page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').getAttribute('title');
+  check('...followed by "Max Cost" and then "Sale Savings" (the last visible column)', heads[iAny + 2] === 'Max Cost' && heads[iAny + 3] === 'Sale Savings', JSON.stringify(heads));
   check('An item with no price records shows a dash', (await rowText('inv-monthly')).trim() === '—' && (await tip()) === 'Click to manage price records');
   // open the window, add a record
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
@@ -211,7 +212,7 @@ try {
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await row.locator('[data-f="merchant"]').fill('iHerb'); await row.locator('[data-f="merchant"]').press('Enter');
   await page.waitForFunction(() => !document.querySelector('#pr-body tr').dataset.draft);
-  check('The first thing typed creates the record, and it is the one in use (first record)', (await row.locator('.pr-radio').isChecked()) && dbRecs().length === 1 && dbRecs()[0].merchant === 'iHerb' && dbRecs()[0].bottle_size === 100 && dbSel() === dbRecs()[0].id, JSON.stringify(dbRecs()));
+  check('The first thing typed creates the record', dbRecs().length === 1 && dbRecs()[0].merchant === 'iHerb' && dbRecs()[0].bottle_size === 100, JSON.stringify(dbRecs()));
   await row.locator('[data-f="price"]').fill('100'); await row.locator('[data-f="price"]').press('Enter');
   check('Price is formatted as money', (await row.locator('[data-f="price"]').inputValue()) === '100.00');
   await row.locator('[data-f="autoship_rate"]').fill('5'); await row.locator('[data-f="autoship_rate"]').press('Enter');
@@ -239,7 +240,7 @@ try {
   await page.locator('#pr-add').click();
   await page.waitForFunction(() => document.querySelectorAll('#pr-body tr').length === 2);
   const row2 = page.locator('#pr-body tr').nth(1);
-  check('A second record does not take over the selection', (await row.locator('.pr-radio').isChecked()) && !(await row2.locator('.pr-radio').isChecked()));
+  check('(no "Use" toggle any more: each record row starts with its Merchant)', (await page.locator('#pr-body tr .pr-radio').count()) === 0 && (await row.locator('td').first().locator('.pr-merchant').count()) === 1);
   await row2.locator('[data-f="merchant"]').fill('Amazon'); await row2.locator('[data-f="merchant"]').press('Enter');
   await row2.locator('[data-f="price"]').fill('50'); await row2.locator('[data-f="price"]').press('Enter');
   await page.keyboard.press('Escape');
@@ -247,13 +248,17 @@ try {
   check('Monthly Cost shows the cost of the record in use, and its hover text says which record', (await rowText('inv-monthly')).trim() === '$18.42' && (await tip()).startsWith('iHerb') && (await tip()).includes('autoship $92.10'), (await rowText('inv-monthly')) + ' | ' + (await tip()));
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
-  await page.locator('#pr-body tr').nth(1).locator('.pr-radio').click();
-  await page.waitForTimeout(300);
-  check('Picking the other record switches the item to it (saved on the item)', (await tip()).startsWith('Amazon') && (await rowText('inv-monthly')).trim() === '$30.00' && dbSel() === dbRecs()[1].id, (await tip()) + ' | ' + (await rowText('inv-monthly')) + ' | ' + dbSel());
-  await page.locator('#pr-body tr').nth(1).locator('.pr-radio').click();
-  await page.waitForTimeout(300);
-  check('Clicking the ticked record again un-picks it (dashes; nothing selected)', (await tip()) === 'Click to manage price records' && (await rowText('inv-monthly')).trim() === '—' && dbSel() === null, (await tip()) + ' | ' + dbSel());
-  await page.locator('#pr-body tr').first().locator('.pr-radio').click();
+  // Type decides what is used: the cheapest typed record gives Monthly Cost, the dearest the Max Cost (only when it is more)
+  check('Untyped records fall back to all of them: Monthly Cost is the cheapest ($18.42 iHerb), and there is no Max Cost yet', (await rowText('inv-monthly')).trim() === '$18.42' && (await page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost').textContent()).trim() === '');
+  await page.locator('#pr-body tr').first().locator('.pr-type-btn').click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Annual Sale' }).click();
+  await page.waitForTimeout(250);
+  await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Off-Cycle' }).click();
+  await page.waitForTimeout(350);
+  const maxCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost'), savCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-savings');
+  check('With both typed: Monthly Cost = the cheapest ($18.42), Max Cost = the dearest ($30.00), Sale Savings = the difference (-$11.58)', (await rowText('inv-monthly')).trim() === '$18.42' && (await maxCell.textContent()).trim() === '$30.00' && (await savCell.textContent()).trim() === '-$11.58', (await maxCell.textContent()) + ' ' + (await savCell.textContent()));
+  check('The header gains a Max total beside Optimal: the dearest where there is one ($30.00; Household unaffected)', (await page.locator('#inv-cost-max').textContent()) === '$30.00' && (await page.evaluate(() => [...document.querySelectorAll('.inv-metric-sub')].map((e) => e.textContent).join())) === 'Optimal,Max,Household', await page.locator('#inv-cost-max').textContent());
   await page.locator('#pr-done').click();
   await page.waitForTimeout(300);
   // Monthly Cost follows Dose / Day
@@ -273,7 +278,7 @@ try {
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await page.locator('#pr-body tr').first().locator('.pr-del').click();
   await page.waitForTimeout(400);
-  check('Deleting the record in use removes it and the item goes back to none picked', (await page.locator('#pr-body tr').count()) === 1 && (await tip()) === 'Click to manage price records' && (await rowText('inv-monthly')).trim() === '—' && dbRecs().length === 1 && dbSel() === null, JSON.stringify(dbRecs().map((r) => r.merchant)));
+  check('Deleting the cheapest record removes it; the other (Amazon, typed) now sets Monthly Cost ($60.00 at 4 a day), and with one left there is no Max Cost', (await page.locator('#pr-body tr').count()) === 1 && (await tip()).startsWith('Amazon') && (await rowText('inv-monthly')).trim() === '$60.00' && (await maxCell.textContent()).trim() === '' && dbRecs().length === 1, JSON.stringify(dbRecs().map((r) => r.merchant)));
   // ── Payment Stacks ──
   // the Amazon record (price 50) becomes $100; 10% sale (affects subtotal) + 4% loyalty (does not) -> 100 - 10 = 90, - 4% of 90 = 86.40
   await page.locator('#pr-done').click(); await page.waitForTimeout(250);
@@ -282,7 +287,6 @@ try {
   await page.waitForTimeout(200); // (the window focuses its first field shortly after opening)
   const srow = page.locator('#pr-body tr').first();
   await srow.locator('[data-f="price"]').fill('100'); await srow.locator('[data-f="price"]').press('Enter');
-  await srow.locator('.pr-radio').click();
   await page.waitForTimeout(250);
   const stackBtn = srow.locator('.pr-stack-btn');
   const fitAt = async (w) => { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); return page.evaluate(() => { const m = document.querySelector('.pr-modal'), sc = document.querySelector('.pr-scroll'); return { modal: Math.round(m.getBoundingClientRect().width), over: sc.scrollWidth - sc.clientWidth, vw: innerWidth }; }); };
@@ -471,7 +475,7 @@ try {
   const metric = (id) => page.locator('#' + id).textContent();
   const omegaMonthly = (await rowText('inv-monthly')).trim();
   const hdr = await page.evaluate(() => { const m = document.getElementById('inv-cost-metrics'), r = m.getBoundingClientRect(), sub = [...m.querySelectorAll('.inv-metric-sub')].map((e) => e.textContent), v = document.querySelector('#tab-inventory').getBoundingClientRect(); return { sub, center: (r.left + r.right) / 2, mid: (v.left + v.right) / 2 }; });
-  check('The Inventory header has two Monthly Cost totals, captioned "Optimal" and "Household", centred in the window', hdr.sub.join() === 'Optimal,Household' && Math.abs(hdr.center - hdr.mid) < 30, JSON.stringify(hdr));
+  check('The Inventory header has two Monthly Cost totals, captioned "Optimal", "Max" and "Household", centred in the window', hdr.sub.join() === 'Optimal,Max,Household' && Math.abs(hdr.center - hdr.mid) < 30, JSON.stringify(hdr));
   check('Optimal totals the items NOT on a Separate Budget; Household totals those that are ($30 / 60 x 1 x 30 = $15.00)', (await metric('inv-cost-optimal')) === omegaMonthly && (await metric('inv-cost-household')) === '$15.00', (await metric('inv-cost-optimal')) + ' | ' + (await metric('inv-cost-household')) + ' | ' + omegaMonthly);
   await page.locator('#inv-filter-item').fill('zinc');
   await page.waitForTimeout(300);
@@ -509,7 +513,7 @@ try {
   await zr2.locator('[data-f="bottle_size"]').fill('120'); await zr2.locator('[data-f="bottle_size"]').press('Enter');
   await page.waitForTimeout(400);
   check('A record that is not the one in use leaves the item\'s size alone', (await bsCell('zinc').textContent()).trim() === '90' && dbBs('Zinc') === 90);
-  await zr2.locator('.pr-radio').click();
+  await zr2.locator('[data-f="price"]').fill('5'); await zr2.locator('[data-f="price"]').press('Enter'); // (now the cheapest per dose: it sets the item's size)
   await page.waitForTimeout(600);
   check('Picking it makes its size the item\'s (120)', (await bsCell('zinc').textContent()).trim() === '120' && dbBs('Zinc') === 120, (await bsCell('zinc').textContent()) + ' ' + dbBs('Zinc'));
   await page.locator('#pr-done').click();
@@ -598,7 +602,9 @@ try {
   const smallId = await mk('Life Extension', [{ name: 'test', percent: 10, affects_subtotal: 1 }]);
   await mk('Amazon', [{ name: 'prime', percent: 5, affects_subtotal: 0 }]);
   // Zinc's and Magnesium's records both use the small Life Extension stack (30 / 60 x 2 a day x 30 = $30; 50 / 50 x 1 x 30 = $30; less 10% = $27.00 each)
-  const znSel = (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Zinc').price_record_id;
+  const znAll = (await call(priceRecords, 'Get', 'item_id=' + zn.id)).body;
+  const znSel = znAll[znAll.length - 1].id;
+  for (const r of znAll.slice(0, -1)) await call(priceRecords, 'Delete', 'id=' + r.id);
   await call(priceRecords, 'Patch', 'id=' + znSel, { merchant: 'Life Extension', payment_stack_id: smallId, price: 30, bottle_size: 60 });
   const mg = (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Magnesium');
   const mgRec = await call(priceRecords, 'Post', '', { item_id: mg.id, merchant: 'Life Extension', price: 50, bottle_size: 50 });
@@ -773,7 +779,7 @@ try {
   const dup = znRecs().find((r) => r.id !== srcRec.id && r.merchant === 'Life Extension');
   check('Copy duplicates the record: same merchant, type, prices, sizes and payment stack, saved as a new record', !!dup && dup.price === srcRec.price && dup.bottle_size === srcRec.bottle_size && dup.pack_count === srcRec.pack_count && dup.type === srcRec.type && dup.payment_stack_id === srcRec.payment_stack_id && dup.payment_stack_id != null && dup.autoship_price === srcRec.autoship_price, JSON.stringify([srcRec, dup]));
   const dupFocus = await page.evaluate((id) => { const a = document.activeElement; return { f: a && a.dataset && a.dataset.f, row: a && a.closest('tr') && a.closest('tr').dataset.id, whole: !!a && a.value && a.selectionStart === 0 && a.selectionEnd === a.value.length }; }, String(dup && dup.id));
-  check('...and the new row opens with its Merchant selected, ready to rename; the one in use is unchanged', dupFocus.f === 'merchant' && dupFocus.row === String(dup.id) && dupFocus.whole && !(await page.locator('#pr-body tr[data-id="' + dup.id + '"] .pr-radio').isChecked()), JSON.stringify(dupFocus));
+  check('...and the new row opens with its Merchant selected, ready to rename', dupFocus.f === 'merchant' && dupFocus.row === String(dup.id) && dupFocus.whole, JSON.stringify(dupFocus));
   await page.locator('#pr-body tr[data-id="' + dup.id + '"] .pr-del').click();
   await page.waitForTimeout(400);
   check('(the duplicate can be deleted again)', znRecs().length === rowsBefore && (await page.locator('#pr-body tr').count()) === rowsBefore);
@@ -812,13 +818,21 @@ try {
   check('A stack has a Month picker in its header, empty to begin with', (await monthBtn.textContent()).trim() === '+ Month');
   await monthBtn.click();
   const monthItems = await page.locator('.pr-stack-menu .ship-ctx-item').allTextContents();
-  check('...offering None, Black Friday, Prime Day, then the calendar months', monthItems[0] === 'None' && monthItems[1] === 'Black Friday' && monthItems[2] === 'Prime Day' && monthItems[3] === 'January' && monthItems.length === 15, JSON.stringify(monthItems));
+  check('...offering Black Friday, Prime Day, then the calendar months, each tick-able', monthItems[0].trim().endsWith('Black Friday') && monthItems[1].trim().endsWith('Prime Day') && monthItems[2].trim().endsWith('January') && monthItems.length === 14, JSON.stringify(monthItems));
   await page.keyboard.press('Escape');
   check('Escape closes just that menu, not the stack window', (await page.locator('.pr-stack-menu').count()) === 0 && (await page.locator('#stack-overlay').isVisible()));
   await monthBtn.click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Black Friday' }).click();
+  check('Ticking a month leaves the menu open, so another can be ticked too', (await page.locator('.pr-stack-menu').count()) === 1 && (await page.locator('.pr-stack-menu .ship-ctx-item.ctx-active').count()) === 1);
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Prime Day' }).click();
   await page.waitForTimeout(300);
-  check('Picking one saves it on the stack', (await monthBtn.textContent()).trim() === 'Black Friday' && turso.db.prepare("SELECT month m FROM payment_stacks WHERE id = ?").get(smallId).m === 'Black Friday');
+  check('Any number of months can be ticked; they save on the stack ("Black Friday, Prime Day") and show on its button', (await monthBtn.textContent()).trim() === 'Black Friday, Prime Day' && turso.db.prepare("SELECT month m FROM payment_stacks WHERE id = ?").get(smallId).m === 'Black Friday,Prime Day');
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Prime Day' }).click();
+  await page.waitForTimeout(250);
+  check('Unticking one removes just that month', (await monthBtn.textContent()).trim() === 'Black Friday' && turso.db.prepare("SELECT month m FROM payment_stacks WHERE id = ?").get(smallId).m === 'Black Friday');
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Prime Day' }).click();
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
   await page.mouse.move(700, 700, { steps: 3 });
@@ -826,7 +840,7 @@ try {
   await page.locator('#inv-stacks-btn').hover();
   await page.waitForSelector('.st-picker');
   const lines = await page.locator('.st-picker .st-pick-opt').allTextContents();
-  check('The Payment Stacks list shows it after the merchant: "Life Extension | Black Friday | 20% test"', lines.some((l) => l.startsWith('Life Extension | Black Friday | ') && l.includes('20% test')), JSON.stringify(lines));
+  check('The Payment Stacks list shows them after the merchant: "Life Extension | Black Friday, Prime Day | 20% test"', lines.some((l) => l.startsWith('Life Extension | Black Friday, Prime Day | ') && l.includes('20% test')), JSON.stringify(lines));
   await page.keyboard.type('black friday test');
   await page.waitForTimeout(150);
   check('...and typing the month finds it', (await page.locator('.st-picker .st-pick-opt').count()) === 1);
@@ -835,7 +849,7 @@ try {
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await page.waitForTimeout(250);
   await page.locator('#pr-body tr[data-id="' + (await page.evaluate(() => [...document.querySelectorAll('#pr-body tr')].find((r) => r.querySelector('[data-f="merchant"]').value === 'Life Extension')?.dataset.id)) + '"] .pr-stack-btn').click();
-  check('On a price record\'s stack menu the stack carries a Black Friday tag', (await page.locator('.pr-stack-menu .pr-sm-tag').allTextContents()).includes('Black Friday'));
+  check('On a price record\'s stack menu the stack carries a Black Friday tag', (await page.locator('.pr-stack-menu .pr-sm-tag').allTextContents()).some((x) => x.includes('Black Friday') && x.includes('Prime Day')));
   await page.keyboard.press('Escape');
   await page.locator('#pr-done').click();
   await page.waitForTimeout(250);

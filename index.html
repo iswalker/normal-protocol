@@ -572,21 +572,23 @@
     /* ── Inventory column widths (px) — edit these to resize columns ──────
        Cells clip with ellipsis; headers still wrap freely.
        Cols map 1-to-1 with <col> elements in <colgroup> below.          */
-    #inv-table col.ci-item     { width: 11.08%; }
-    #inv-table col.ci-sb       { width:  5.01%; }
-    #inv-table col.ci-runout   { width: 11.38%; }
-    #inv-table col.ci-nextorder { width: 6.37%; }
-    #inv-table col.ci-bottles  { width:  8.8%; }
-    #inv-table col.ci-onhand   { width:  5.01%; }
-    #inv-table col.ci-bs       { width:  5.92%; }
-    #inv-table col.ci-dose     { width:  5.61%; }
-    #inv-table col.ci-lasts    { width:  5.01%; }
-    #inv-table col.ci-reset    { width:  5.31%; }
-    #inv-table col.ci-annual   { width: 7.59%; }
-    #inv-table col.ci-offcycle { width: 6.98%; }
-    #inv-table col.ci-anyday   { width: 6.83%; }
-    #inv-table col.ci-monthly  { width:  6.68%; }
-    #inv-table col.ci-del      { width:  2.43%; }
+    #inv-table col.ci-item     { width: 9.75%; }
+    #inv-table col.ci-sb       { width:  4.41%; }
+    #inv-table col.ci-runout   { width: 10.01%; }
+    #inv-table col.ci-nextorder { width: 5.61%; }
+    #inv-table col.ci-bottles  { width:  7.74%; }
+    #inv-table col.ci-onhand   { width:  4.41%; }
+    #inv-table col.ci-bs       { width:  5.21%; }
+    #inv-table col.ci-dose     { width:  4.94%; }
+    #inv-table col.ci-lasts    { width:  4.41%; }
+    #inv-table col.ci-reset    { width:  4.67%; }
+    #inv-table col.ci-annual   { width: 6.68%; }
+    #inv-table col.ci-offcycle { width: 6.14%; }
+    #inv-table col.ci-anyday   { width: 6.01%; }
+    #inv-table col.ci-monthly  { width:  5.87%; }
+    #inv-table col.ci-max      { width: 5.87%; }
+    #inv-table col.ci-savings  { width: 6.14%; }
+    #inv-table col.ci-del      { width:  2.14%; }
     /* ─────────────────────────────────────────────────────────────────── */
 
     /* (the widths above are shares of the table, not pixels: the table shrinks with the window instead of getting a sideways scrollbar,
@@ -598,14 +600,24 @@
     #inv-table td { font-size: 13px; white-space: nowrap; max-width: 0; }
     /* Only the cells that hold text that can outgrow its column clip it (with an ellipsis): a clip on every one of the 15-odd cells of
        every row made each hover repaint cost far more than the hover itself. */
+    /* Hovering a row: any style change inside the table repaints its whole display list (hundreds of cells), which made moving the
+       pointer down the list feel laggy. So the table itself carries NO hover styling; a few overlay boxes that merely MOVE (their own
+       compositor layers, no repaint of the table) draw the row highlight, the editable-cell tint and the delete button -- see
+       initInvHover. Touch screens never hover, so they keep the always-visible delete button. */
+    #tab-inventory .inv-modal-body { position: relative; }
+    #inv-hover-row, #inv-hover-cell, #inv-hover-del { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; will-change: transform, opacity; transform-origin: 0 0; }
+    #inv-hover-row { z-index: 1; background: rgba(112,196,187,0.07); }
+    #inv-hover-cell { z-index: 1; width: 100px; height: 100px; background: rgba(112,196,187,0.2); }
+    #inv-hover-del { z-index: 2; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--ink-60); font-size: 14px; line-height: 24px; text-align: center; cursor: pointer; }
+    @media (hover: hover) { #inv-hover-del:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
+    @media (hover: hover) and (pointer: fine) {
+      #inv-table tbody tr, #inv-table tbody tr:hover { background: none; transition: none; }
+      #inv-table .inv-del-btn { opacity: 0 !important; pointer-events: none; transition: none; }
+    }
     #inv-table td.inv-name, #inv-table td.inv-supplier, #inv-table td.inv-runout, #inv-table td.inv-next-order, #inv-table td.inv-monthly, #inv-table td.inv-add-cell { overflow: hidden; }
-    /* While Inventory is open the board behind it is not painted: it is only a dimmed backdrop, and repainting it on every row hover
-       (see openInventory / closeInventory) was the biggest single cost of moving the pointer over the list. */
-    body.inv-open #tab-board { visibility: hidden; }
     #inv-table th { white-space: normal; }
     #inv-table .inv-name { font-weight: 500; }
     #inv-table .inv-name-edit { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
-    @media (hover: hover) { #inv-table .inv-name-edit:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     /* "Track via Separate Budget": a small checkbox at the right end of the Item cell / beside the card's name */
     .inv-sb { float: right; display: inline-flex; align-items: center; margin-left: 8px; cursor: pointer; }
     /* The Separate Budget checkbox is drawn by hand: the browser's own picks a DARK tick on a light teal fill,
@@ -641,18 +653,13 @@
       font-variant-numeric: tabular-nums; cursor: pointer;
       border-radius: 4px; transition: background 0.12s;
     }
-    @media (hover: hover) { #inv-table .inv-onhand:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     #inv-table td.inv-bs, #inv-table td.inv-dose { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
-    @media (hover: hover) { #inv-table td.inv-bs:hover, #inv-table td.inv-dose:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     #inv-table td.inv-supplier-edit { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
-    @media (hover: hover) { #inv-table td.inv-supplier-edit:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     #inv-table .inv-bottles { font-variant-numeric: tabular-nums; color: var(--ink-60); cursor: pointer; border-radius: 4px; transition: background 0.12s; }
-    @media (hover: hover) { #inv-table .inv-bottles:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     #inv-table .inv-num { font-variant-numeric: tabular-nums; color: var(--ink-60); }
     #inv-table .inv-runout { font-size: 12px; }
     #inv-table .inv-next-order { font-size: 12px; cursor: default; border-radius: 4px; transition: background 0.12s; text-align: center; }
     #inv-table .inv-next-order.inv-clickable { cursor: pointer; }
-    @media (hover: hover) { #inv-table .inv-next-order.inv-clickable:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     .inv-bars { display: inline-flex; gap: 1px; align-items: center; vertical-align: middle; margin-left: 4px; }
     .inv-bar { display: block; flex-shrink: 0; width: 10px; height: 5px; border-radius: 1px; background: #3f8f87; opacity: 0.5; }
     @keyframes inv-pulse {
@@ -666,9 +673,10 @@
     #inv-table .inv-no-data { color: var(--ink-60); }
     #inv-table .inv-supplier { font-size: 12px; color: var(--ink-60); }
     /* Price (the record the item is costed from; opens the Price Records window) and the Monthly Cost it gives */
-    @media (hover: hover) { #inv-table td.inv-monthly:hover { background: rgba(112,196,187,0.12); color: #3f8f87; } }
     #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
+    #inv-table td.inv-maxcost, #inv-table td.inv-savings { font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; padding-right: 14px; overflow: hidden; }
+    #inv-table td.inv-savings { color: #2f8a5f; }
     .inv-card-val.inv-monthly { cursor: pointer; }
     /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
     /* The window never scrolls itself (a scrollbar of its own would take width from content it was sized to fit -- and show a sideways
@@ -697,6 +705,9 @@
     .pr-sm-edit, .pr-sm-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
     .pr-sm-edit svg, .pr-sm-copy svg { width: 14px; height: 14px; }
     @media (hover: hover) { .pr-sm-edit:hover, .pr-sm-copy:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
+    .pr-tog { display: flex; align-items: center; gap: 8px; }
+    .pr-tog-box { flex: none; width: 15px; height: 15px; border: 1.5px solid #b9c2c4; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: #fff; }
+    .pr-tog.ctx-active .pr-tog-box { background: var(--teal); border-color: var(--teal); }
     .pr-sm-tag { flex: none; font-size: 11px; padding: 0 7px; border-radius: 10px; background: rgba(224,138,60,.16); color: #a8631c; line-height: 1.6; white-space: nowrap; }
     .pr-sm-new { color: #3f8f87; font-weight: 500; border-top: 1px solid var(--ink-12); margin-top: 3px; padding-top: 7px; }
     .pr-sm-new:first-child { border-top: 0; margin-top: 0; padding-top: 5px; }
@@ -743,11 +754,11 @@
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; }
     .pr-modal > * { flex: none; } .pr-modal > .pr-scroll { flex: 1 1 auto; }
-    .pr-table { width: 1268px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
-    .pr-table th:nth-child(1) { width: 34px; } .pr-table th:nth-child(2) { width: 150px; } .pr-table th:nth-child(3) { width: 122px; }
-    .pr-table th:nth-child(4), .pr-table th:nth-child(6) { width: 92px; } .pr-table th:nth-child(5), .pr-table th:nth-child(7), .pr-table th:nth-child(8) { width: 84px; }
-    .pr-table th:nth-child(9) { width: 230px; } .pr-table th:nth-child(10) { width: 66px; } .pr-table th:nth-child(11), .pr-table th:nth-child(12) { width: 84px; }
-    .pr-table th:nth-child(13) { width: 62px; }
+    .pr-table { width: 1234px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    .pr-table th:nth-child(1) { width: 150px; } .pr-table th:nth-child(2) { width: 122px; }
+    .pr-table th:nth-child(3), .pr-table th:nth-child(5) { width: 92px; } .pr-table th:nth-child(4), .pr-table th:nth-child(6), .pr-table th:nth-child(7) { width: 84px; }
+    .pr-table th:nth-child(8) { width: 230px; } .pr-table th:nth-child(9) { width: 66px; } .pr-table th:nth-child(10), .pr-table th:nth-child(11) { width: 84px; }
+    .pr-table th:nth-child(12) { width: 62px; }
     .pr-type-btn {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 118px; box-sizing: border-box; text-align: left;
       border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
@@ -760,8 +771,6 @@
     .pr-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-60); font-weight: 600; text-align: left; padding: 4px 5px; position: sticky; top: 0; background: var(--paper, #fff); z-index: 1; }
     .pr-table th.pr-th-r { text-align: right; padding-right: 8px; }
     .pr-table td { padding: 3px 3px; vertical-align: middle; }
-    .pr-table td.pr-use { width: 34px; text-align: center; }
-    .pr-radio { width: 16px; height: 16px; accent-color: var(--teal); cursor: pointer; margin: 0; }
     .pr-in {
       width: 100%; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px;
       font: inherit; font-size: 13px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums;
@@ -779,10 +788,8 @@
     @media (hover: hover) { .pr-del:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
     .pr-empty { text-align: center; color: var(--ink-60); font-size: 12.5px; padding: 18px 0 10px; }
     #inv-table .inv-del-btn { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 14px; padding: 2px 4px; border-radius: 4px; opacity: 0; transition: opacity 0.1s, color 0.1s; line-height: 1; }
-    @media (hover: hover) { #inv-table tr:hover .inv-del-btn { opacity: 1; } }
     /* No hover on a touch screen, so the row's delete button is simply always faintly there */
     @media (hover: none) { #inv-table .inv-del-btn { opacity: .55; } }
-    @media (hover: hover) { #inv-table .inv-del-btn:hover { color: #d6504a; } }
     /* "+ Add [item]" affordance appended while filtering the Item column, mirroring
        the "+ Add" option in the board's "+ Item" and scan search pickers. */
     #inv-table .inv-add-cell {
@@ -2954,6 +2961,7 @@
     <button class="inv-soon-btn" id="inv-soon-btn" title="Show only items running out within 30 days">⚠ Soon</button>
     <div class="inv-cost-metrics" id="inv-cost-metrics" aria-label="Monthly Cost totals">
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items NOT on a Separate Budget"><span class="inv-metric-amt" id="inv-cost-optimal">$0.00</span><span class="inv-metric-sub">Optimal</span></div>
+      <div class="inv-metric is-zero" title="Like Optimal, but at each item's Max Cost where it has one"><span class="inv-metric-amt" id="inv-cost-max">$0.00</span><span class="inv-metric-sub">Max</span></div>
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items tracked via Separate Budget"><span class="inv-metric-amt" id="inv-cost-household">$0.00</span><span class="inv-metric-sub">Household</span></div>
     </div>
     <button class="inv-scan-btn" id="inv-scan-btn" title="Scan a barcode to update inventory"><svg width="16" height="16" viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true" style="vertical-align:middle;margin-right:5px"><path d="m225 637.5h-150v-75h1050v75h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75zm-112.5-262.5h-75v-187.5c0-62.109 50.391-112.5 112.5-112.5h187.5v75h-187.5c-20.719 0-37.5 16.781-37.5 37.5zm1050 0h-75v-187.5c0-20.719-16.781-37.5-37.5-37.5h-187.5v-75h187.5c62.109 0 112.5 50.391 112.5 112.5zm-300 750v-75h187.5c9.9375 0 19.5-3.9375 26.531-10.969s10.969-16.594 10.969-26.531v-187.5h75v187.5c0 29.859-11.859 58.453-32.953 79.547s-49.688 32.953-79.547 32.953zm-825-300h75v187.5c0 9.9375 3.9375 19.5 10.969 26.531s16.594 10.969 26.531 10.969h187.5v75h-187.5c-29.859 0-58.453-11.859-79.547-32.953s-32.953-49.688-32.953-79.547zm937.5-337.5h-75v-187.5h75zm-675 0h-75v-187.5h75zm225 0h-75v-187.5h75zm225 0h-75v-187.5h75z" fill-rule="evenodd"/></svg> Scan</button>
@@ -2980,6 +2988,8 @@
         <col class="ci-offcycle">
         <col class="ci-anyday">
         <col class="ci-monthly">
+        <col class="ci-max">
+        <col class="ci-savings">
         <col class="ci-del">
       </colgroup>
       <thead>
@@ -2998,6 +3008,8 @@
           <th>Off-Cycle</th>
           <th>Anyday</th>
           <th class="inv-th-r" title="Unit Price x Dose / Day x 30 -- click a cell to manage the item's price records">Monthly Cost</th>
+          <th class="inv-th-r" title="The dearest of the item's typed price records: shown only when it is more than the Monthly Cost">Max Cost</th>
+          <th class="inv-th-r" title="Monthly Cost minus Max Cost: what the cheapest record saves a month">Sale Savings</th>
           <th></th>
         </tr>
       </thead>
@@ -3053,7 +3065,6 @@
     if (!invOv) return;
     if (invClosing) { clearTimeout(invCloseTimer); invClosing = false; invOv.classList.remove('closing'); } // reopened mid-close
     invOv.classList.add('open');
-    clearTimeout(invBoardTimer); invBoardTimer = setTimeout(() => document.body.classList.add('inv-open'), 320); // (after the window has finished opening)
     // Land the cursor in the Item filter so you can type straight away.
     // Focus() itself always "succeeds" (the border/background react to
     // :focus-within right away) -- but on mobile that used to be all it
@@ -3089,10 +3100,8 @@
     if (window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size) { window._INV_STALE_ITEMS.clear(); window.SupplementBoard?.setItemLoading?.(null, false); }
     if (window._INV_DIRTY) window.InventoryWriter?.run().catch(() => {});
   }
-  let invBoardTimer = 0;
   function closeInventory() {
     if (!invOv || invClosing || !invOv.classList.contains('open')) return;
-    clearTimeout(invBoardTimer); document.body.classList.remove('inv-open'); // (the board is back for the closing animation)
     // Drop the keyboard / focus ring now rather than when the window finally vanishes
     if (document.activeElement && invOv.contains(document.activeElement)) document.activeElement.blur();
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finishCloseInventory(); return; }
@@ -12967,6 +12976,7 @@
   function paintInventory(invLogRows) {
     if (!body) return;
     invCellIndex = null; // (the cells are about to be rebuilt)
+    if (window._invHoverHide) window._invHoverHide();
     window._INV_LOG_ROWS = invLogRows;
     const onHand  = computeOnHand(invLogRows);
     const itemMap = window._INV_ITEM_MAP || {};
@@ -13030,6 +13040,8 @@
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="off_cycle_sale" title="' + supplierTitle(meta, 'off_cycle_sale') + '">' + (meta.offCycleSale || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="anyday" title="' + supplierTitle(meta, 'anyday') + '">' + (meta.anyday       || '—') + '</td>' +
         '<td class="inv-monthly" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + monthlyText(meta) + '</td>' +
+        '<td class="inv-maxcost" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + maxCostText(meta) + '</td>' +
+        '<td class="inv-savings" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + savingsText(meta) + '</td>' +
         '<td><button class="inv-del-btn" data-key="' + key + '" data-id="' + (meta._id || '') + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="Delete item and all inventory rows">✕</button></td>';
       body.appendChild(tr);
 
@@ -13117,7 +13129,11 @@
   // A record with no Bottle Size of its own uses the item's.
   const priceRecords = () => (window._INV_PRICE_RECORDS || (window._INV_PRICE_RECORDS = []));
   const recordsOf = (itemId) => priceRecords().filter((r) => Number(r.item_id) === Number(itemId));
-  const selectedRecord = (meta) => (meta && meta.priceRecordId != null ? priceRecords().find((r) => Number(r.id) === Number(meta.priceRecordId)) || null : null);
+  // The records that set an item's costs: those with a Type (an item with none typed yet falls back to all of its records, so
+  // existing data keeps its Monthly Cost). Monthly Cost is the cheapest of them, Max Cost the dearest (shown only when it is more).
+  const costRecords = (meta) => { if (!meta || meta._id == null) return []; const all = recordsOf(meta._id); const typed = all.filter((r) => r.type); return typed.length ? typed : all; };
+  const selectedRecord = (meta) => { let best = null, bv = Infinity; costRecords(meta).forEach((r) => { const v = recMonthlyCost(r, meta); const c = v == null ? Infinity : v; if (best == null || c < bv) { best = r; bv = c; } }); return best; };
+  const maxMonthly = (meta) => { let mx = null; if (meta && meta._id != null) recordsOf(meta._id).filter((r) => r.type).forEach((r) => { const v = recMonthlyCost(r, meta); if (v != null && (mx == null || v > mx)) mx = v; }); return mx; };
   const fmtUsd = (n) => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const recBestPrice = (r) => { const c = [r.price, r.autoship_price].map(Number).filter((v) => v > 0); return c.length ? Math.min(...c) : null; };
   function recUnitPrice(r, fallbackBottleSize) {
@@ -13142,6 +13158,15 @@
     if (sv && stackText(sv)) parts.push('after ' + stackText(sv));
     return parts.join(' · ') + ' — click to manage price records';
   }
+  const minMax = (meta) => { const rec = selectedRecord(meta); const mn = rec ? recMonthlyCost(rec, meta) : null; const mx = maxMonthly(meta); return { mn, mx: mx != null && mn != null && mx > mn + 0.004 ? mx : null }; };
+  const maxCostText = (meta) => { const { mx } = minMax(meta); return mx == null ? '' : fmtUsd(mx); };
+  const savingsText = (meta) => { const { mn, mx } = minMax(meta); return mx == null ? '' : '-' + fmtUsd(mx - mn); };
+  function paintCostCells(ent, meta, text, title) {
+    ent.monthly.forEach((e) => { e.textContent = text; e.title = title; });
+    const mx = maxCostText(meta), sv = savingsText(meta);
+    ent.max.forEach((e) => { e.textContent = mx; e.title = title; });
+    ent.sav.forEach((e) => { e.textContent = sv; e.title = title; });
+  }
   const monthlyText = (meta) => { const m = recMonthlyCost(selectedRecord(meta), meta); return m == null ? '—' : fmtUsd(m); };
   // An item with a price record in use takes its Bottle Size from that record (when the record has one); the item's own value is
   // what shows -- and can be typed in -- only while there is no record. Whenever the record's size changes, the item's follows
@@ -13159,7 +13184,7 @@
   function recordForSupplier(meta, field) {
     if (!meta || meta._id == null) return null;
     const mine = recordsOf(meta._id).filter((r) => r.type === field && (r.merchant || '').trim());
-    return mine.find((r) => Number(r.id) === Number(meta.priceRecordId)) || mine[0] || null;
+    return mine[0] || null;
   }
   function applySupplierOverrides(meta) {
     SUPPLIER_FIELDS.forEach((f) => {
@@ -13180,8 +13205,10 @@
   function cellIndex() {
     if (invCellIndex) return invCellIndex;
     const idx = new Map();
-    const get = (k) => { let e = idx.get(k); if (!e) { e = { monthly: [], bs: [], sup: [], card: null }; idx.set(k, e); } return e; };
+    const get = (k) => { let e = idx.get(k); if (!e) { e = { monthly: [], max: [], sav: [], bs: [], sup: [], card: null }; idx.set(k, e); } return e; };
     document.querySelectorAll('#inv-body .inv-monthly, #inv-cards .inv-monthly').forEach((c) => get(c.dataset.key).monthly.push(c));
+    document.querySelectorAll('#inv-body .inv-maxcost').forEach((c) => get(c.dataset.key).max.push(c));
+    document.querySelectorAll('#inv-body .inv-savings').forEach((c) => get(c.dataset.key).sav.push(c));
     document.querySelectorAll('#inv-body .inv-bs, #inv-cards .inv-bs').forEach((c) => get(c.dataset.key).bs.push(c));
     document.querySelectorAll('#inv-body .inv-supplier-edit').forEach((c) => get(c.dataset.key).sup.push(c));
     document.querySelectorAll('#inv-cards .inv-card').forEach((c) => { get(c.dataset.key).card = c; });
@@ -13240,15 +13267,15 @@
   // month totals do) -- "Optimal" for items NOT tracked via Separate Budget, "Household" for those that are.
   function updateCostMetrics() {
     const itemMap = window._INV_ITEM_MAP || {};
-    let optimal = 0, household = 0;
+    let optimal = 0, household = 0, maxSum = 0;
     if (typeof body !== 'undefined' && body) body.querySelectorAll('tr[data-key]').forEach((tr) => {
       if (tr.style.display === 'none') return;
       const meta = itemMap[tr.dataset.key]; if (!meta) return;
       const m = recMonthlyCost(selectedRecord(meta), meta);
       if (m == null) return;
-      if (meta.separateBudget) household += m; else optimal += m;
+      if (meta.separateBudget) household += m; else { optimal += m; const { mx } = minMax(meta); maxSum += mx != null ? mx : m; }
     });
-    [['inv-cost-optimal', optimal], ['inv-cost-household', household]].forEach(([id, v]) => {
+    [['inv-cost-optimal', optimal], ['inv-cost-max', maxSum], ['inv-cost-household', household]].forEach(([id, v]) => {
       const el = document.getElementById(id); if (!el) return;
       el.textContent = fmtUsd(v);
       el.closest('.inv-metric')?.classList.toggle('is-zero', !(v > 0));
@@ -13260,7 +13287,7 @@
     const ent = cellIndex().get(key);
     if (ent) {
       const text = monthlyText(meta), title = priceTitle(meta);
-      ent.monthly.forEach((e) => { e.textContent = text; e.title = title; });
+      paintCostCells(ent, meta, text, title);
       ent.bs.forEach((e) => { e.title = bsTitle(meta); });
     }
     refreshSupplierCells(key);
@@ -13291,7 +13318,7 @@
           <div class="pr-scroll">
             <table class="pr-table">
               <thead><tr>
-                <th class="pr-th-use" title="Use this record for the item’s Monthly Cost">Use</th><th>Merchant</th><th>Type</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
+                <th>Merchant</th><th>Type</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
                 <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r" title="Autoship % + the Payment Stack's total % off">% Off</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
               </tr></thead>
               <tbody id="pr-body"></tbody>
@@ -13318,7 +13345,6 @@
     // saved, once something is entered in it.
     const draftRec = () => ({ id: '', draft: true, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null });
     const rowHtml = (r) => '<tr data-id="' + r.id + '"' + (r.draft ? ' data-draft="1"' : '') + '>' +
-      '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (r.draft ? ' disabled' : '') + (!r.draft && Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
       '<td><input spellcheck="false" class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
       '<td><button type="button" class="pr-type-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Type"><span class="pr-type-val"></span></button></td>' +
       '<td><input spellcheck="false" class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
@@ -13381,12 +13407,6 @@
     const savePatch = (id, patch) => fetch('/api/price-records?id=' + encodeURIComponent(id), {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
     }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); }).catch((e) => { console.error('Price record save failed:', e); });
-    const saveSelected = (idOrNull) => {
-      meta.priceRecordId = idOrNull;
-      return fetch('/api/inventory-items?id=' + encodeURIComponent(meta._id), {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ price_record_id: idOrNull }),
-      }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); }).catch((e) => { console.error('Price record pick failed:', e); });
-    };
 
     // Creates a record for the item (the first one is the one in use until another is picked) and returns it.
     const createRecord = async () => {
@@ -13396,7 +13416,6 @@
       const j = await res.json();
       const rec = { id: j.id, item_id: meta._id, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null, sort_order: j.sort_order || 0 };
       priceRecords().push(rec);
-      if (meta.priceRecordId == null) await saveSelected(j.id);
       return rec;
     };
     // the draft row becomes a real record on the first thing entered in it (a second field entered while that is still
@@ -13407,7 +13426,6 @@
       if (!draftMaking) {
         draftMaking = createRecord().then((rec) => {
           tr.dataset.id = rec.id; delete tr.dataset.draft;
-          const rad = tr.querySelector('.pr-radio'); rad.disabled = false; rad.checked = Number(meta.priceRecordId) === Number(rec.id);
         }).finally(() => { draftMaking = null; });
       }
       return draftMaking;
@@ -13448,11 +13466,12 @@
       refreshPriceCells(key);
       if (f === 'merchant') window._INV_DIRTY = true;
       savePatch(r.id, patch);
-      if (f === 'bottle_size' && Number(meta.priceRecordId) === Number(r.id)) syncBottleSize(key);
+      syncBottleSize(key); // (the item's size follows the record that sets its Monthly Cost)
     };
     // What picking a Type / a Payment Stack does (from the menu, or by typing -- see onkeydown)
     const applyType = (tr, rec, v) => {
       rec.type = v; paintTypeBtn(tr);
+      syncBottleSize(key);
       refreshPriceCells(key); window._INV_DIRTY = true; // (the Inventory columns follow; the board re-reads on close)
       savePatch(rec.id, { type: v });
     };
@@ -13527,20 +13546,9 @@
         } catch (err) { console.error('Duplicate price record failed:', err); }
         return;
       }
-      if (e.target.closest('.pr-radio')) {
-        // clicking the one already in use lets it go (no record picked)
-        const off = Number(meta.priceRecordId) === Number(r.id);
-        if (off) e.target.checked = false;
-        await saveSelected(off ? null : r.id);
-        tbody.querySelectorAll('.pr-radio').forEach((x) => { x.checked = !off && Number(x.closest('tr').dataset.id) === Number(r.id); });
-        refreshPriceCells(key);
-        syncBottleSize(key); // (the record now in use sets the item's Bottle Size)
-        return;
-      }
       if (e.target.closest('.pr-del')) {
         const all = priceRecords(); all.splice(all.indexOf(r), 1);
-        if (Number(meta.priceRecordId) === Number(r.id)) meta.priceRecordId = null; // (the server un-selects it too)
-        renderRows(); refreshPriceCells(key);
+        renderRows(); refreshPriceCells(key); syncBottleSize(key);
         fetch('/api/price-records?id=' + encodeURIComponent(r.id), { method: 'DELETE' }).catch((err) => console.error('Price record delete failed:', err));
       }
     };
@@ -13565,7 +13573,7 @@
     prOv.style.display = 'flex';
     setTimeout(() => {
       // opened from the Bottle Size cell: straight into that record's Bottle Size, selected, ready to type over
-      const bsInput = opts.focus === 'bottle_size' ? tbody.querySelector('tr[data-id="' + meta.priceRecordId + '"] [data-f="bottle_size"]') : null;
+      const bsInput = opts.focus === 'bottle_size' ? tbody.querySelector('tr[data-id="' + ((selectedRecord(meta) || {}).id) + '"] [data-f="bottle_size"]') : null;
       if (bsInput) { bsInput.focus(); bsInput.select(); return; }
       const mInput = opts.focus === 'merchant' && opts.recId != null ? tbody.querySelector('tr[data-id="' + opts.recId + '"] [data-f="merchant"]') : null;
       if (mInput) { mInput.focus(); mInput.select(); return; }
@@ -13622,8 +13630,9 @@
   // but only when that record's merchant is the order the item is being added to. null = no default (leave it blank).
   function defaultItemPrice(itemName, orderName) {
     const meta = (window._INV_ITEM_MAP || {})[merchKey(itemName)];
-    const rec = selectedRecord(meta);
-    if (!rec || !merchKey(rec.merchant) || merchKey(rec.merchant) !== merchKey(orderName)) return null;
+    const cands = costRecords(meta).filter((r) => merchKey(r.merchant) && merchKey(r.merchant) === merchKey(orderName) && recBestPrice(r) != null);
+    const rec = cands.sort((a, b) => recBestPrice(a) - recBestPrice(b))[0];
+    if (!rec) return null;
     const base = recBestPrice(rec);
     if (base == null) return null;
     const s = stackById(rec.payment_stack_id);
@@ -13645,7 +13654,7 @@
     cellIndex().forEach((ent, key) => {
       const meta = itemMap[key]; if (!meta) return;
       const text = monthlyText(meta), title = priceTitle(meta);
-      ent.monthly.forEach((e) => { e.textContent = text; e.title = title; });
+      paintCostCells(ent, meta, text, title);
     });
     updateCostMetrics();
     if (typeof queueInvSort === 'function') queueInvSort();
@@ -13692,14 +13701,49 @@
   // A new stack made as a copy of an existing one (same merchant, same layers), saved straight away; returns it.
   async function copyStack(src) {
     const layers = (src.layers || []).map((l) => ({ name: l.name || '', percent: l.percent, affects_subtotal: l.affects_subtotal ? 1 : 0, excluded_items: l.excluded_items || [] }));
-    const res = await fetch('/api/payment-stacks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: src.merchant, month: src.month || '', layers }) });
+    const res = await fetch('/api/payment-stacks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: src.merchant, months: src.months || [], layers }) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
-    const s = { id: j.id, merchant: src.merchant, month: src.month || '', sort_order: j.sort_order || 0, layers: layers.map((l, i) => ({ id: j.layer_ids[i], stack_id: j.id, sort_order: i + 1, ...l })) };
+    const s = { id: j.id, merchant: src.merchant, months: (src.months || []).slice(), sort_order: j.sort_order || 0, layers: layers.map((l, i) => ({ id: j.layer_ids[i], stack_id: j.id, sort_order: i + 1, ...l })) };
     stacksAll().push(s);
     return s;
   }
   const COPY_SVG = '<svg viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true"><path d="m1128 24h-768c-26.531 0-48 21.469-48 48v240h-240c-26.531 0-48 21.469-48 48v768c0 26.531 21.469 48 48 48h768c26.531 0 48-21.469 48-48v-240h240c26.531 0 48-21.469 48-48v-768c0-26.531-21.469-48-48-48zm-336 1056h-672v-672h672zm288-288h-192v-432c0-26.531-21.469-48-48-48h-432v-192h672z"/></svg>';
+  // A menu of tick-able rows: clicking one toggles it and the menu STAYS open (outside click / Escape closes it); onChange gets the
+  // ticked values in the list's order. A "Clear" row appears once something is ticked.
+  function openToggleMenu(btn, values, current, onChange) {
+    closeStackMenu();
+    const sel = new Set(current);
+    const menu = document.createElement('div');
+    menu.className = 'ship-ctx-menu pr-stack-menu'; menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-multiselectable', 'true');
+    const draw = () => {
+      menu.innerHTML = '';
+      values.forEach((v) => {
+        const on = sel.has(v), row = document.createElement('div');
+        row.className = 'ship-ctx-item pr-tog' + (on ? ' ctx-active' : ''); row.dataset.value = v; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(on));
+        row.innerHTML = '<span class="pr-tog-box">' + (on ? '\u2713' : '') + '</span><span>' + escHtml(v) + '</span>';
+        row.addEventListener('click', () => { if (sel.has(v)) sel.delete(v); else sel.add(v); draw(); onChange(values.filter((x) => sel.has(x))); });
+        menu.appendChild(row);
+      });
+      if (sel.size) {
+        const clr = document.createElement('div');
+        clr.className = 'ship-ctx-item pr-sm-new'; clr.textContent = 'Clear';
+        clr.addEventListener('click', () => { sel.clear(); draw(); onChange([]); });
+        menu.appendChild(clr);
+      }
+    };
+    draw();
+    const r = btn.getBoundingClientRect();
+    menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 4) + 'px'; menu.style.minWidth = Math.max(r.width, 170) + 'px';
+    document.body.appendChild(menu);
+    stMenu = menu;
+    btn.setAttribute('aria-expanded', 'true');
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = Math.max(8, window.innerWidth - mr.width - 8) + 'px';
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = Math.max(8, window.innerHeight - mr.height - 8) + 'px';
+    document.addEventListener('mousedown', stMenuOnDown, true);
+    document.addEventListener('keydown', stMenuOnKey, true);
+  }
   function openStackMenu(btn, rec, cb) {
     closeStackMenu();
     const menu = document.createElement('div');
@@ -13717,7 +13761,8 @@
       const copy = document.createElement('button');
       copy.type = 'button'; copy.className = 'pr-sm-copy'; copy.title = 'Copy this stack into a new one'; copy.setAttribute('aria-label', 'Copy this stack into a new one'); copy.innerHTML = COPY_SVG;
       copy.addEventListener('click', (e) => { e.stopPropagation(); closeStackMenu(); cb.copy(s); });
-      const tag = s.month ? Object.assign(document.createElement('span'), { className: 'pr-sm-tag', textContent: s.month, title: 'Associated with ' + s.month }) : null;
+      const mt = (s.months || []).join(', ');
+      const tag = mt ? Object.assign(document.createElement('span'), { className: 'pr-sm-tag', textContent: mt, title: 'Associated with ' + mt }) : null;
       row.append(...(tag ? [text, tag] : [text]), edit, copy);
       row.addEventListener('click', () => { closeStackMenu(); cb.pick(inUse ? null : s.id); });
       menu.appendChild(row);
@@ -13803,9 +13848,10 @@
       stOv.querySelector('#st-item-names').innerHTML = itemMetas().map((m) => m.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => '<option value="' + attrEsc(n) + '"></option>').join('');
     };
     fillItemNames();
-    const monthBtnHtml = (m) => '<button type="button" class="st-month-btn' + (m ? '' : ' is-empty') + '" title="Associate this stack with a month (e.g. Black Friday, Prime Day)" aria-haspopup="listbox" aria-expanded="false">' + (m ? escHtml(m) : '+ Month') + '</button>';
-    const cardHtml = (s) => '<div class="st-card" data-id="' + (s.id || '') + '"' + (s.draft ? ' data-draft="1"' : '') + ' data-month="' + attrEsc(s.month || '') + '">' +
-      '<div class="st-head"><span class="st-text">' + escHtml(stackText(s) || 'New stack') + '</span>' + monthBtnHtml(s.month) + '<button type="button" class="st-delstack" title="Delete this stack">Delete stack</button></div>' +
+    const monthsOfCard = (card) => { try { return JSON.parse(card.dataset.months || '[]'); } catch { return []; } };
+    const monthBtnHtml = (ms) => '<button type="button" class="st-month-btn' + (ms && ms.length ? '' : ' is-empty') + '" title="Associate this stack with one or more months (e.g. Black Friday, Prime Day)" aria-haspopup="listbox" aria-expanded="false">' + (ms && ms.length ? escHtml(ms.join(', ')) : '+ Month') + '</button>';
+    const cardHtml = (s) => '<div class="st-card" data-id="' + (s.id || '') + '"' + (s.draft ? ' data-draft="1"' : '') + ' data-months="' + attrEsc(JSON.stringify(s.months || [])) + '">' +
+      '<div class="st-head"><span class="st-text">' + escHtml(stackText(s) || 'New stack') + '</span>' + monthBtnHtml(s.months) + '<button type="button" class="st-delstack" title="Delete this stack">Delete stack</button></div>' +
       '<div class="st-layers">' + ((s.layers && s.layers.length) ? s.layers : [blankLayer()]).map(layerHtml).join('') + '</div>' +
       '<button type="button" class="st-addlayer">+ Layer</button></div>';
     const stackOfCard = (card) => stacksAll().find((s) => Number(s.id) === Number(card.dataset.id));
@@ -13888,8 +13934,8 @@
           if (!vals.name && vals.percent == null) return; // (nothing real entered yet: a lone tick creates nothing)
           if (card.dataset.draft) {
             // the first entry creates the stack together with its first layer
-            if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, month: card.dataset.month || '', layers: [vals] }).then((j) => {
-              const s = { id: j.id, merchant, month: card.dataset.month || '', sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
+            if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, months: monthsOfCard(card), layers: [vals] }).then((j) => {
+              const s = { id: j.id, merchant, months: monthsOfCard(card), sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
               stacksAll().push(s);
               only.id = j.id;
               if (onCreate) { try { onCreate(s.id); } catch (e) { console.error(e); } } // (the record this was started from takes it)
@@ -13932,11 +13978,12 @@
       const monthBtn = e.target.closest('.st-month-btn');
       if (monthBtn) {
         if (monthBtn.getAttribute('aria-expanded') === 'true') { closeStackMenu(); return; }
-        openChoiceMenu(monthBtn, [{ value: '', label: 'None' }, ...STACK_MONTHS.map((m) => ({ value: m, label: m }))], card.dataset.month || '', (v) => {
-          card.dataset.month = v;
-          monthBtn.textContent = v || '+ Month'; monthBtn.classList.toggle('is-empty', !v);
+        // any number of months: each click ticks / unticks one and the menu stays open
+        openToggleMenu(monthBtn, STACK_MONTHS, monthsOfCard(card), (ms) => {
+          card.dataset.months = JSON.stringify(ms);
+          monthBtn.textContent = ms.length ? ms.join(', ') : '+ Month'; monthBtn.classList.toggle('is-empty', !ms.length);
           const s = stackOfCard(card);
-          if (s) { s.month = v; send('/api/payment-stacks?id=' + encodeURIComponent(s.id), 'PATCH', { month: v }).catch((err) => console.error('Month save failed:', err)); changed(); }
+          if (s) { s.months = ms; send('/api/payment-stacks?id=' + encodeURIComponent(s.id), 'PATCH', { months: ms }).catch((err) => console.error('Month save failed:', err)); changed(); }
         });
         return;
       }
@@ -13983,7 +14030,8 @@
     const ka = stackSortKey(a), kb = stackSortKey(b);
     return ka[0].localeCompare(kb[0], undefined, { numeric: true }) || ka[1] - kb[1] || Number(a.id) - Number(b.id);
   });
-  const stackLine = (s) => (s.merchant || '') + ' | ' + (s.month ? s.month + ' | ' : '') + (stackText(s) || '(empty stack)');
+  const stackMonthsPart = (s) => ((s.months || []).length ? s.months.join(', ') + ' | ' : '');
+  const stackLine = (s) => (s.merchant || '') + ' | ' + stackMonthsPart(s) + (stackText(s) || '(empty stack)');
 
   // Monthly Cost cells of the items whose price record in use has this stack show a spinner while a change to it is being saved
   // (the same spinner the board's Run-Out figures get after a Dose / Day edit)
@@ -14004,7 +14052,7 @@
       e.keys.forEach((k) => {
         const ent = cellIndex().get(k), meta = itemMap[k]; if (!ent || !meta) return;
         const text = monthlyText(meta), title = priceTitle(meta);
-        ent.monthly.forEach((c) => { c.textContent = text; c.title = title; c.classList.remove('is-calc'); });
+        paintCostCells(ent, meta, text, title); ent.monthly.forEach((c) => c.classList.remove('is-calc'));
       });
       updateCostMetrics();
       if (typeof queueInvSort === 'function') queueInvSort();
@@ -14047,7 +14095,7 @@
           const li = document.createElement('li');
           li.className = 'inv-picker-opt st-pick-opt'; li.tabIndex = 0; li.dataset.id = s.id; li.setAttribute('role', 'option');
           const m = document.createElement('span'); m.className = 'stp-m'; m.textContent = s.merchant || '';
-          const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + (s.month ? s.month + ' | ' : '') + (stackText(s) || '(empty stack)');
+          const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + stackMonthsPart(s) + (stackText(s) || '(empty stack)');
           li.append(m, t);
           list.appendChild(li);
         });
@@ -14113,7 +14161,7 @@
       // (fed from a price record of that Type: clicking opens that record on its Merchant instead)
       el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => { const m = itemMap[cell.dataset.key]; const rec = m && recordForSupplier(m, cell.dataset.field); if (rec) openPriceModal(cell.dataset.key, { focus: 'merchant', recId: rec.id }); else startSupplierEdit(cell, itemMap); }; });
       el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
-      el.querySelectorAll('.inv-monthly').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
+      el.querySelectorAll('.inv-monthly, .inv-maxcost, .inv-savings').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
       el.querySelectorAll('.inv-sb-chk').forEach((cb) => { cb.onchange = () => saveSeparateBudget(cb, itemMap); });
     };
     wireContainer(body);
@@ -14562,11 +14610,53 @@
     const sorted = items.map((el) => ({ el, k: keyOf(el) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.el);
     if (!sorted.some((el, i) => el !== items[i])) return;
     sorted.forEach((el) => container.appendChild(el));
+    if (window._invHoverHide) window._invHoverHide();
     // (the "+ Add [query]" row / card stays last)
     const addRow = document.getElementById('inv-add-row'), addCard = document.getElementById('inv-add-card');
     if (addRow && container === body) container.appendChild(addRow);
     if (addCard && container.id === 'inv-cards') container.appendChild(addCard);
   }
+  // The hover overlays (see the CSS): a row tint, an editable-cell tint, and the row's delete button -- positioned over the hovered
+  // row in the scrolling box, so the table itself never changes while the pointer moves over it.
+  (function initInvHover() {
+    const scroller = document.querySelector('#tab-inventory .inv-modal-body'), tb = document.getElementById('inv-body');
+    if (!scroller || !tb || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const mk = (id) => { const d = document.createElement('div'); d.id = id; scroller.appendChild(d); return d; };
+    const rowEl = mk('inv-hover-row'), cellEl = mk('inv-hover-cell');
+    const delEl = document.createElement('button');
+    delEl.type = 'button'; delEl.id = 'inv-hover-del'; delEl.title = 'Delete item and all inventory rows'; delEl.setAttribute('aria-label', 'Delete item'); delEl.textContent = '\u2715';
+    scroller.appendChild(delEl);
+    const EDIT = 'td.inv-name, td.inv-onhand, td.inv-bottles, td.inv-bs, td.inv-dose, td.inv-supplier-edit, td.inv-monthly, td.inv-maxcost, td.inv-savings, td.inv-next-order.inv-clickable';
+    let tr = null, td = null;
+    // Everything that changes while the pointer moves is a transform or an opacity of a box on its own layer: the browser can apply
+    // those without re-recording the page's paint (sizes are only touched when they really differ).
+    const setSize = (el, w, h) => { if (el._w !== w) { el._w = w; el.style.width = w + 'px'; } if (el._h !== h) { el._h = h; el.style.height = h + 'px'; } };
+    const setOp = (el, v) => { if (el._o !== v) { el._o = v; el.style.opacity = v; } };
+    const place = (el, target, w, h) => {
+      const r = target.getBoundingClientRect(), s = scroller.getBoundingClientRect();
+      const x = Math.round(r.left - s.left + scroller.scrollLeft + (w ? (r.width - w) / 2 : 0)), y = Math.round(r.top - s.top + scroller.scrollTop + (h ? (r.height - h) / 2 : 0));
+      if (el === cellEl) { el.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + (r.width / 100) + ',' + (r.height / 100) + ')'; return; }
+      setSize(el, Math.round(w || r.width), Math.round(h || r.height));
+      el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    };
+    const hide = () => { tr = td = null; setOp(rowEl, '0'); setOp(cellEl, '0'); setOp(delEl, '0'); delEl.style.pointerEvents = 'none'; };
+    window._invHoverHide = hide; // (a repaint or re-sort moves the rows: the overlays must not be left behind)
+    tb.addEventListener('mouseover', (e) => {
+      const r = e.target.closest('tr[data-key]');
+      if (!r || r.style.display === 'none') { hide(); return; }
+      const c = e.target.closest(EDIT), cell = c && !c.querySelector('input') ? c : null;
+      if (r !== tr) {
+        tr = r; place(rowEl, r); setOp(rowEl, '1');
+        place(delEl, r.lastElementChild, 24, 24); setOp(delEl, '1'); delEl.style.pointerEvents = 'auto';
+      }
+      if (cell !== td) { td = cell; if (cell) { place(cellEl, cell); setOp(cellEl, '1'); } else setOp(cellEl, '0'); }
+    });
+    tb.addEventListener('mouseleave', (e) => { if (e.relatedTarget !== delEl) hide(); });
+    delEl.addEventListener('mouseleave', (e) => { if (!tb.contains(e.relatedTarget)) hide(); });
+    delEl.addEventListener('click', () => { const b = tr && tr.querySelector('.inv-del-btn'); hide(); if (b) b.click(); });
+    tb.addEventListener('click', () => { td = null; setOp(cellEl, '0'); }); // (a click starts an edit in the cell: the tint steps aside)
+    scroller.addEventListener('scroll', () => { if (tr && !tr.isConnected) hide(); }, { passive: true });
+  })();
   // after a price / dose change: re-sort once, when things settle (the price window can fire a lot of changes)
   let invSortQueued = 0;
   function queueInvSort() {
