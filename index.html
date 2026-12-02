@@ -593,7 +593,13 @@
     #inv-table thead { position: sticky; top: 0; z-index: 10; }
     #inv-table thead th { background: var(--cream); }
 
-    #inv-table td { font-size: 13px; white-space: nowrap; overflow: hidden; max-width: 0; }
+    #inv-table td { font-size: 13px; white-space: nowrap; max-width: 0; }
+    /* Only the cells that hold text that can outgrow its column clip it (with an ellipsis): a clip on every one of the 15-odd cells of
+       every row made each hover repaint cost far more than the hover itself. */
+    #inv-table td.inv-name, #inv-table td.inv-supplier, #inv-table td.inv-runout, #inv-table td.inv-next-order, #inv-table td.inv-monthly, #inv-table td.inv-add-cell { overflow: hidden; }
+    /* While Inventory is open the board behind it is not painted: it is only a dimmed backdrop, and repainting it on every row hover
+       (see openInventory / closeInventory) was the biggest single cost of moving the pointer over the list. */
+    body.inv-open #tab-board { visibility: hidden; }
     #inv-table th { white-space: normal; }
     #inv-table .inv-name { font-weight: 500; }
     #inv-table .inv-name-edit { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
@@ -3038,6 +3044,7 @@
     if (!invOv) return;
     if (invClosing) { clearTimeout(invCloseTimer); invClosing = false; invOv.classList.remove('closing'); } // reopened mid-close
     invOv.classList.add('open');
+    clearTimeout(invBoardTimer); invBoardTimer = setTimeout(() => document.body.classList.add('inv-open'), 320); // (after the window has finished opening)
     // Land the cursor in the Item filter so you can type straight away.
     // Focus() itself always "succeeds" (the border/background react to
     // :focus-within right away) -- but on mobile that used to be all it
@@ -3073,8 +3080,10 @@
     if (window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size) { window._INV_STALE_ITEMS.clear(); window.SupplementBoard?.setItemLoading?.(null, false); }
     if (window._INV_DIRTY) window.InventoryWriter?.run().catch(() => {});
   }
+  let invBoardTimer = 0;
   function closeInventory() {
     if (!invOv || invClosing || !invOv.classList.contains('open')) return;
+    clearTimeout(invBoardTimer); document.body.classList.remove('inv-open'); // (the board is back for the closing animation)
     // Drop the keyboard / focus ring now rather than when the window finally vanishes
     if (document.activeElement && invOv.contains(document.activeElement)) document.activeElement.blur();
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finishCloseInventory(); return; }
@@ -6563,6 +6572,8 @@
     const strip = document.getElementById('month-strip');
     if (!strip) return;
     function syncHot(e) {
+      // (a hit test on every mouse move is not free: only look once the strip is, or is being, involved)
+      if (!strip.classList.contains('strip-hot') && !(e.target && e.target.nodeType === 1 && strip.contains(e.target))) return;
       const under = document.elementFromPoint(e.clientX, e.clientY);
       const over = (e.buttons && strip.classList.contains('strip-hot')) || (!!under && strip.contains(under));
       strip.classList.toggle('strip-hot', !!over);
@@ -12946,6 +12957,7 @@
   // Builds the table + cards from log rows already in hand (no network).
   function paintInventory(invLogRows) {
     if (!body) return;
+    invCellIndex = null; // (the cells are about to be rebuilt)
     window._INV_LOG_ROWS = invLogRows;
     const onHand  = computeOnHand(invLogRows);
     const itemMap = window._INV_ITEM_MAP || {};
@@ -13153,19 +13165,31 @@
       applySupplierOverrides(meta);
     });
   };
+  // item key -> its cells (table row + mobile card), found once per paint. Looking each item's cells up with a document-wide selector
+  // (done for every item whenever a stack changed) took seconds with a few hundred items on a big board.
+  let invCellIndex = null;
+  function cellIndex() {
+    if (invCellIndex) return invCellIndex;
+    const idx = new Map();
+    const get = (k) => { let e = idx.get(k); if (!e) { e = { monthly: [], bs: [], sup: [], card: null }; idx.set(k, e); } return e; };
+    document.querySelectorAll('#inv-body .inv-monthly, #inv-cards .inv-monthly').forEach((c) => get(c.dataset.key).monthly.push(c));
+    document.querySelectorAll('#inv-body .inv-bs, #inv-cards .inv-bs').forEach((c) => get(c.dataset.key).bs.push(c));
+    document.querySelectorAll('#inv-body .inv-supplier-edit').forEach((c) => get(c.dataset.key).sup.push(c));
+    document.querySelectorAll('#inv-cards .inv-card').forEach((c) => { get(c.dataset.key).card = c; });
+    return (invCellIndex = idx);
+  }
   const supplierTitle = (meta, field) => (recordForSupplier(meta, field) ? 'From the price record \u2014 click to edit it there' : 'Click to edit');
   // repaints one item's three merchant cells (table row + mobile card) after a record changed
   function refreshSupplierCells(key) {
     const meta = (window._INV_ITEM_MAP || {})[key]; if (!meta) return;
     applySupplierOverrides(meta); // (not the bottle size: syncBottleSize still has to see that change)
-    const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
-    SUPPLIER_FIELDS.forEach((f) => {
-      document.querySelectorAll('.inv-supplier-edit' + sel + '[data-field="' + f.field + '"]').forEach((cell) => {
-        if (cell.querySelector('input')) return; // (being edited by hand)
-        cell.textContent = meta[f.shown] || '\u2014'; cell.title = supplierTitle(meta, f.field);
-      });
+    const ent = cellIndex().get(key); if (!ent) return;
+    ent.sup.forEach((cell) => {
+      if (cell.querySelector('input')) return; // (being edited by hand)
+      const f = SUPPLIER_FIELDS.find((x) => x.field === cell.dataset.field); if (!f) return;
+      cell.textContent = meta[f.shown] || '\u2014'; cell.title = supplierTitle(meta, f.field);
     });
-    const card = document.querySelector('#inv-cards .inv-card' + sel);
+    const card = ent.card;
     if (card) {
       card.dataset.annual = meta.annualSale || ''; card.dataset.offcycle = meta.offCycleSale || ''; card.dataset.anyday = meta.anyday || '';
       const text = [meta.annualSale, meta.offCycleSale, meta.anyday].filter(Boolean).join(' \u00b7 ');
@@ -13224,9 +13248,12 @@
   // Repaints the Price / Monthly Cost cells (table row and mobile card) for one item.
   function refreshPriceCells(key) {
     const meta = (window._INV_ITEM_MAP || {})[key] || {};
-    const sel = '[data-key="' + String(key).replace(/"/g, '\\"') + '"]';
-    document.querySelectorAll('.inv-monthly' + sel).forEach((e) => { e.textContent = monthlyText(meta); e.title = priceTitle(meta); });
-    document.querySelectorAll('.inv-bs' + sel).forEach((e) => { e.title = bsTitle(meta); });
+    const ent = cellIndex().get(key);
+    if (ent) {
+      const text = monthlyText(meta), title = priceTitle(meta);
+      ent.monthly.forEach((e) => { e.textContent = text; e.title = title; });
+      ent.bs.forEach((e) => { e.title = bsTitle(meta); });
+    }
     refreshSupplierCells(key);
     updateCostMetrics();
     if (typeof queueInvSort === 'function') queueInvSort();
@@ -13283,13 +13310,13 @@
     const draftRec = () => ({ id: '', draft: true, merchant: '', price: null, autoship_rate: null, autoship_price: null, bottle_size: meta.bottleSize || null, pack_count: null });
     const rowHtml = (r) => '<tr data-id="' + r.id + '"' + (r.draft ? ' data-draft="1"' : '') + '>' +
       '<td class="pr-use"><input type="radio" name="pr-use" class="pr-radio" aria-label="Use this record"' + (r.draft ? ' disabled' : '') + (!r.draft && Number(meta.priceRecordId) === Number(r.id) ? ' checked' : '') + '></td>' +
-      '<td><input class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
+      '<td><input spellcheck="false" class="pr-in pr-merchant" data-f="merchant" list="pr-merchants" placeholder="Merchant" autocomplete="off" value="' + escHtml(r.merchant || '').replace(/"/g, '&quot;') + '"></td>' +
       '<td><button type="button" class="pr-type-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Type"><span class="pr-type-val"></span></button></td>' +
-      '<td><input class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
-      '<td><input class="pr-in pr-num" data-f="autoship_rate" inputmode="text" placeholder="%" value="' + prFmt.rate(r.autoship_rate) + '"></td>' +
-      '<td><input class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
-      '<td><input class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
-      '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
+      '<td><input spellcheck="false" class="pr-in pr-num" data-f="price" inputmode="text" placeholder="$" value="' + prFmt.money(r.price) + '"></td>' +
+      '<td><input spellcheck="false" class="pr-in pr-num" data-f="autoship_rate" inputmode="text" placeholder="%" value="' + prFmt.rate(r.autoship_rate) + '"></td>' +
+      '<td><input spellcheck="false" class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
+      '<td><input spellcheck="false" class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
+      '<td><input spellcheck="false" class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
       '<td><button type="button" class="pr-stack-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Payment Stack"><span class="pr-stack-val"></span></button></td>' +
       '<td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
       '<td class="pr-acts"><button type="button" class="pr-copy" title="Duplicate this price record" aria-label="Duplicate this price record">' + COPY_SVG + '</button><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
@@ -13603,7 +13630,17 @@
     const s = stackById(r.payment_stack_id);
     return s ? stackNet(b, stackView(s, r.item_id)) : b;
   }
-  const refreshAllPriceCells = () => Object.keys(window._INV_ITEM_MAP || {}).forEach(refreshPriceCells);
+  // every item's Monthly Cost (a stack changed): one pass over the cells, then the totals and the order once
+  const refreshAllPriceCells = () => {
+    const itemMap = window._INV_ITEM_MAP || {};
+    cellIndex().forEach((ent, key) => {
+      const meta = itemMap[key]; if (!meta) return;
+      const text = monthlyText(meta), title = priceTitle(meta);
+      ent.monthly.forEach((e) => { e.textContent = text; e.title = title; });
+    });
+    updateCostMetrics();
+    if (typeof queueInvSort === 'function') queueInvSort();
+  };
 
   // The Payment Stack dropdown: one row per stack (click to use it -- or to let it go if it is the one in use) with a pencil to
   // edit that stack, and "+ New Stack" last. Opens under its button like the Order Status menu.
@@ -13735,10 +13772,10 @@
     const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
     const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + ' data-excl="' + attrEsc(JSON.stringify((l.excluded_items || []).map(Number))) + '">' +
       '<span class="st-grip" title="Drag to reorder" aria-label="Drag to reorder">\u22ee\u22ee</span>' +
-      '<input class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '"><span class="st-pctsign" aria-hidden="true">%</span>' +
-      '<input class="pr-in st-name" list="st-layer-names" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
+      '<input spellcheck="false" class="pr-in pr-num st-pct" inputmode="text" placeholder="%" value="' + (l.percent == null ? '' : fmtPct(l.percent)) + '"><span class="st-pctsign" aria-hidden="true">%</span>' +
+      '<input spellcheck="false" class="pr-in st-name" list="st-layer-names" placeholder="Name (e.g. loyalty)" autocomplete="off" value="' + attrEsc(l.name || '') + '">' +
       '<label class="st-chk" title="Ticked: taken off the lowest price. Unticked: taken off the subtotal afterwards, in parallel with the other unticked layers."><input type="checkbox" class="st-sub"' + (l.affects_subtotal ? ' checked' : '') + '> Affects subtotal</label>' +
-      '<div class="st-excl" title="Inventory items this layer does NOT apply to (a coupon that is not valid on them)"><span class="st-chips"></span><input class="st-excl-in" list="st-item-names" placeholder="Excluded items\u2026" autocomplete="off"></div>' +
+      '<div class="st-excl" title="Inventory items this layer does NOT apply to (a coupon that is not valid on them)"><span class="st-chips"></span><input spellcheck="false" class="st-excl-in" list="st-item-names" placeholder="Excluded items\u2026" autocomplete="off"></div>' +
       '<button type="button" class="pr-del st-x" title="Delete this layer" aria-label="Delete this layer">✕</button></div>';
     const blankLayer = () => ({ id: '', draft: true, name: '', percent: null, affects_subtotal: 0, excluded_items: [] });
     const itemMetas = () => Object.values(window._INV_ITEM_MAP || {}).filter((m) => m && m._id != null);
@@ -13936,11 +13973,18 @@
       e.n++;
       const itemMap = window._INV_ITEM_MAP || {};
       e.keys = Object.keys(itemMap).filter((k) => { const r = selectedRecord(itemMap[k]); return r && Number(r.payment_stack_id) === Number(stackId); });
-      e.keys.forEach((k) => document.querySelectorAll('.inv-monthly[data-key="' + k.replace(/"/g, '\\"') + '"]').forEach((c) => c.classList.add('is-calc')));
+      e.keys.forEach((k) => cellIndex().get(k)?.monthly.forEach((c) => c.classList.add('is-calc')));
     } else if (e) {
       if (--e.n > 0) return;
       stackBusy.delete(Number(stackId));
-      e.keys.forEach((k) => { refreshPriceCells(k); document.querySelectorAll('.inv-monthly[data-key="' + k.replace(/"/g, '\\"') + '"]').forEach((c) => c.classList.remove('is-calc')); });
+      const itemMap = window._INV_ITEM_MAP || {};
+      e.keys.forEach((k) => {
+        const ent = cellIndex().get(k), meta = itemMap[k]; if (!ent || !meta) return;
+        const text = monthlyText(meta), title = priceTitle(meta);
+        ent.monthly.forEach((c) => { c.textContent = text; c.title = title; c.classList.remove('is-calc'); });
+      });
+      updateCostMetrics();
+      if (typeof queueInvSort === 'function') queueInvSort();
     }
   }
 
