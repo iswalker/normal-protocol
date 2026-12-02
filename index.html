@@ -640,12 +640,28 @@
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
     .inv-card-val.inv-monthly { cursor: pointer; }
     .scan-overlay > .scan-modal.pr-modal { width: min(1180px, calc(100vw - 24px)); max-width: none; }
-    .pr-stack {
-      width: 100%; min-width: 190px; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 6px;
-      font: inherit; font-size: 12.5px; background: #fff; color: var(--ink);
+    /* the Payment Stack picker: a button that opens a small menu like the Order Status one (.ship-ctx-menu) */
+    .pr-stack-btn {
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 210px; box-sizing: border-box; text-align: left;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
+      background: #fff; color: var(--ink); cursor: pointer;
     }
-    .pr-stack:focus { outline: none; border-color: var(--teal); }
-    .pr-stack:disabled { color: var(--ink-60); background: var(--cream); }
+    .pr-stack-btn .pr-stack-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-stack-btn svg { flex: none; width: 10px; height: 10px; color: var(--ink-60); }
+    .pr-stack-btn.is-empty .pr-stack-val { color: var(--ink-60); }
+    .pr-stack-btn.is-new .pr-stack-val { color: #3f8f87; font-weight: 500; }
+    .pr-stack-btn.is-new svg { display: none; }
+    @media (hover: hover) { .pr-stack-btn:not(:disabled):hover { border-color: var(--teal); } }
+    .pr-stack-btn:focus-visible, .pr-stack-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
+    .pr-stack-btn:disabled { color: var(--ink-60); background: var(--cream); cursor: default; }
+    .ship-ctx-menu.pr-stack-menu { max-width: min(520px, calc(100vw - 16px)); }
+    .pr-sm-item { display: flex; align-items: center; gap: 10px; }
+    .pr-sm-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-sm-edit { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
+    .pr-sm-edit svg { width: 14px; height: 14px; }
+    @media (hover: hover) { .pr-sm-edit:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
+    .pr-sm-new { color: #3f8f87; font-weight: 500; border-top: 1px solid var(--ink-12); margin-top: 3px; padding-top: 7px; }
+    .pr-sm-new:first-child { border-top: 0; margin-top: 0; padding-top: 5px; }
     .scan-overlay > .scan-modal.st-modal { width: min(720px, calc(100vw - 24px)); max-width: none; }
     .st-list { display: flex; flex-direction: column; gap: 12px; max-height: min(56vh, 480px); overflow: auto; margin-bottom: 4px; }
     .st-card { border: 1.5px solid var(--ink-12); border-radius: 9px; padding: 8px 10px 10px; background: #fff; }
@@ -13091,21 +13107,25 @@
       '<td><input class="pr-in pr-num" data-f="autoship_price" inputmode="text" placeholder="$" value="' + prFmt.money(r.autoship_price) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
       '<td><input class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
-      '<td><select class="pr-stack" aria-label="Payment Stack">' + stackOptions(r) + '</select></td>' +
+      '<td><button type="button" class="pr-stack-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Payment Stack"><span class="pr-stack-val"></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg></button></td>' +
       '<td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
       '<td><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
-    // the stacks this record's merchant has (plus None, and a way into the stack editor)
-    const stackOptions = (r) => {
-      const list = stacksFor(r.merchant);
-      return '<option value="">None</option>' + list.map((s) => '<option value="' + s.id + '"' + (Number(r.payment_stack_id) === Number(s.id) ? ' selected' : '') + '>' + escHtml(stackText(s) || '(empty stack)') + '</option>').join('') +
-        '<option value="__manage">' + (list.length ? 'Edit stacks\u2026' : '+ New stack\u2026') + '</option>';
-    };
+    // The Payment Stack button: the stack in use; "Select stack" when the merchant has some but none is picked; and "+ New Stack"
+    // when it has none (one click then goes straight to making one).
     const paintStackSelect = (tr) => {
-      const sel = tr.querySelector('.pr-stack'); if (!sel) return;
+      const btn = tr.querySelector('.pr-stack-btn'); if (!btn) return;
       const r = tr.dataset.draft ? null : recOfRow(tr);
-      sel.innerHTML = stackOptions(r || { merchant: '' });
-      sel.disabled = !r || !merchKey(r.merchant);
-      sel.title = sel.disabled ? 'Enter a merchant first (stacks belong to a merchant)' : 'The Payment Stack this record is paid through';
+      const s = r ? stackById(r.payment_stack_id) : null;
+      const has = r ? stacksFor(r.merchant).length : 0;
+      let text, empty = false;
+      if (s) text = stackText(s) || '(empty stack)';
+      else if (has) { text = 'Select stack'; empty = true; }
+      else { text = '+ New Stack'; empty = true; }
+      btn.querySelector('.pr-stack-val').textContent = text;
+      btn.classList.toggle('is-empty', empty);
+      btn.classList.toggle('is-new', empty && !has);
+      btn.disabled = !r || !merchKey(r.merchant);
+      btn.title = btn.disabled ? 'Enter a merchant first (stacks belong to a merchant)' : text;
     };
     const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
     const paintCalc = (tr) => {
@@ -13167,20 +13187,6 @@
     const stacksChanged = () => { tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); }); refreshAllPriceCells(); };
     // an edit: Autoship % and Autoship $ follow each other (5% off $100 = $95; setting $92.10 makes it 7.9%)
     tbody.onchange = async (e) => {
-      const stackSel = e.target.closest('.pr-stack');
-      if (stackSel) {
-        const tr = stackSel.closest('tr'), r = recOfRow(tr); if (!r) return;
-        if (stackSel.value === '__manage') {
-          paintStackSelect(tr);
-          // a stack made here is picked for this record straight away
-          openStackModal(r.merchant, stacksChanged, (stackId) => { r.payment_stack_id = stackId; savePatch(r.id, { payment_stack_id: stackId }); });
-          return;
-        }
-        r.payment_stack_id = stackSel.value === '' ? null : Number(stackSel.value);
-        paintCalc(tr); refreshPriceCells(key);
-        savePatch(r.id, { payment_stack_id: r.payment_stack_id });
-        return;
-      }
       const inp = e.target.closest('.pr-in'); if (!inp) return;
       const tr = inp.closest('tr');
       if (tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
@@ -13218,6 +13224,21 @@
     tbody.onclick = async (e) => {
       const tr = e.target.closest('tr'); if (!tr) return;
       const r = recOfRow(tr); if (!r) return;
+      const stackBtn = e.target.closest('.pr-stack-btn');
+      if (stackBtn) {
+        if (stackBtn.disabled) return;
+        if (stackBtn.getAttribute('aria-expanded') === 'true') { closeStackMenu(); return; }
+        // a stack made here is picked for this record straight away
+        const launch = (opts) => openStackModal(r.merchant, stacksChanged, (stackId) => { r.payment_stack_id = stackId; savePatch(r.id, { payment_stack_id: stackId }); }, opts);
+        if (!stacksFor(r.merchant).length) { launch({ isNew: true }); return; }
+        openStackMenu(stackBtn, r, {
+          // (picking the one already in use lets it go)
+          pick: (id) => { r.payment_stack_id = id; paintCalc(tr); paintStackSelect(tr); refreshPriceCells(key); savePatch(r.id, { payment_stack_id: id }); },
+          edit: (s) => launch({ stackId: s.id }),
+          create: () => launch({ isNew: true }),
+        });
+        return;
+      }
       if (e.target.closest('.pr-radio')) {
         // clicking the one already in use lets it go (no record picked)
         const off = Number(meta.priceRecordId) === Number(r.id);
@@ -13245,8 +13266,8 @@
       } catch (err) { console.error('Add price record failed:', err); }
       finally { btn.disabled = false; }
     };
-    const close = () => { prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
-    const onKey = (e) => { if (e.key === 'Escape' && document.getElementById('stack-overlay')?.style.display !== 'flex') { e.preventDefault(); e.stopPropagation(); close(); } };
+    const close = () => { closeStackMenu(); prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape' && document.getElementById('stack-overlay')?.style.display !== 'flex' && !document.querySelector('.pr-stack-menu')) { e.preventDefault(); e.stopPropagation(); close(); } };
     prOv.querySelector('#pr-close').onclick = close;
     prOv.querySelector('#pr-done').onclick = close;
     prOv.onclick = (e) => { if (e.target === prOv) close(); };
@@ -13319,9 +13340,57 @@
   }
   const refreshAllPriceCells = () => Object.keys(window._INV_ITEM_MAP || {}).forEach(refreshPriceCells);
 
-  // The Payment Stacks window for one merchant. onChange runs whenever a stack or layer was changed.
+  // The Payment Stack dropdown: one row per stack (click to use it -- or to let it go if it is the one in use) with a pencil to
+  // edit that stack, and "+ New Stack" last. Opens under its button like the Order Status menu.
+  let stMenu = null;
+  const PENCIL_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/><path d="M9.5 4 12 6.5"/></svg>';
+  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn')) closeStackMenu(); };
+  const stMenuOnKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); closeStackMenu(); } };
+  function closeStackMenu() {
+    if (stMenu) { stMenu.remove(); stMenu = null; }
+    document.removeEventListener('mousedown', stMenuOnDown, true);
+    document.removeEventListener('keydown', stMenuOnKey, true);
+    document.querySelectorAll('.pr-stack-btn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  }
+  function openStackMenu(btn, rec, cb) {
+    closeStackMenu();
+    const menu = document.createElement('div');
+    menu.className = 'ship-ctx-menu pr-stack-menu';
+    menu.setAttribute('role', 'listbox');
+    stacksFor(rec.merchant).forEach((s) => {
+      const inUse = Number(rec.payment_stack_id) === Number(s.id);
+      const row = document.createElement('div');
+      row.className = 'ship-ctx-item pr-sm-item' + (inUse ? ' ctx-active' : '');
+      row.dataset.id = s.id; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(inUse));
+      const text = document.createElement('span'); text.className = 'pr-sm-text'; text.textContent = stackText(s) || '(empty stack)'; text.title = text.textContent;
+      const edit = document.createElement('button');
+      edit.type = 'button'; edit.className = 'pr-sm-edit'; edit.title = 'Edit this stack'; edit.setAttribute('aria-label', 'Edit this stack'); edit.innerHTML = PENCIL_SVG;
+      edit.addEventListener('click', (e) => { e.stopPropagation(); closeStackMenu(); cb.edit(s); });
+      row.append(text, edit);
+      row.addEventListener('click', () => { closeStackMenu(); cb.pick(inUse ? null : s.id); });
+      menu.appendChild(row);
+    });
+    const nw = document.createElement('div');
+    nw.className = 'ship-ctx-item pr-sm-new'; nw.textContent = '+ New Stack';
+    nw.addEventListener('click', () => { closeStackMenu(); cb.create(); });
+    menu.appendChild(nw);
+    const r = btn.getBoundingClientRect();
+    menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 4) + 'px'; menu.style.minWidth = r.width + 'px';
+    document.body.appendChild(menu);
+    stMenu = menu;
+    btn.setAttribute('aria-expanded', 'true');
+    const mr = menu.getBoundingClientRect();
+    if (mr.right > window.innerWidth - 8) menu.style.left = Math.max(8, window.innerWidth - mr.width - 8) + 'px';
+    if (mr.bottom > window.innerHeight - 8) menu.style.top = Math.max(8, r.top - mr.height - 4) + 'px';
+    document.addEventListener('mousedown', stMenuOnDown, true);
+    document.addEventListener('keydown', stMenuOnKey, true);
+  }
+
+  // The Payment Stack window for one merchant: opts.stackId edits that stack; opts.isNew starts a new one (created on the first
+  // thing entered). onChange runs whenever a stack or layer was changed.
   let stOv = null;
-  function openStackModal(merchant, onChange, onCreate) {
+  function openStackModal(merchant, onChange, onCreate, opts) {
+    opts = opts || {};
     merchant = String(merchant || '').trim();
     if (!merchant) return;
     if (!stOv) {
@@ -13330,13 +13399,12 @@
       stOv.innerHTML = `
         <div class="scan-modal st-modal" role="dialog" aria-modal="true" aria-labelledby="st-title">
           <div class="scan-modal-head">
-            <span id="st-title">Payment Stacks — <span id="st-merchant"></span></span>
+            <span id="st-title">Payment Stack — <span id="st-merchant"></span></span>
             <button class="scan-close-btn" id="st-close" aria-label="Close">×</button>
           </div>
           <div class="pr-note">Discounts that stack when paying here. <b>Affects subtotal</b> ticked: taken off the lowest price (a $92 price with a 10% layer is $9.20 off, $82.80). Unticked: taken off that subtotal afterwards, all in parallel (a 4% layer is 4% of $82.80, not of $92).</div>
           <div class="st-list" id="st-list"></div>
           <div class="snm-footer">
-            <button class="snm-cancel" id="st-new" type="button">+ New Stack</button>
             <button class="snm-confirm" id="st-done" type="button">Done</button>
           </div>
         </div>`;
@@ -13344,7 +13412,8 @@
     }
     stOv.querySelector('#st-merchant').textContent = merchant;
     const list = stOv.querySelector('#st-list');
-    const mine = () => stacksFor(merchant);
+    const only = { id: opts.stackId || null }; // (the one stack shown; none yet for a new one)
+    const mine = () => (only.id ? stacksFor(merchant).filter((s) => Number(s.id) === Number(only.id)) : []);
     const changed = () => { try { onChange && onChange(); } catch (e) { console.error(e); } };
     const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
     const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + '>' +
@@ -13408,6 +13477,7 @@
             if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, layers: [vals] }).then((j) => {
               const s = { id: j.id, merchant, sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
               stacksAll().push(s);
+              only.id = j.id;
               if (onCreate) { try { onCreate(s.id); } catch (e) { console.error(e); } } // (the record this was started from takes it)
               card.dataset.id = j.id; delete card.dataset.draft; row.dataset.id = j.layer_ids[0]; delete row.dataset.draft;
             }).finally(() => { card._making = null; });
@@ -13461,15 +13531,9 @@
         if (used && !confirm('Delete this stack? ' + used + (used === 1 ? ' price record uses it' : ' price records use it') + ' and will go back to the plain price.')) return;
         const all = stacksAll(); all.splice(all.indexOf(s), 1);
         priceRecords().forEach((r) => { if (Number(r.payment_stack_id) === Number(s.id)) r.payment_stack_id = null; });
-        render(); changed();
         fetch('/api/payment-stacks?id=' + encodeURIComponent(s.id), { method: 'DELETE' }).catch((err) => console.error('Stack delete failed:', err));
+        close(); // (this window was for that one stack)
       }
-    };
-    stOv.querySelector('#st-new').onclick = () => {
-      const draft = list.querySelector('.st-card[data-draft]');
-      if (draft) { draft.querySelector('.st-name').focus(); return; }
-      list.insertAdjacentHTML('beforeend', cardHtml({ id: '', draft: true, layers: [] }));
-      const c = list.querySelector('.st-card[data-draft]'); initSort(c); c.scrollIntoView({ block: 'nearest' }); c.querySelector('.st-name').focus();
     };
     const close = () => { stOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); changed(); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
