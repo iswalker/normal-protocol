@@ -6,7 +6,7 @@
 
    Reading is part of GET /api/payment-stacks (each stack arrives with its layers). */
 import { touchSyncMeta } from './meta.js';
-import { ensureStackTables, pipeline, T, N, I, cell } from './payment-stacks.js';
+import { ensureStackTables, pipeline, T, N, I, cell, normExcluded } from './payment-stacks.js';
 
 export async function onRequestPost({ request, env }) {
   try {
@@ -19,7 +19,7 @@ export async function onRequestPost({ request, env }) {
     ]);
     const sortOrder = Number(cell(next.results[0].response.result.rows[0][0])) || 1;
     const r = await pipeline(env, [
-      { type: 'execute', stmt: { sql: 'INSERT INTO stack_layers (stack_id,name,percent,affects_subtotal,sort_order) VALUES (?,?,?,?,?) RETURNING id', args: [I(b.stack_id), T(b.name), N(b.percent), I(b.affects_subtotal ? 1 : 0), I(sortOrder)] } },
+      { type: 'execute', stmt: { sql: 'INSERT INTO stack_layers (stack_id,name,percent,affects_subtotal,sort_order,excluded_items) VALUES (?,?,?,?,?,?) RETURNING id', args: [I(b.stack_id), T(b.name), N(b.percent), I(b.affects_subtotal ? 1 : 0), I(sortOrder), T(normExcluded(b.excluded_items))] } },
       { type: 'close' },
     ]);
     const id = Number(cell(r.results[0].response.result.rows[0][0]));
@@ -30,7 +30,7 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-const COLS = { name: 'text', percent: 'num', affects_subtotal: 'flag', sort_order: 'int' };
+const COLS = { name: 'text', percent: 'num', affects_subtotal: 'flag', sort_order: 'int', excluded_items: 'items' };
 
 export async function onRequestPatch({ request, env }) {
   try {
@@ -41,7 +41,7 @@ export async function onRequestPatch({ request, env }) {
     const entries = Object.entries(body).filter(([k]) => k in COLS);
     if (!entries.length) return Response.json({ error: 'no valid fields' }, { status: 400 });
     const args = [
-      ...entries.map(([k, v]) => (COLS[k] === 'text' ? T(v) : COLS[k] === 'flag' ? I(v ? 1 : 0) : COLS[k] === 'int' ? I(v || 0) : N(v))),
+      ...entries.map(([k, v]) => (COLS[k] === 'text' ? T(v) : COLS[k] === 'items' ? T(normExcluded(v)) : COLS[k] === 'flag' ? I(v ? 1 : 0) : COLS[k] === 'int' ? I(v || 0) : N(v))),
       I(id),
     ];
     await pipeline(env, [

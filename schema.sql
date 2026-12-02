@@ -41,3 +41,4 @@ CREATE TABLE IF NOT EXISTS stack_layers (
   sort_order       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_stack_layers_stack ON stack_layers(stack_id);
+-- stack_layers.excluded_items (TEXT, '[]' by default): JSON array of inventory_items ids this layer does NOT apply to.

@@ -53,6 +53,14 @@ const LAYER_DDL = `CREATE TABLE IF NOT EXISTS stack_layers (
   affects_subtotal INTEGER NOT NULL DEFAULT 0,
   sort_order       INTEGER NOT NULL DEFAULT 0
 )`;
+// A layer's Excluded Items: the Inventory items (by id) it does not apply to -- stored as JSON text, e.g. "[12,15]"
+export const normExcluded = (v) => {
+  let a = v;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = []; } }
+  if (!Array.isArray(a)) a = [];
+  return JSON.stringify([...new Set(a.map(Number).filter((n) => Number.isInteger(n) && n > 0))]);
+};
+const parseExcluded = (c) => { const v = cell(c); if (v == null || v === '') return []; try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(Number) : []; } catch { return []; } };
 let ensured = false;
 export async function ensureStackTables(env) {
   if (ensured) return;
@@ -63,14 +71,16 @@ export async function ensureStackTables(env) {
     { type: 'execute', stmt: { sql: 'CREATE INDEX IF NOT EXISTS idx_stack_layers_stack ON stack_layers(stack_id)' } },
     { type: 'close' },
   ]);
+  try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE stack_layers ADD COLUMN excluded_items TEXT NOT NULL DEFAULT '[]'" } }, { type: 'close' }]); } catch { /* already there */ }
   ensured = true;
 }
 
 export const toLayer = (row) => ({
   id: Number(cell(row[0])), stack_id: Number(cell(row[1])), name: cell(row[2]) || '',
   percent: num(row[3]), affects_subtotal: Number(cell(row[4])) ? 1 : 0, sort_order: num(row[5]) || 0,
+  excluded_items: parseExcluded(row[6]),
 });
-export const LAYER_SEL = 'SELECT id,stack_id,name,percent,affects_subtotal,sort_order FROM stack_layers';
+export const LAYER_SEL = 'SELECT id,stack_id,name,percent,affects_subtotal,sort_order,excluded_items FROM stack_layers';
 
 export async function onRequestGet({ env, request }) {
   try {
@@ -115,7 +125,7 @@ export async function onRequestPost({ request, env }) {
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i] || {};
       const lr = await pipeline(env, [
-        { type: 'execute', stmt: { sql: 'INSERT INTO stack_layers (stack_id,name,percent,affects_subtotal,sort_order) VALUES (?,?,?,?,?) RETURNING id', args: [I(id), T(l.name), N(l.percent), I(l.affects_subtotal ? 1 : 0), I(i + 1)] } },
+        { type: 'execute', stmt: { sql: 'INSERT INTO stack_layers (stack_id,name,percent,affects_subtotal,sort_order,excluded_items) VALUES (?,?,?,?,?,?) RETURNING id', args: [I(id), T(l.name), N(l.percent), I(l.affects_subtotal ? 1 : 0), I(i + 1), T(normExcluded(l.excluded_items))] } },
         { type: 'close' },
       ]);
       layerIds.push(Number(cell(lr.results[0].response.result.rows[0][0])));
