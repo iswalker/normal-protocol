@@ -853,6 +853,22 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('#pr-done').click();
   await page.waitForTimeout(250);
+  // ── Subtotal column ──
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(300);
+  const heads2 = await page.locator('.pr-table thead th').allTextContents();
+  check('The Price Records window has a Subtotal column just left of % Off', heads2.indexOf('Subtotal') >= 0 && heads2.indexOf('% Off') === heads2.indexOf('Subtotal') + 1, JSON.stringify(heads2));
+  const leRow = page.locator('#pr-body tr').filter({ has: page.locator('input[data-f="merchant"][value="Life Extension"]') }).first();
+  check('Subtotal = the lowest price less the stack\'s subtotal layers only: $30 less the 20% layer = $24.00 (Unit Price and Monthly are the all-in figures)', (await leRow.locator('.pr-sub').textContent()) === '$24.00', await leRow.locator('.pr-sub').textContent());
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
+  check('The Max total on the Inventory header is not teal (regular text colour)', await page.evaluate(() => { const c = (id) => getComputedStyle(document.getElementById(id)).color; return c('inv-cost-max') === getComputedStyle(document.documentElement).getPropertyValue('--ink') || c('inv-cost-max') === 'rgb(23, 26, 28)'; }) && (await page.evaluate(() => getComputedStyle(document.getElementById('inv-cost-optimal')).color)) !== 'rgb(23, 26, 28)');
+  // closing Inventory with nothing edited does not recalculate the whole board
+  await page.evaluate(() => { window._INV_DIRTY = false; window.__syncCalls = 0; const o = window.InventoryWriter.syncBoard; window.InventoryWriter.syncBoard = (...a) => { window.__syncCalls++; return o(...a); }; });
+  await page.locator('#inv-modal-close').click();
+  await page.waitForTimeout(900);
+  check('Closing Inventory without having edited anything pushes nothing to the board (that recalculation made the page sluggish for seconds)', (await page.evaluate(() => window.__syncCalls)) === 0);
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {

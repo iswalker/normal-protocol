@@ -1,4 +1,5 @@
-/* /api/price-records — what an Inventory item can be bought for: one row per
+/* (Code map: see CLAUDE.md, "Data model (pricing)".)
+    /api/price-records — what an Inventory item can be bought for: one row per
    (item, merchant, price, autoship, bottle size, pack count).
 
      GET    /api/price-records[?item_id=N]   every record (or one item's), as JSON

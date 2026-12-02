@@ -1,4 +1,5 @@
-/* /api/stack-layers — the layers a Payment Stack is made of (see payment-stacks.js).
+/* (Code map: see CLAUDE.md, "Data model (pricing)".)
+    /api/stack-layers — the layers a Payment Stack is made of (see payment-stacks.js).
 
      POST   /api/stack-layers          create  { stack_id, name, percent, affects_subtotal }
      PATCH  /api/stack-layers?id=N     change any of name / percent / affects_subtotal / sort_order

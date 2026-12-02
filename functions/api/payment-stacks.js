@@ -1,4 +1,5 @@
-/* /api/payment-stacks — a merchant's Payment Stacks: the discounts that stack on top of a price when paying there
+/* (Code map: see CLAUDE.md, "Data model (pricing)".)
+    /api/payment-stacks — a merchant's Payment Stacks: the discounts that stack on top of a price when paying there
    (e.g. "10% Black Friday sale + 4% loyalty + 3% card"). A stack is made of Stack Layers (see stack-layers.js):
    a name, a % off, and whether it "affects the subtotal" (is taken off the lowest price) or comes off the subtotal
    afterwards (in parallel with the other such layers). A Price Record points at a stack with price_records.payment_stack_id.

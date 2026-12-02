@@ -379,6 +379,7 @@
     .inv-metric-amt { font-size: 14px; font-weight: 600; color: #3f8f87; font-variant-numeric: tabular-nums; }
     .inv-metric-sub { font-size: 10.5px; font-style: italic; color: var(--ink-60); }
     .inv-metric.is-zero .inv-metric-amt { color: var(--ink-60); }
+    .inv-metric--plain .inv-metric-amt, .inv-metric--plain.is-zero .inv-metric-amt { color: var(--ink); }
     .inv-modal-body { overflow: auto; flex: 1 1 auto; }
     /* Loading / error / empty state for the list -- a block of its own, not a
        row inside the table: the table is display:none on mobile (the cards
@@ -685,7 +686,7 @@
     .pr-modal .pr-note { width: 0; min-width: 100%; margin: 0 0 10px; padding: 0 2px; box-sizing: border-box; } /* (wraps to the table's width instead of stretching the window) */
     /* the Payment Stack picker: a button that opens a small menu like the Order Status one (.ship-ctx-menu) */
     .pr-stack-btn {
-      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 210px; box-sizing: border-box; text-align: left;
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 170px; box-sizing: border-box; text-align: left;
       border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
       background: #fff; color: var(--ink); cursor: pointer;
     }
@@ -754,13 +755,13 @@
     .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
     .pr-scroll { overflow: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; }
     .pr-modal > * { flex: none; } .pr-modal > .pr-scroll { flex: 1 1 auto; }
-    .pr-table { width: 1234px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
-    .pr-table th:nth-child(1) { width: 150px; } .pr-table th:nth-child(2) { width: 122px; }
-    .pr-table th:nth-child(3), .pr-table th:nth-child(5) { width: 92px; } .pr-table th:nth-child(4), .pr-table th:nth-child(6), .pr-table th:nth-child(7) { width: 84px; }
-    .pr-table th:nth-child(8) { width: 230px; } .pr-table th:nth-child(9) { width: 66px; } .pr-table th:nth-child(10), .pr-table th:nth-child(11) { width: 84px; }
-    .pr-table th:nth-child(12) { width: 62px; }
+    .pr-table { width: 1176px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    .pr-table th:nth-child(1) { width: 130px; } .pr-table th:nth-child(2) { width: 108px; } .pr-table th:nth-child(3), .pr-table th:nth-child(5) { width: 80px; }
+    .pr-table th:nth-child(4), .pr-table th:nth-child(6), .pr-table th:nth-child(7) { width: 74px; } .pr-table th:nth-child(8) { width: 200px; }
+    .pr-table th:nth-child(9) { width: 78px; } .pr-table th:nth-child(10) { width: 66px; } .pr-table th:nth-child(11) { width: 76px; } .pr-table th:nth-child(12) { width: 78px; }
+    .pr-table th:nth-child(13) { width: 62px; }
     .pr-type-btn {
-      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 118px; box-sizing: border-box; text-align: left;
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 96px; box-sizing: border-box; text-align: left;
       border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
       background: #fff; color: var(--ink); cursor: pointer;
     }
@@ -776,8 +777,8 @@
       font: inherit; font-size: 13px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums;
     }
     .pr-in:focus { outline: none; border-color: var(--teal); }
-    .pr-in.pr-merchant { min-width: 140px; }
-    .pr-in.pr-num { text-align: right; min-width: 70px; }
+    .pr-in.pr-merchant { min-width: 100px; }
+    .pr-in.pr-num { text-align: right; min-width: 52px; }
     .pr-table .pr-calc { font-variant-numeric: tabular-nums; color: var(--ink-60); text-align: right; white-space: nowrap; padding-right: 8px; }
     .pr-table .pr-monthly { color: var(--ink); font-weight: 500; }
     .pr-acts { white-space: nowrap; text-align: right; }
@@ -2961,7 +2962,7 @@
     <button class="inv-soon-btn" id="inv-soon-btn" title="Show only items running out within 30 days">⚠ Soon</button>
     <div class="inv-cost-metrics" id="inv-cost-metrics" aria-label="Monthly Cost totals">
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items NOT on a Separate Budget"><span class="inv-metric-amt" id="inv-cost-optimal">$0.00</span><span class="inv-metric-sub">Optimal</span></div>
-      <div class="inv-metric is-zero" title="Like Optimal, but at each item's Max Cost where it has one"><span class="inv-metric-amt" id="inv-cost-max">$0.00</span><span class="inv-metric-sub">Max</span></div>
+      <div class="inv-metric inv-metric--plain" title="Like Optimal, but at each item's Max Cost where it has one"><span class="inv-metric-amt" id="inv-cost-max">$0.00</span><span class="inv-metric-sub">Max</span></div>
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items tracked via Separate Budget"><span class="inv-metric-amt" id="inv-cost-household">$0.00</span><span class="inv-metric-sub">Household</span></div>
     </div>
     <button class="inv-scan-btn" id="inv-scan-btn" title="Scan a barcode to update inventory"><svg width="16" height="16" viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true" style="vertical-align:middle;margin-right:5px"><path d="m225 637.5h-150v-75h1050v75h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75zm-112.5-262.5h-75v-187.5c0-62.109 50.391-112.5 112.5-112.5h187.5v75h-187.5c-20.719 0-37.5 16.781-37.5 37.5zm1050 0h-75v-187.5c0-20.719-16.781-37.5-37.5-37.5h-187.5v-75h187.5c62.109 0 112.5 50.391 112.5 112.5zm-300 750v-75h187.5c9.9375 0 19.5-3.9375 26.531-10.969s10.969-16.594 10.969-26.531v-187.5h75v187.5c0 29.859-11.859 58.453-32.953 79.547s-49.688 32.953-79.547 32.953zm-825-300h75v187.5c0 9.9375 3.9375 19.5 10.969 26.531s16.594 10.969 26.531 10.969h187.5v75h-187.5c-29.859 0-58.453-11.859-79.547-32.953s-32.953-49.688-32.953-79.547zm937.5-337.5h-75v-187.5h75zm-675 0h-75v-187.5h75zm225 0h-75v-187.5h75zm225 0h-75v-187.5h75z" fill-rule="evenodd"/></svg> Scan</button>
@@ -3022,6 +3023,8 @@
 </div>
 
 <script>
+
+// MAP (see CLAUDE.md, "index.html - script blocks"): APP SHELL -- tabs, settings panel, Inventory open/close (openInventory / closeInventory / finishCloseInventory), header buttons.
 
   // ── Touch screens ──
   // Every :hover style in the stylesheet is wrapped in @media (hover: hover), so a
@@ -3095,10 +3098,17 @@
     // current by every edit) to the board on the way out -- and, only if
     // something was edited, re-read from Turso to pick up the server's own
     // copy. A look-around with no edits costs no network.
-    if (window._INV_LOG_ROWS) window.InventoryWriter?.syncBoard(window._INV_LOG_ROWS);
-    // the board now holds the new numbers: the spinners of the items edited meanwhile can go
-    if (window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size) { window._INV_STALE_ITEMS.clear(); window.SupplementBoard?.setItemLoading?.(null, false); }
-    if (window._INV_DIRTY) window.InventoryWriter?.run().catch(() => {});
+    // (A look-around with no edits pushes nothing: syncBoard recalculates the WHOLE board, which used to run on every close and kept the
+    // page too busy to react to the pointer for a few seconds. With edits it still runs, but when the browser is idle.)
+    const edited = !!window._INV_DIRTY || !!(window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size);
+    if (!edited) return;
+    const push = () => {
+      if (window._INV_LOG_ROWS) window.InventoryWriter?.syncBoard(window._INV_LOG_ROWS);
+      // the board now holds the new numbers: the spinners of the items edited meanwhile can go
+      if (window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size) { window._INV_STALE_ITEMS.clear(); window.SupplementBoard?.setItemLoading?.(null, false); }
+      if (window._INV_DIRTY) window.InventoryWriter?.run().catch(() => {});
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(push, { timeout: 1500 }); else setTimeout(push, 150);
   }
   function closeInventory() {
     if (!invOv || invClosing || !invOv.classList.contains('open')) return;
@@ -3336,6 +3346,7 @@
 
 <!-- ── Next Orders: domain logic (ported verbatim from prototype/data.js) ── -->
 <script>
+// MAP (see CLAUDE.md): DOMAIN LOGIC -- window.SB (money / date helpers shared by the board and Inventory).
 (function () {
   const DAY = 86400000;
 
@@ -3474,6 +3485,7 @@
      Autoship-date hover. Lives outside both modules (portal to <body>,
      same pattern as .inv-picker) since it's reached from both. ── -->
 <script>
+// MAP (see CLAUDE.md): CALENDAR POPOVER -- window.openDatePicker / closeDatePicker.
 (function () {
   const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const DOW = ['S','M','T','W','T','F','S'];
@@ -3635,6 +3647,7 @@
 
 <!-- ── Next Orders: render / nested drag-and-drop / inline edit / totals / persistence ── -->
 <script>
+// MAP (see CLAUDE.md, "BOARD block"): THE BOARD (window.SupplementBoard) -- render, recalcAllImpl, toApi / diffBoard / persist (delta save), recurrence (syncGhosts), warnings (computeWarnings), drag-drop (makeShipSortable), menus (openCardCtxMenu / openShipCtxMenu), order merge (mergeShipInto).
 (function () {
   const SB = window.SB;
   const KEY = 'sb_state_v7';
@@ -11716,6 +11729,7 @@
      spending is stored as negative), and write it into the Spent input.
      The YNAB API is CORS-enabled so this runs entirely in the browser. -->
 <script>
+// MAP (see CLAUDE.md): YNAB -- token, category sums, order<->transaction matching.
 (function () {
   const YNAB_BASE = 'https://api.ynab.com/v1';
   const TOKEN_KEY = 'np_ynab_token';
@@ -12078,6 +12092,7 @@
 
 <!-- ── Inventory: Turso-backed item metadata + log ── -->
 <script>
+// MAP (see CLAUDE.md): INVENTORY DATA (window.InventoryWriter) -- Turso items + on-hand log: writeShipment, confirmReceive, openAutoshipModal, run, buildMapsFromItems.
 (function () {
 
   async function postToTurso(row) {
@@ -12737,6 +12752,8 @@
 </script>
 
 <script>
+
+// MAP (see CLAUDE.md, "Inventory UI block"): INVENTORY UI -- table (paintInventory, applyFilters, orderInvRows, initInvHover), @@price-records (openPriceModal), @@payment-stacks (openStackModal, initStacksDropdown), barcode scanner.
 /* ── Inventory tab ── */
 (function () {
   const body  = document.getElementById('inv-body');
@@ -13121,6 +13138,7 @@
       cb.disabled = false;
     }
   }
+  // @@price-records -- Price Records: per-item records (merchant / price / autoship / size / pack / Type / stack). See CLAUDE.md "Data model (pricing)".
   // ── Price Records ─────────────────────────────────────────────────────────
   // What an item can be bought for (merchant, price, autoship, bottle size, pack count). The record an item is costed
   // from is picked in the Price Records window (click an item's Monthly Cost); Monthly Cost then follows from it:
@@ -13319,7 +13337,7 @@
             <table class="pr-table">
               <thead><tr>
                 <th>Merchant</th><th>Type</th><th>Price</th><th>Autoship %</th><th>Autoship $</th>
-                <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r" title="Autoship % + the Payment Stack's total % off">% Off</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
+                <th>Bottle Size</th><th>Pack Count</th><th>Payment Stack</th><th class="pr-th-r" title="The lowest price less the Payment Stack's subtotal layers (before the layers taken off the subtotal afterwards)">Subtotal</th><th class="pr-th-r" title="Autoship % + the Payment Stack's total % off">% Off</th><th class="pr-th-r">Unit Price</th><th class="pr-th-r">Monthly</th><th></th>
               </tr></thead>
               <tbody id="pr-body"></tbody>
             </table>
@@ -13353,7 +13371,7 @@
       '<td><input spellcheck="false" class="pr-in pr-num" data-f="bottle_size" inputmode="text" placeholder="' + (meta.bottleSize || 'caps') + '" value="' + prFmt.qty(r.bottle_size) + '"></td>' +
       '<td><input spellcheck="false" class="pr-in pr-num" data-f="pack_count" inputmode="text" placeholder="1" value="' + prFmt.qty(r.pack_count) + '"></td>' +
       '<td><button type="button" class="pr-stack-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Payment Stack"><span class="pr-stack-val"></span></button></td>' +
-      '<td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
+      '<td class="pr-calc pr-sub"></td><td class="pr-calc pr-off"></td><td class="pr-calc pr-unit"></td><td class="pr-calc pr-monthly"></td>' +
       '<td class="pr-acts"><button type="button" class="pr-copy" title="Duplicate this price record" aria-label="Duplicate this price record">' + COPY_SVG + '</button><button type="button" class="pr-del" title="Delete this price record" aria-label="Delete this price record">✕</button></td></tr>';
     // The Payment Stack button: the stack in use; "Select stack" when the merchant has some but none is picked; and "+ New Stack"
     // when it has none (one click then goes straight to making one).
@@ -13383,8 +13401,11 @@
     };
     const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
     const paintCalc = (tr) => {
-      if (tr.dataset.draft) { tr.querySelector('.pr-off').textContent = '\u2014'; tr.querySelector('.pr-unit').textContent = '\u2014'; tr.querySelector('.pr-monthly').textContent = '\u2014'; return; }
+      if (tr.dataset.draft) { tr.querySelector('.pr-sub').textContent = '\u2014'; tr.querySelector('.pr-off').textContent = '\u2014'; tr.querySelector('.pr-unit').textContent = '\u2014'; tr.querySelector('.pr-monthly').textContent = '\u2014'; return; }
       const r = recOfRow(tr); if (!r) return;
+      // Subtotal: the lowest price after the stack's subtotal layers (but before the layers that come off the subtotal) -- read-only
+      const subBase = recBestPrice(r);
+      tr.querySelector('.pr-sub').textContent = subBase == null ? '\u2014' : fmtUsd(stackById(r.payment_stack_id) ? stackSubtotal(subBase, stackView(stackById(r.payment_stack_id), r.item_id)) : subBase);
       // % Off: the Autoship % plus what the Payment Stack takes off (read-only)
       const off = (Number(r.autoship_rate) > 0 ? Number(r.autoship_rate) : 0) + stackTotalPct(stackView(stackById(r.payment_stack_id), r.item_id));
       tr.querySelector('.pr-off').textContent = off > 0 ? fmtPct(off) + '%' : '\u2014';
@@ -13581,6 +13602,7 @@
     }, 40);
   }
 
+  // @@payment-stacks -- Payment Stacks and their Layers (discounts, excluded items, months). See CLAUDE.md "Data model (pricing)".
   // ── Payment Stacks ────────────────────────────────────────────────────────
   // A merchant's stackable discounts ("10% Black Friday sale + 4% loyalty + 3% card"), attached to a Price Record. Each layer
   // is a name, a % off, and "Affects Subtotal":

@@ -1,0 +1,72 @@
+# Normal Protocol — code map for Claude
+
+Single-page app (Cloudflare Pages + Turso). **Almost everything is in one file: `index.html` (~15.4k lines).**
+Don't read it whole — jump with the anchors below (`grep -n "<anchor>" index.html`, then `Read` a ~60-line window).
+Line numbers are approximate (they drift); the **anchors (function / `@@tag` names) are the stable thing**.
+
+## Rules that always apply
+- Product changes go in `index.html` (+ `functions/api/*.js`, tests). `design_handoff_supplement_board/` and the prototype files are a static reference — never edit.
+- After each completed change: run the tests, then `git add` + commit + `git push origin main` (pages.dev auto-deploys from main). Commit messages end with the `Co-Authored-By:` line from the session.
+- **Never write to the live Turso DB** (`dev:local` hits the real one). Tests use `scripts/fake-turso.mjs` (in-memory SQLite) or mock routes.
+- Shell: prefix `export PATH="/c/Program Files/nodejs:$PATH"`. Files use CRLF — the Edit tool is fine; for multi-edit patches write a small `.cjs` that normalises `\r\n` → `\n`, edits with exact-once string replaces, then restores CRLF.
+- UI preferences (see memory): avoid horizontal scrollbars (size to content up to the viewport, % column widths, inner box scrolls with `scrollbar-gutter`); right-click pins any open dropdown/popover (`el._pinned`).
+- Tests: `node scripts/verify-warnings.mjs` (board + most UI, ~600 checks), `npm run verify:prices` (Inventory pricing, ~175), `verify:recurrence`, `verify:sync`, `verify:access`. Run all five before pushing.
+
+## Repo map
+| Path | What |
+|---|---|
+| `index.html` | the whole front end (CSS + 9 inline `<script>` blocks) — see below |
+| `functions/api/orders.js` | board load/save (`PATCH` = delta save of changed rows) |
+| `functions/api/inventory-items.js`, `inventory.js` | Inventory items (+ `price_record_id`, `separate_budget`) and the on-hand log |
+| `functions/api/price-records.js` | **Price Records** table `price_records` (incl. `type`, `payment_stack_id`) |
+| `functions/api/payment-stacks.js`, `stack-layers.js` | **Payment Stacks** `payment_stacks` (+ `month` = comma list) and **Layers** `stack_layers` (+ `excluded_items` JSON ids) |
+| `functions/api/board-settings.js`, `meta.js` | settings/pinned merchants; `sync_meta` "changed elsewhere" timestamp |
+| `scripts/verify-*.mjs`, `fake-turso.mjs`, `board-model.mjs` | offline tests (Playwright + fake Turso) |
+| `schema.sql` | table docs (tables are also created lazily by the API files) |
+
+## index.html — script blocks (search the marker comment `MAP:` to jump)
+| ~Lines | Block | Contains |
+|---|---|---|
+| 48–3022 | CSS | tokens in `:root`; Inventory CSS ~540–800; Price Records/Stack CSS ~660–770 (`.pr-*`, `.st-*`); board CSS ~1306+ (scoped `#tab-board`) |
+| 3024 | **app shell** | tabs, settings panel, Inventory open/close (`openInventory`, `closeInventory`, `finishCloseInventory`), header buttons, month-strip glue |
+| 3338 | domain logic | `window.SB` (money fmt, dates, `fmtMoney`) |
+| 3476 | calendar popover | `window.openDatePicker/closeDatePicker` |
+| 3637–11709 | **BOARD** (`window.SupplementBoard`) | below |
+| 11718 | YNAB | token, category sums, order↔transaction matching |
+| 12080 | Inventory **data** (`window.InventoryWriter`) | Turso items+log: `writeShipment`, `confirmReceive`, `openAutoshipModal`, `run`, `buildMapsFromItems`, `fetchLogAndApply` |
+| 12739–15443 | **Inventory UI** | below |
+
+### BOARD block (3637–11709) — key anchors
+- State/structure: `STATE.cardData / shipmentData`, `structure`; `render`, `load`/`fromApi`, **`toApi`, `diffBoard`, `persist`** (delta PATCH), `persistSoon`.
+- Calc: **`recalcAllImpl`** (totals, run-outs; calls `applyEffectiveMap`, `autoSortShipItems`, `renderWarnings`), `updateCard`, `updateMonthStrip`.
+- Needs Attention: `warnMonthWindows`, `computeWarnings`, `renderWarnings`, `updateMonthVisibility`.
+- Recurrence: `syncGhosts`, `promoteFirstGhost`, `openSeriesEndDialog`, `puntCard`; pseudo-months (Black Friday/Prime Day) `PSEUDO_MONTHS`.
+- Markup: `cardHTML`, `shipmentHTML`, `monthHTML`; stages `applyShipmentStage`.
+- Drag/drop: `COMMON` Sortable options, `makeMonthSortable`, `makeShipSortable`; **order merge**: `mergeShipInto`, `confirmMerge`, `dropShipOnOrder`.
+- Menus: `buildCtxMenu`, `openCardCtxMenu`, `openShipCtxMenu`, `openStageMenu`, `closeCtxMenu` (global right-click pin handler lives next to `closeCtxMenu`).
+- Adding items: `newCard`, `showItemPicker`, `showMerchantPicker`, `finishNewOrder`; the "+ Item" default price calls `InventoryWriter.defaultItemPrice`.
+- Filters/search: `refreshBoardFilters`, `applyMonthSearch`, `holdMonthRendered`, `scrollElementIntoBoardView`.
+
+### Inventory UI block (12739–15443) — key anchors, top to bottom
+1. Helpers & run-out: `computeOnHand`, `estimateRunOut`, `buildNextOrderMap`, `paintInventory` (builds table rows + mobile cards).
+2. **`@@price-records`** (banner `// ── Price Records`): `priceRecords()`, `recordsOf`, `costRecords`/`selectedRecord` (cheapest typed record), `maxMonthly`, `recUnitPrice`, `recMonthlyCost`, `recNetPrice`, `minMax`/`maxCostText`/`savingsText`, bottle-size override (`recordBottleSize`, `syncBottleSize`), merchant overrides by Type (`SUPPLIER_FIELDS`, `recordForSupplier`, `applySupplierOverrides`, `refreshSupplierCells`), **cell index** (`cellIndex`, never use per-item `document.querySelectorAll`), `updateCostMetrics` (header Optimal/Max/Household), `refreshPriceCells`, **`openPriceModal`** (rows, Type menu, duplicate, delete, type-ahead).
+3. **`@@payment-stacks`** (banner `// ── Payment Stacks`): `stacksAll`, `stackById`, `stacksFor(Sorted)`, `stackText`, `stackTotalPct`, `stackView(stack,itemId)` (drops excluded layers per item), `stackSubtotal`, `stackNet`, `defaultItemPrice`, `refreshAllPriceCells`; menus `openChoiceMenu`, `openToggleMenu`, `openStackMenu`; editor **`openStackModal`** (layers, drag order `applyDomOrder`, excluded items chips, month toggle, copy `copyStack`); header list `initStacksDropdown`; spinner `setStackBusy`.
+4. Table interaction: `attachEditHandlers`, `startEdit/startMetaEdit/startSupplierEdit/startNameEdit`, `refreshRow`, sorting `orderInvRows` (cost desc, then A–Z) + `queueInvSort`, hover overlays `initInvHover`, `applyFilters`, delete flow, `showInventory`, barcode scanner, New Item dialog.
+
+## Data model (pricing)
+- `price_records`: item_id, merchant, price, autoship_rate/price (linked %↔$), bottle_size, pack_count, `type` (annual_sale|off_cycle_sale|anyday|''), `payment_stack_id`.
+- Cost math: best = min(price, autoship_price); net = best × (1 − Σ ticked layer %) × (1 − Σ unticked layer %) (unticked are parallel on the subtotal); unit = net ÷ (bottle_size × pack); monthly = unit × dose × 30.
+  Item **Monthly Cost = cheapest typed record** (all records if none typed); **Max Cost = dearest typed** (shown only if higher); **Sale Savings = min − max**.
+- `payment_stacks`: merchant (name link), `month` (comma list: Black Friday, Prime Day, month names); layers: name, percent, affects_subtotal, sort_order, excluded_items.
+- Item fields overridden from records: bottle size (cheapest record), Annual Sale/Off-Cycle/Anyday merchant (by Type; hand-keyed value kept as `own*`).
+
+## Performance notes (don't regress)
+- Big board + Inventory open: per-frame cost is browser paint/compositing, not JS. Table hover is drawn by moving overlays (`initInvHover`); table cells only clip where text can overflow; columns are `%` shares.
+- Never loop `document.querySelectorAll('[data-key=…]')` per item — use `cellIndex()`; batch with `refreshAllPriceCells`.
+- Closing Inventory only recalculates the board if something was edited (`finishCloseInventory`).
+
+## Typical edit recipes
+- Change a Price Record column → CSS `.pr-table th:nth-child(n)` widths + `rowHtml` + `paintCalc` inside `openPriceModal`; update `verify-prices.mjs`.
+- Change stack maths → `stackNet/stackSubtotal/stackTotalPct` (+ `stackText` for labels); API untouched.
+- Add an API field → `functions/api/*.js` (ALTER in the `ensure…` function, SELECT/toRecord/POST/PATCH `COLS`), `schema.sql`, test in the API section at the top of `verify-prices.mjs`.
+- New board behaviour → find the function above, patch, add a block to `verify-warnings.mjs`.
