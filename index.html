@@ -3102,11 +3102,15 @@
     // page too busy to react to the pointer for a few seconds. With edits it still runs, but when the browser is idle.)
     const edited = !!window._INV_DIRTY || !!(window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size);
     if (!edited) return;
-    const push = () => {
-      if (window._INV_LOG_ROWS) window.InventoryWriter?.syncBoard(window._INV_LOG_ROWS);
+    const clearSpinners = () => {
       // the board now holds the new numbers: the spinners of the items edited meanwhile can go
       if (window._INV_STALE_ITEMS && window._INV_STALE_ITEMS.size) { window._INV_STALE_ITEMS.clear(); window.SupplementBoard?.setItemLoading?.(null, false); }
-      if (window._INV_DIRTY) window.InventoryWriter?.run().catch(() => {});
+    };
+    const push = () => {
+      // After edits, run() re-reads from Turso AND applies the result to the board: pushing the cache first as well made the board
+      // recalculate twice in a row (the slow part). Only an edit that is not saved server-side (nothing dirty) pushes the cache alone.
+      if (window._INV_DIRTY) window.InventoryWriter?.run().catch(() => {}).then(clearSpinners);
+      else { if (window._INV_LOG_ROWS) window.InventoryWriter?.syncBoard(window._INV_LOG_ROWS); clearSpinners(); }
     };
     if (window.requestIdleCallback) window.requestIdleCallback(push, { timeout: 1500 }); else setTimeout(push, 150);
   }
