@@ -697,6 +697,7 @@
     .pr-sm-edit, .pr-sm-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
     .pr-sm-edit svg, .pr-sm-copy svg { width: 14px; height: 14px; }
     @media (hover: hover) { .pr-sm-edit:hover, .pr-sm-copy:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
+    .pr-sm-tag { flex: none; font-size: 11px; padding: 0 7px; border-radius: 10px; background: rgba(224,138,60,.16); color: #a8631c; line-height: 1.6; white-space: nowrap; }
     .pr-sm-new { color: #3f8f87; font-weight: 500; border-top: 1px solid var(--ink-12); margin-top: 3px; padding-top: 7px; }
     .pr-sm-new:first-child { border-top: 0; margin-top: 0; padding-top: 5px; }
     /* the header's Payment Stacks list: a search box over one line per stack, "Merchant | total%: layers" */
@@ -727,6 +728,9 @@
     .st-chip { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; padding: 1px 3px 1px 7px; border-radius: 12px; background: rgba(112,196,187,0.2); color: #2f6f69; font-size: 12px; line-height: 1.5; white-space: nowrap; }
     .st-chip-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 3px; border-radius: 50%; }
     @media (hover: hover) { .st-chip-x:hover { background: rgba(214,80,74,.18); color: #b13b35; } }
+    .st-month-btn { flex: none; border: 1.5px solid var(--ink-12); background: #fff; border-radius: 12px; padding: 1px 10px; font: inherit; font-size: 11.5px; color: #a8631c; cursor: pointer; white-space: nowrap; }
+    .st-month-btn.is-empty { color: var(--ink-60); border-style: dashed; }
+    @media (hover: hover) { .st-month-btn:hover, .st-month-btn[aria-expanded="true"] { border-color: var(--teal); } }
     .st-grip { cursor: grab; color: var(--ink-60); font-size: 17px; line-height: 1; letter-spacing: -2px; text-align: center; user-select: none; }
     @media (hover: hover) { .st-grip:hover { color: #3f8f87; } }
     .st-row[data-draft] .st-grip { visibility: hidden; }
@@ -13651,13 +13655,13 @@
   // edit that stack, and "+ New Stack" last. Opens under its button like the Order Status menu.
   let stMenu = null;
   const PENCIL_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/><path d="M9.5 4 12 6.5"/></svg>';
-  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn, .pr-type-btn')) { if (stMenu._pinned && e.button !== 0) return; closeStackMenu(); } };
+  const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn, .pr-type-btn, .st-month-btn')) { if (stMenu._pinned && e.button !== 0) return; closeStackMenu(); } };
   const stMenuOnKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); closeStackMenu(); } };
   function closeStackMenu() {
     if (stMenu) { stMenu.remove(); stMenu = null; }
     document.removeEventListener('mousedown', stMenuOnDown, true);
     document.removeEventListener('keydown', stMenuOnKey, true);
-    document.querySelectorAll('.pr-stack-btn[aria-expanded="true"], .pr-type-btn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('.pr-stack-btn[aria-expanded="true"], .pr-type-btn[aria-expanded="true"], .st-month-btn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   }
   function openChoiceMenu(btn, items, current, onPick) {
     closeStackMenu();
@@ -13684,13 +13688,14 @@
     document.addEventListener('mousedown', stMenuOnDown, true);
     document.addEventListener('keydown', stMenuOnKey, true);
   }
+  const STACK_MONTHS = ['Black Friday', 'Prime Day', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   // A new stack made as a copy of an existing one (same merchant, same layers), saved straight away; returns it.
   async function copyStack(src) {
     const layers = (src.layers || []).map((l) => ({ name: l.name || '', percent: l.percent, affects_subtotal: l.affects_subtotal ? 1 : 0, excluded_items: l.excluded_items || [] }));
-    const res = await fetch('/api/payment-stacks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: src.merchant, layers }) });
+    const res = await fetch('/api/payment-stacks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: src.merchant, month: src.month || '', layers }) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
-    const s = { id: j.id, merchant: src.merchant, sort_order: j.sort_order || 0, layers: layers.map((l, i) => ({ id: j.layer_ids[i], stack_id: j.id, sort_order: i + 1, ...l })) };
+    const s = { id: j.id, merchant: src.merchant, month: src.month || '', sort_order: j.sort_order || 0, layers: layers.map((l, i) => ({ id: j.layer_ids[i], stack_id: j.id, sort_order: i + 1, ...l })) };
     stacksAll().push(s);
     return s;
   }
@@ -13712,7 +13717,8 @@
       const copy = document.createElement('button');
       copy.type = 'button'; copy.className = 'pr-sm-copy'; copy.title = 'Copy this stack into a new one'; copy.setAttribute('aria-label', 'Copy this stack into a new one'); copy.innerHTML = COPY_SVG;
       copy.addEventListener('click', (e) => { e.stopPropagation(); closeStackMenu(); cb.copy(s); });
-      row.append(text, edit, copy);
+      const tag = s.month ? Object.assign(document.createElement('span'), { className: 'pr-sm-tag', textContent: s.month, title: 'Associated with ' + s.month }) : null;
+      row.append(...(tag ? [text, tag] : [text]), edit, copy);
       row.addEventListener('click', () => { closeStackMenu(); cb.pick(inUse ? null : s.id); });
       menu.appendChild(row);
     });
@@ -13797,8 +13803,9 @@
       stOv.querySelector('#st-item-names').innerHTML = itemMetas().map((m) => m.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => '<option value="' + attrEsc(n) + '"></option>').join('');
     };
     fillItemNames();
-    const cardHtml = (s) => '<div class="st-card" data-id="' + (s.id || '') + '"' + (s.draft ? ' data-draft="1"' : '') + '>' +
-      '<div class="st-head"><span class="st-text">' + escHtml(stackText(s) || 'New stack') + '</span><button type="button" class="st-delstack" title="Delete this stack">Delete stack</button></div>' +
+    const monthBtnHtml = (m) => '<button type="button" class="st-month-btn' + (m ? '' : ' is-empty') + '" title="Associate this stack with a month (e.g. Black Friday, Prime Day)" aria-haspopup="listbox" aria-expanded="false">' + (m ? escHtml(m) : '+ Month') + '</button>';
+    const cardHtml = (s) => '<div class="st-card" data-id="' + (s.id || '') + '"' + (s.draft ? ' data-draft="1"' : '') + ' data-month="' + attrEsc(s.month || '') + '">' +
+      '<div class="st-head"><span class="st-text">' + escHtml(stackText(s) || 'New stack') + '</span>' + monthBtnHtml(s.month) + '<button type="button" class="st-delstack" title="Delete this stack">Delete stack</button></div>' +
       '<div class="st-layers">' + ((s.layers && s.layers.length) ? s.layers : [blankLayer()]).map(layerHtml).join('') + '</div>' +
       '<button type="button" class="st-addlayer">+ Layer</button></div>';
     const stackOfCard = (card) => stacksAll().find((s) => Number(s.id) === Number(card.dataset.id));
@@ -13881,8 +13888,8 @@
           if (!vals.name && vals.percent == null) return; // (nothing real entered yet: a lone tick creates nothing)
           if (card.dataset.draft) {
             // the first entry creates the stack together with its first layer
-            if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, layers: [vals] }).then((j) => {
-              const s = { id: j.id, merchant, sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
+            if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, month: card.dataset.month || '', layers: [vals] }).then((j) => {
+              const s = { id: j.id, merchant, month: card.dataset.month || '', sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
               stacksAll().push(s);
               only.id = j.id;
               if (onCreate) { try { onCreate(s.id); } catch (e) { console.error(e); } } // (the record this was started from takes it)
@@ -13922,6 +13929,17 @@
         paintChips(nr); nr.querySelector('.st-pct').focus();
         return;
       }
+      const monthBtn = e.target.closest('.st-month-btn');
+      if (monthBtn) {
+        if (monthBtn.getAttribute('aria-expanded') === 'true') { closeStackMenu(); return; }
+        openChoiceMenu(monthBtn, [{ value: '', label: 'None' }, ...STACK_MONTHS.map((m) => ({ value: m, label: m }))], card.dataset.month || '', (v) => {
+          card.dataset.month = v;
+          monthBtn.textContent = v || '+ Month'; monthBtn.classList.toggle('is-empty', !v);
+          const s = stackOfCard(card);
+          if (s) { s.month = v; send('/api/payment-stacks?id=' + encodeURIComponent(s.id), 'PATCH', { month: v }).catch((err) => console.error('Month save failed:', err)); changed(); }
+        });
+        return;
+      }
       if (e.target.closest('.st-x')) {
         const row = e.target.closest('.st-row');
         if (row.dataset.draft) { if (!card.dataset.draft || card.querySelectorAll('.st-row').length > 1) row.remove(); else { row.querySelector('.st-name').value = ''; row.querySelector('.st-pct').value = ''; row.querySelector('.st-sub').checked = false; } return; }
@@ -13946,7 +13964,7 @@
       }
     };
     const close = () => { stOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); changed(); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.pr-stack-menu')) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
     stOv.querySelector('#st-close').onclick = close;
     stOv.querySelector('#st-done').onclick = close;
     stOv.onclick = (e) => { if (e.target === stOv) close(); };
@@ -13965,7 +13983,7 @@
     const ka = stackSortKey(a), kb = stackSortKey(b);
     return ka[0].localeCompare(kb[0], undefined, { numeric: true }) || ka[1] - kb[1] || Number(a.id) - Number(b.id);
   });
-  const stackLine = (s) => (s.merchant || '') + ' | ' + (stackText(s) || '(empty stack)');
+  const stackLine = (s) => (s.merchant || '') + ' | ' + (s.month ? s.month + ' | ' : '') + (stackText(s) || '(empty stack)');
 
   // Monthly Cost cells of the items whose price record in use has this stack show a spinner while a change to it is being saved
   // (the same spinner the board's Run-Out figures get after a Dose / Day edit)
@@ -14029,7 +14047,7 @@
           const li = document.createElement('li');
           li.className = 'inv-picker-opt st-pick-opt'; li.tabIndex = 0; li.dataset.id = s.id; li.setAttribute('role', 'option');
           const m = document.createElement('span'); m.className = 'stp-m'; m.textContent = s.merchant || '';
-          const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + (stackText(s) || '(empty stack)');
+          const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + (s.month ? s.month + ' | ' : '') + (stackText(s) || '(empty stack)');
           li.append(m, t);
           list.appendChild(li);
         });

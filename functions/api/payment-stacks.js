@@ -72,6 +72,8 @@ export async function ensureStackTables(env) {
     { type: 'close' },
   ]);
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE stack_layers ADD COLUMN excluded_items TEXT NOT NULL DEFAULT '[]'" } }, { type: 'close' }]); } catch { /* already there */ }
+  // the Month (e.g. "Black Friday", "Prime Day", "November") a stack is associated with; '' = none
+  try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE payment_stacks ADD COLUMN month TEXT NOT NULL DEFAULT ''" } }, { type: 'close' }]); } catch { /* already there */ }
   ensured = true;
 }
 
@@ -88,15 +90,15 @@ export async function onRequestGet({ env, request }) {
     const merchant = new URL(request.url).searchParams.get('merchant');
     const r = await pipeline(env, [
       { type: 'execute', stmt: merchant != null
-        ? { sql: 'SELECT id,merchant,sort_order FROM payment_stacks WHERE lower(merchant) = lower(?) ORDER BY sort_order, id', args: [T(merchant)] }
-        : { sql: 'SELECT id,merchant,sort_order FROM payment_stacks ORDER BY merchant COLLATE NOCASE, sort_order, id' } },
+        ? { sql: 'SELECT id,merchant,sort_order,month FROM payment_stacks WHERE lower(merchant) = lower(?) ORDER BY sort_order, id', args: [T(merchant)] }
+        : { sql: 'SELECT id,merchant,sort_order,month FROM payment_stacks ORDER BY merchant COLLATE NOCASE, sort_order, id' } },
       { type: 'execute', stmt: { sql: LAYER_SEL + ' ORDER BY stack_id, sort_order, id' } },
       { type: 'close' },
     ]);
     const layers = r.results[1].response.result.rows.map(toLayer);
     const stacks = r.results[0].response.result.rows.map((row) => {
       const id = Number(cell(row[0]));
-      return { id, merchant: cell(row[1]) || '', sort_order: num(row[2]) || 0, layers: layers.filter((l) => l.stack_id === id) };
+      return { id, merchant: cell(row[1]) || '', sort_order: num(row[2]) || 0, month: cell(row[3]) || '', layers: layers.filter((l) => l.stack_id === id) };
     });
     return Response.json(stacks, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
@@ -116,7 +118,7 @@ export async function onRequestPost({ request, env }) {
     ]);
     const sortOrder = Number(cell(next.results[0].response.result.rows[0][0])) || 1;
     const r = await pipeline(env, [
-      { type: 'execute', stmt: { sql: 'INSERT INTO payment_stacks (merchant,sort_order) VALUES (?,?) RETURNING id', args: [T(merchant), I(sortOrder)] } },
+      { type: 'execute', stmt: { sql: 'INSERT INTO payment_stacks (merchant,sort_order,month) VALUES (?,?,?) RETURNING id', args: [T(merchant), I(sortOrder), T(String(b.month == null ? '' : b.month).trim())] } },
       { type: 'close' },
     ]);
     const id = Number(cell(r.results[0].response.result.rows[0][0]));
@@ -143,9 +145,15 @@ export async function onRequestPatch({ request, env }) {
     const id = new URL(request.url).searchParams.get('id');
     if (!id) return Response.json({ error: 'id required' }, { status: 400 });
     const b = await request.json();
-    if (b.merchant == null || !String(b.merchant).trim()) return Response.json({ error: 'merchant required' }, { status: 400 });
+    const sets = [], args = [];
+    if (b.merchant != null) {
+      if (!String(b.merchant).trim()) return Response.json({ error: 'merchant required' }, { status: 400 });
+      sets.push('merchant = ?'); args.push(T(String(b.merchant).trim()));
+    }
+    if (b.month != null) { sets.push('month = ?'); args.push(T(String(b.month).trim())); }
+    if (!sets.length) return Response.json({ error: 'no valid fields' }, { status: 400 });
     await pipeline(env, [
-      { type: 'execute', stmt: { sql: 'UPDATE payment_stacks SET merchant = ? WHERE id = ?', args: [T(String(b.merchant).trim()), I(id)] } },
+      { type: 'execute', stmt: { sql: 'UPDATE payment_stacks SET ' + sets.join(', ') + ' WHERE id = ?', args: [...args, I(id)] } },
       { type: 'close' },
     ]);
     const updated_at = await touchSyncMeta(env);

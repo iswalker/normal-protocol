@@ -108,6 +108,16 @@ const call = async (mod, method, qs, body) => {
   check('A stack can be moved to another merchant name', (await call(paymentStacks, 'Get', 'merchant=amazon us')).body.length === 1);
   await call(paymentStacks, 'Delete', 'id=' + s1.body.id);
   check('Deleting a stack deletes its layers and un-attaches it from price records', (await call(paymentStacks, 'Get')).body.every((s) => s.id !== s1.body.id) && (await call(priceRecords, 'Get')).body.find((r) => r.id === rec3.body.id).payment_stack_id === null && turso.db.prepare('SELECT COUNT(*) c FROM stack_layers WHERE stack_id = ?').get(s1.body.id).c === 0);
+  // a stack's Month
+  const sm = await call(paymentStacks, 'Post', '', { merchant: 'Month Co', month: 'Black Friday', layers: [{ name: 'bf', percent: 20 }] });
+  const sm2 = await call(paymentStacks, 'Post', '', { merchant: 'Month Co', layers: [{ name: 'plain', percent: 5 }] });
+  let sms = (await call(paymentStacks, 'Get', 'merchant=month co')).body;
+  check('A stack can be associated with a Month ("Black Friday", "Prime Day", a calendar month); none by default', sms.find((s) => s.id === sm.body.id).month === 'Black Friday' && sms.find((s) => s.id === sm2.body.id).month === '', JSON.stringify(sms.map((s) => s.month)));
+  await call(paymentStacks, 'Patch', 'id=' + sm2.body.id, { month: 'Prime Day' });
+  await call(paymentStacks, 'Patch', 'id=' + sm.body.id, { month: '' });
+  sms = (await call(paymentStacks, 'Get', 'merchant=month co')).body;
+  check('...changed (or cleared) with PATCH, which no longer needs a merchant', sms.find((s) => s.id === sm2.body.id).month === 'Prime Day' && sms.find((s) => s.id === sm.body.id).month === '' && (await call(paymentStacks, 'Patch', 'id=' + sm.body.id, {})).status === 400);
+  await call(paymentStacks, 'Delete', 'id=' + sm.body.id); await call(paymentStacks, 'Delete', 'id=' + sm2.body.id);
   // a layer's Excluded Items (inventory item ids it does not apply to)
   const sx = await call(paymentStacks, 'Post', '', { merchant: 'Excl Co', layers: [{ name: 'code', percent: 10, excluded_items: [7, 9, 9, 'x', -3] }, { name: 'plain', percent: 5 }] });
   let sxl = (await call(paymentStacks, 'Get', 'merchant=excl co')).body[0].layers;
@@ -790,6 +800,45 @@ try {
   await page.locator('#pr-done').click();
   await page.waitForTimeout(250);
   for (const id of extra) await call(priceRecords, 'Delete', 'id=' + id);
+  // ── a stack's Month ──
+  await page.mouse.move(700, 700, { steps: 3 });
+  await page.waitForTimeout(300);
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  await page.locator('.st-picker .st-pick-opt', { hasText: 'test' }).click();
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const monthBtn = page.locator('.st-month-btn').first();
+  check('A stack has a Month picker in its header, empty to begin with', (await monthBtn.textContent()).trim() === '+ Month');
+  await monthBtn.click();
+  const monthItems = await page.locator('.pr-stack-menu .ship-ctx-item').allTextContents();
+  check('...offering None, Black Friday, Prime Day, then the calendar months', monthItems[0] === 'None' && monthItems[1] === 'Black Friday' && monthItems[2] === 'Prime Day' && monthItems[3] === 'January' && monthItems.length === 15, JSON.stringify(monthItems));
+  await page.keyboard.press('Escape');
+  check('Escape closes just that menu, not the stack window', (await page.locator('.pr-stack-menu').count()) === 0 && (await page.locator('#stack-overlay').isVisible()));
+  await monthBtn.click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Black Friday' }).click();
+  await page.waitForTimeout(300);
+  check('Picking one saves it on the stack', (await monthBtn.textContent()).trim() === 'Black Friday' && turso.db.prepare("SELECT month m FROM payment_stacks WHERE id = ?").get(smallId).m === 'Black Friday');
+  await page.locator('#st-done').click();
+  await page.waitForTimeout(250);
+  await page.mouse.move(700, 700, { steps: 3 });
+  await page.waitForTimeout(300);
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  const lines = await page.locator('.st-picker .st-pick-opt').allTextContents();
+  check('The Payment Stacks list shows it after the merchant: "Life Extension | Black Friday | 20% test"', lines.some((l) => l.startsWith('Life Extension | Black Friday | ') && l.includes('20% test')), JSON.stringify(lines));
+  await page.keyboard.type('black friday test');
+  await page.waitForTimeout(150);
+  check('...and typing the month finds it', (await page.locator('.st-picker .st-pick-opt').count()) === 1);
+  await page.keyboard.press('Escape');
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  await page.locator('#pr-body tr[data-id="' + (await page.evaluate(() => [...document.querySelectorAll('#pr-body tr')].find((r) => r.querySelector('[data-f="merchant"]').value === 'Life Extension')?.dataset.id)) + '"] .pr-stack-btn').click();
+  check('On a price record\'s stack menu the stack carries a Black Friday tag', (await page.locator('.pr-stack-menu .pr-sm-tag').allTextContents()).includes('Black Friday'));
+  await page.keyboard.press('Escape');
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
   check('Price records: no page errors', errs.length === 0, JSON.stringify(errs));
   await ctx.close();
 } finally {
