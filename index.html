@@ -573,23 +573,23 @@
     /* ── Inventory column widths (px) — edit these to resize columns ──────
        Cells clip with ellipsis; headers still wrap freely.
        Cols map 1-to-1 with <col> elements in <colgroup> below.          */
-    #inv-table col.ci-item     { width: 9.75%; }
-    #inv-table col.ci-sb       { width:  4.41%; }
-    #inv-table col.ci-runout   { width: 10.01%; }
-    #inv-table col.ci-nextorder { width: 5.61%; }
-    #inv-table col.ci-bottles  { width:  7.74%; }
-    #inv-table col.ci-onhand   { width:  4.41%; }
-    #inv-table col.ci-bs       { width:  5.21%; }
-    #inv-table col.ci-dose     { width:  4.94%; }
-    #inv-table col.ci-lasts    { width:  4.41%; }
-    #inv-table col.ci-reset    { width:  4.67%; }
-    #inv-table col.ci-annual   { width: 6.68%; }
-    #inv-table col.ci-offcycle { width: 6.14%; }
-    #inv-table col.ci-anyday   { width: 6.01%; }
-    #inv-table col.ci-monthly  { width:  5.87%; }
-    #inv-table col.ci-max      { width: 5.87%; }
-    #inv-table col.ci-savings  { width: 6.14%; }
-    #inv-table col.ci-del      { width:  2.14%; }
+    #inv-table col.ci-item     { width: 8.96%; }
+    #inv-table col.ci-sb       { width:  4.05%; }
+    #inv-table col.ci-runout   { width: 9.2%; }
+    #inv-table col.ci-nextorder { width: 5.15%; }
+    #inv-table col.ci-bottles  { width:  7.12%; }
+    #inv-table col.ci-onhand   { width:  4.05%; }
+    #inv-table col.ci-bs       { width:  4.79%; }
+    #inv-table col.ci-dose     { width:  4.54%; }
+    #inv-table col.ci-lasts    { width:  4.05%; }
+    #inv-table col.ci-reset    { width:  4.29%; }
+    #inv-table col.ci-annual   { width: 6.13%; }
+    #inv-table col.ci-offcycle { width: 5.64%; }
+    #inv-table col.ci-anyday   { width: 5.52%; }
+    #inv-table col.ci-monthly  { width:  9.2%; }
+    #inv-table col.ci-max      { width: 6.13%; }
+    #inv-table col.ci-offcost  { width: 9.2%; }
+    #inv-table col.ci-del      { width:  1.96%; }
     /* ─────────────────────────────────────────────────────────────────── */
 
     /* (the widths above are shares of the table, not pixels: the table shrinks with the window instead of getting a sideways scrollbar,
@@ -676,8 +676,9 @@
     /* Price (the record the item is costed from; opens the Price Records window) and the Monthly Cost it gives */
     #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
-    #inv-table td.inv-maxcost, #inv-table td.inv-savings { font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; padding-right: 14px; overflow: hidden; }
-    #inv-table td.inv-savings { color: #2f8a5f; }
+    #inv-table td.inv-maxcost, #inv-table td.inv-offcost { font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; padding-right: 14px; overflow: hidden; }
+    /* the savings shown inside the cost cells: small, green, after the cost */
+    #inv-table .inv-sv { margin-left: 6px; font-size: 11px; color: #2f8a5f; }
     .inv-card-val.inv-monthly { cursor: pointer; }
     /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
     /* The window never scrolls itself (a scrollbar of its own would take width from content it was sized to fit -- and show a sideways
@@ -2989,8 +2990,8 @@
         <col class="ci-offcycle">
         <col class="ci-anyday">
         <col class="ci-monthly">
+        <col class="ci-offcost">
         <col class="ci-max">
-        <col class="ci-savings">
         <col class="ci-del">
       </colgroup>
       <thead>
@@ -3008,9 +3009,9 @@
           <th>Annual Sale</th>
           <th>Off-Cycle</th>
           <th>Anyday</th>
-          <th class="inv-th-r" title="Unit Price x Dose / Day x 30 -- click a cell to manage the item's price records">Monthly Cost</th>
-          <th class="inv-th-r" title="The dearest of the item's typed price records: shown only when it is more than the Monthly Cost">Max Cost</th>
-          <th class="inv-th-r" title="Monthly Cost minus Max Cost: what the cheapest record saves a month">Sale Savings</th>
+          <th class="inv-th-r" title="The cheapest typed price record: Unit Price x Dose / Day x 30 (the small figure: Optimal minus Off-Cycle, or minus Max) -- click a cell to manage the item's price records">Optimal Cost</th>
+          <th class="inv-th-r" title="The cheapest price record of Type Off-Cycle (blank when there is none); the small figure is Off-Cycle minus Max">Off-Cycle Cost</th>
+          <th class="inv-th-r" title="The dearest of the item's typed price records: shown only when it is more than the Optimal Cost">Max Cost</th>
           <th></th>
         </tr>
       </thead>
@@ -13060,9 +13061,9 @@
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="annual_sale" title="' + supplierTitle(meta, 'annual_sale') + '">' + (meta.annualSale   || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="off_cycle_sale" title="' + supplierTitle(meta, 'off_cycle_sale') + '">' + (meta.offCycleSale || '—') + '</td>' +
         '<td class="inv-supplier inv-supplier-edit" data-key="' + key + '" data-field="anyday" title="' + supplierTitle(meta, 'anyday') + '">' + (meta.anyday       || '—') + '</td>' +
-        '<td class="inv-monthly" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + monthlyText(meta) + '</td>' +
-        '<td class="inv-maxcost" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + maxCostText(meta) + '</td>' +
-        '<td class="inv-savings" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + savingsText(meta) + '</td>' +
+        '<td class="inv-monthly" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + costHtml(monthlyText(meta), optimalSavings(meta)) + '</td>' +
+        '<td class="inv-offcost" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + costHtml(offCostText(meta), offSavings(meta)) + '</td>' +
+        '<td class="inv-maxcost" data-key="' + key + '" title="' + escHtml(priceTitle(meta)).replace(/"/g, '&quot;') + '">' + costHtml(maxCostText(meta), '') + '</td>' +
         '<td><button class="inv-del-btn" data-key="' + key + '" data-id="' + (meta._id || '') + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="Delete item and all inventory rows">✕</button></td>';
       body.appendChild(tr);
 
@@ -13182,12 +13183,21 @@
   }
   const minMax = (meta) => { const rec = selectedRecord(meta); const mn = rec ? recMonthlyCost(rec, meta) : null; const mx = maxMonthly(meta); return { mn, mx: mx != null && mn != null && mx > mn + 0.004 ? mx : null }; };
   const maxCostText = (meta) => { const { mx } = minMax(meta); return mx == null ? '' : fmtUsd(mx); };
-  const savingsText = (meta) => { const { mn, mx } = minMax(meta); return mx == null ? '' : '-' + fmtUsd(mx - mn); };
+  // Off-Cycle Cost: the cheapest price record of Type Off-Cycle (blank when there is none)
+  const offCycleMonthly = (meta) => { let mn = null; if (meta && meta._id != null) recordsOf(meta._id).filter((r) => r.type === 'off_cycle_sale').forEach((r) => { const v = recMonthlyCost(r, meta); if (v != null && (mn == null || v < mn)) mn = v; }); return mn; };
+  const offCostText = (meta) => { const v = offCycleMonthly(meta); return v == null ? '' : fmtUsd(v); };
+  // The savings shown INSIDE the cost cells (a negative number: the cheaper figure minus the dearer one; nothing when they are equal):
+  //   Optimal Cost cell:   Optimal - Off-Cycle (when there is an Off-Cycle); otherwise Optimal - Max; nothing without either
+  //   Off-Cycle Cost cell: Off-Cycle - Max (when both are there)
+  const saving = (cheap, dear) => (cheap != null && dear != null && dear - cheap > 0.004 ? '-' + fmtUsd(dear - cheap) : '');
+  const optimalSavings = (meta) => { const { mn, mx } = minMax(meta), off = offCycleMonthly(meta); return off != null ? saving(mn, off) : saving(mn, mx); };
+  const offSavings = (meta) => { const { mx } = minMax(meta), off = offCycleMonthly(meta); return off != null && mx != null ? saving(off, mx) : ''; };
+  const costHtml = (main, sv) => '<span class="inv-cv">' + escHtml(main) + '</span>' + (sv ? '<span class="inv-sv">' + escHtml(sv) + '</span>' : '');
   function paintCostCells(ent, meta, text, title) {
-    ent.monthly.forEach((e) => { e.textContent = text; e.title = title; });
-    const mx = maxCostText(meta), sv = savingsText(meta);
-    ent.max.forEach((e) => { e.textContent = mx; e.title = title; });
-    ent.sav.forEach((e) => { e.textContent = sv; e.title = title; });
+    ent.monthly.forEach((e) => { if (e.tagName === 'TD') e.innerHTML = costHtml(text, optimalSavings(meta)); else e.textContent = text; e.title = title; });
+    const mx = maxCostText(meta), off = offCostText(meta), osv = offSavings(meta);
+    ent.max.forEach((e) => { e.innerHTML = costHtml(mx, ''); e.title = title; });
+    ent.off.forEach((e) => { e.innerHTML = costHtml(off, osv); e.title = title; });
   }
   const monthlyText = (meta) => { const m = recMonthlyCost(selectedRecord(meta), meta); return m == null ? '—' : fmtUsd(m); };
   // An item with a price record in use takes its Bottle Size from that record (when the record has one); the item's own value is
@@ -13227,10 +13237,10 @@
   function cellIndex() {
     if (invCellIndex) return invCellIndex;
     const idx = new Map();
-    const get = (k) => { let e = idx.get(k); if (!e) { e = { monthly: [], max: [], sav: [], bs: [], sup: [], card: null }; idx.set(k, e); } return e; };
+    const get = (k) => { let e = idx.get(k); if (!e) { e = { monthly: [], max: [], off: [], bs: [], sup: [], card: null }; idx.set(k, e); } return e; };
     document.querySelectorAll('#inv-body .inv-monthly, #inv-cards .inv-monthly').forEach((c) => get(c.dataset.key).monthly.push(c));
     document.querySelectorAll('#inv-body .inv-maxcost').forEach((c) => get(c.dataset.key).max.push(c));
-    document.querySelectorAll('#inv-body .inv-savings').forEach((c) => get(c.dataset.key).sav.push(c));
+    document.querySelectorAll('#inv-body .inv-offcost').forEach((c) => get(c.dataset.key).off.push(c));
     document.querySelectorAll('#inv-body .inv-bs, #inv-cards .inv-bs').forEach((c) => get(c.dataset.key).bs.push(c));
     document.querySelectorAll('#inv-body .inv-supplier-edit').forEach((c) => get(c.dataset.key).sup.push(c));
     document.querySelectorAll('#inv-cards .inv-card').forEach((c) => { get(c.dataset.key).card = c; });
@@ -14187,7 +14197,7 @@
       // (fed from a price record of that Type: clicking opens that record on its Merchant instead)
       el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => { const m = itemMap[cell.dataset.key]; const rec = m && recordForSupplier(m, cell.dataset.field); if (rec) openPriceModal(cell.dataset.key, { focus: 'merchant', recId: rec.id }); else startSupplierEdit(cell, itemMap); }; });
       el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
-      el.querySelectorAll('.inv-monthly, .inv-maxcost, .inv-savings').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
+      el.querySelectorAll('.inv-monthly, .inv-offcost, .inv-maxcost').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
       el.querySelectorAll('.inv-sb-chk').forEach((cb) => { cb.onchange = () => saveSeparateBudget(cb, itemMap); });
     };
     wireContainer(body);
@@ -14652,7 +14662,7 @@
     const delEl = document.createElement('button');
     delEl.type = 'button'; delEl.id = 'inv-hover-del'; delEl.title = 'Delete item and all inventory rows'; delEl.setAttribute('aria-label', 'Delete item'); delEl.textContent = '\u2715';
     scroller.appendChild(delEl);
-    const EDIT = 'td.inv-name, td.inv-onhand, td.inv-bottles, td.inv-bs, td.inv-dose, td.inv-supplier-edit, td.inv-monthly, td.inv-maxcost, td.inv-savings, td.inv-next-order.inv-clickable';
+    const EDIT = 'td.inv-name, td.inv-onhand, td.inv-bottles, td.inv-bs, td.inv-dose, td.inv-supplier-edit, td.inv-monthly, td.inv-offcost, td.inv-maxcost, td.inv-next-order.inv-clickable';
     let tr = null, td = null;
     // Everything that changes while the pointer moves is a transform or an opacity of a box on its own layer: the browser can apply
     // those without re-recording the page's paint (sizes are only touched when they really differ).

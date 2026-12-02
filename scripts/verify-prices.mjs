@@ -185,7 +185,7 @@ try {
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));
   const openInv = async () => { await page.locator('#inv-search-link').click(); await page.waitForSelector('#inv-modal-ov.open'); await page.waitForSelector('#inv-body tr[data-key]', { timeout: 15000 }); await page.waitForTimeout(300); };
-  const rowText = (cls) => page.locator('#inv-body tr[data-key="omega 3"] .' + cls).textContent();
+  const rowText = (cls) => page.locator('#inv-body tr[data-key="omega 3"] .' + cls).first().evaluate((td) => (td.querySelector('.inv-cv') || td).textContent);
   const dbRecs = () => turso.db.prepare('SELECT * FROM price_records WHERE item_id = ? ORDER BY id').all(itemId).map((r) => ({ ...r }));
   const dbSel = () => turso.db.prepare('SELECT price_record_id p FROM inventory_items WHERE id = ?').get(itemId).p;
   await page.goto(base, { waitUntil: 'load' });
@@ -194,9 +194,9 @@ try {
   await openInv();
   const heads = await page.evaluate(() => [...document.querySelectorAll('#inv-table thead th')].map((t) => t.textContent.trim()));
   const iAny = heads.indexOf('Anyday');
-  check('Inventory has a "Monthly Cost" column right after Anyday (and no separate Price column)', iAny > 0 && heads[iAny + 1] === 'Monthly Cost' && !heads.includes('Price'), JSON.stringify(heads));
+  check('Inventory has an "Optimal Cost" column right after Anyday (and no separate Price column)', iAny > 0 && heads[iAny + 1] === 'Optimal Cost' && !heads.includes('Price'), JSON.stringify(heads));
   const tip = () => page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').getAttribute('title');
-  check('...followed by "Max Cost" and then "Sale Savings" (the last visible column)', heads[iAny + 2] === 'Max Cost' && heads[iAny + 3] === 'Sale Savings', JSON.stringify(heads));
+  check('...followed by "Off-Cycle Cost" and "Max Cost"; there is no Sale Savings column any more', heads[iAny + 2] === 'Off-Cycle Cost' && heads[iAny + 3] === 'Max Cost' && !heads.includes('Sale Savings'), JSON.stringify(heads));
   check('An item with no price records shows a dash', (await rowText('inv-monthly')).trim() === '—' && (await tip()) === 'Click to manage price records');
   // open the window, add a record
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
@@ -256,8 +256,35 @@ try {
   await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Off-Cycle' }).click();
   await page.waitForTimeout(350);
-  const maxCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost'), savCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-savings');
-  check('With both typed: Monthly Cost = the cheapest ($18.42), Max Cost = the dearest ($30.00), Sale Savings = the difference (-$11.58)', (await rowText('inv-monthly')).trim() === '$18.42' && (await maxCell.textContent()).trim() === '$30.00' && (await savCell.textContent()).trim() === '-$11.58', (await maxCell.textContent()) + ' ' + (await savCell.textContent()));
+  const maxCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost .inv-cv'), offCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-offcost .inv-cv'), optSv = page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly .inv-sv'), offSv = page.locator('#inv-body tr[data-key="omega 3"] .inv-offcost .inv-sv');
+  check('With both typed (iHerb Annual Sale, Amazon Off-Cycle): Optimal $18.42 with -$11.58 inside it (Optimal - Off-Cycle), Off-Cycle Cost $30.00 (equal to Max, so no saving inside it), Max Cost $30.00', (await rowText('inv-monthly')).trim() === '$18.42' && (await optSv.textContent()).trim() === '-$11.58' && (await offCell.textContent()).trim() === '$30.00' && (await offSv.count()) === 0 && (await maxCell.textContent()).trim() === '$30.00', (await optSv.textContent()) + ' ' + (await offCell.textContent()));
+  // a dearer Anyday record: Off-Cycle now also shows its saving against Max
+  await page.locator('#pr-add').click();
+  await page.waitForFunction(() => document.querySelectorAll('#pr-body tr').length === 3);
+  const row3 = page.locator('#pr-body tr').nth(2);
+  await row3.locator('[data-f="merchant"]').fill('Walmart'); await row3.locator('[data-f="merchant"]').press('Enter');
+  await row3.locator('[data-f="price"]').fill('90'); await row3.locator('[data-f="price"]').press('Enter');
+  await row3.locator('.pr-type-btn').click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Anyday' }).click();
+  await page.waitForTimeout(350);
+  const maxNow = (await maxCell.textContent()).trim();
+  check('With a dearer Anyday record: Max Cost rises above Off-Cycle, Off-Cycle Cost ($30.00) shows Off-Cycle - Max inside it, Optimal still shows Optimal - Off-Cycle (-$11.58)', maxNow !== '$30.00' && (await offCell.textContent()).trim() === '$30.00' && (await offSv.textContent()).trim() === '-$' + (parseFloat(maxNow.replace('$', '')) - 30).toFixed(2) && (await optSv.textContent()).trim() === '-$11.58', maxNow + ' | ' + (await offSv.count() ? await offSv.textContent() : '-'));
+  // no Off-Cycle record: its cell is blank, and Optimal shows Optimal - Max
+  await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'None' }).click();
+  await page.waitForTimeout(350);
+  check('Without an Off-Cycle record its cell is blank (no figure, no saving) and Optimal shows Optimal - Max instead', (await offCell.textContent()).trim() === '' && (await offSv.count()) === 0 && (await optSv.textContent()).trim() === '-$' + (parseFloat((await maxCell.textContent()).replace('$', '')) - 18.42).toFixed(2), (await optSv.count() ? await optSv.textContent() : '-'));
+  // nothing but one typed record: no Max, so no saving anywhere
+  await page.locator('#pr-body tr').nth(2).locator('.pr-type-btn').click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'None' }).click();
+  await page.waitForTimeout(350);
+  check('With no Max Cost (only one typed record) there is no saving shown at all', (await optSv.count()) === 0 && (await offSv.count()) === 0 && (await maxCell.textContent()).trim() === '');
+  // put the original Amazon Off-Cycle type back for the checks that follow
+  await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
+  await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Off-Cycle' }).click();
+  await page.waitForTimeout(350);
+  await page.locator('#pr-body tr').nth(2).locator('.pr-del').click();
+  await page.waitForTimeout(250);
   check('The header gains a Max total beside Optimal: the dearest where there is one ($30.00; Household unaffected)', (await page.locator('#inv-cost-max').textContent()) === '$30.00' && (await page.evaluate(() => [...document.querySelectorAll('.inv-metric-sub')].map((e) => e.textContent).join())) === 'Optimal,Max,Household', await page.locator('#inv-cost-max').textContent());
   await page.locator('#pr-done').click();
   await page.waitForTimeout(300);
@@ -614,7 +641,7 @@ try {
   await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
   await page.waitForTimeout(1200);
   await openInv();
-  const mon = (k) => page.locator('#inv-body tr[data-key="' + k + '"] .inv-monthly');
+  const mon = (k) => page.locator('#inv-body tr[data-key="' + k + '"] .inv-monthly .inv-cv');
   check('Setup: two items share the stack, each at $27.00 a month', (await mon('zinc').textContent()).trim() === '$27.00' && (await mon('magnesium').textContent()).trim() === '$27.00', (await mon('zinc').textContent()) + ' ' + (await mon('magnesium').textContent()));
   const order = await page.evaluate(() => { const b = document.getElementById('inv-stacks-btn'), s = document.getElementById('inv-scan-btn'), c = document.getElementById('inv-modal-close'); return b.getBoundingClientRect().left >= s.getBoundingClientRect().right && b.getBoundingClientRect().right <= c.getBoundingClientRect().left && /Payment Stacks/.test(b.textContent); });
   check('The header has a "Payment Stacks" button to the right of Scan', order);
