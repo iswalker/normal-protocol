@@ -677,8 +677,8 @@
     #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
     #inv-table td.inv-maxcost, #inv-table td.inv-offcost { font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; padding-right: 14px; overflow: hidden; }
-    /* the savings shown inside the cost cells: small, green, after the cost */
-    #inv-table .inv-sv { margin-left: 6px; font-size: 11px; color: #2f8a5f; }
+    /* the savings shown inside the cost cells: small, green, to the left of the cost */
+    #inv-table .inv-sv { margin-right: 6px; font-size: 11px; color: #2f8a5f; }
     .inv-card-val.inv-monthly { cursor: pointer; }
     /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
     /* The window never scrolls itself (a scrollbar of its own would take width from content it was sized to fit -- and show a sideways
@@ -13193,7 +13193,7 @@
   const saving = (cheap, dear) => (cheap != null && dear != null && dear - cheap > 0.004 ? '-' + fmtUsd(dear - cheap) : '');
   const optimalSavings = (meta) => { const { mn, mx } = minMax(meta), off = offCycleMonthly(meta); return off != null ? saving(mn, off) : saving(mn, mx); };
   const offSavings = (meta) => { const { mx } = minMax(meta), off = offCycleMonthly(meta); return off != null && mx != null ? saving(off, mx) : ''; };
-  const costHtml = (main, sv) => '<span class="inv-cv">' + escHtml(main) + '</span>' + (sv ? '<span class="inv-sv">' + escHtml(sv) + '</span>' : '');
+  const costHtml = (main, sv) => (sv ? '<span class="inv-sv">' + escHtml(sv) + '</span>' : '') + '<span class="inv-cv">' + escHtml(main) + '</span>';
   function paintCostCells(ent, meta, text, title) {
     ent.monthly.forEach((e) => { if (e.tagName === 'TD') e.innerHTML = costHtml(text, optimalSavings(meta)); else e.textContent = text; e.title = title; });
     const mx = maxCostText(meta), off = offCostText(meta), osv = offSavings(meta);
@@ -13472,7 +13472,7 @@
       }
       return draftMaking;
     };
-    const stacksChanged = () => { tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); }); refreshAllPriceCells(); };
+    const stacksChanged = () => { tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); }); fillBrands(); refreshAllPriceCells(); };
     // an edit: Autoship % and Autoship $ follow each other (5% off $100 = $95; setting $92.10 makes it 7.9%)
     tbody.onchange = async (e) => {
       const inp = e.target.closest('.pr-in'); if (!inp) return;
@@ -13529,9 +13529,23 @@
     const bestFit = (labels, buf) => { const b = buf.toLowerCase(); const i = labels.findIndex((l) => l.toLowerCase().startsWith(b)); return i >= 0 ? i : labels.findIndex((l) => l.toLowerCase().includes(b)); };
     tbody.onkeydown = async (e) => {
       if (e.key === 'Enter' && e.target.closest('.pr-in')) { e.preventDefault(); e.target.blur(); return; }
+      // Up / Down: on to the cell straight above / below (the same column of the next / previous record), as in a spreadsheet --
+      // not just to the start / end of the text. (A Type / Stack picker is opened with Enter, Space or a click.)
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !document.querySelector('.pr-stack-menu')) {
+        const td = e.target.closest('td'), tr0 = td && td.parentElement;
+        if (td && e.target.matches('input, button')) {
+          const dir = e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
+          for (let row = tr0[dir]; row; row = row[dir]) {
+            const to = row.cells[td.cellIndex] && row.cells[td.cellIndex].querySelector('input, button:not(:disabled)');
+            if (!to) continue;
+            e.preventDefault(); to.focus(); if (to.select) to.select();
+            return;
+          }
+        }
+        return;
+      }
       const btn = e.target.closest('.pr-type-btn, .pr-stack-btn');
       if (!btn || btn.disabled || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (btn.getAttribute('aria-expanded') !== 'true') { e.preventDefault(); btn.click(); } return; }
       if (e.key.length !== 1 || e.key === ' ') return;
       e.preventDefault();
       typeBuf += e.key; clearTimeout(typeTimer); typeTimer = setTimeout(() => { typeBuf = ''; }, 900);
@@ -13611,7 +13625,12 @@
       finally { btn.disabled = false; }
     };
     const close = () => { closeStackMenu(); prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
-    const onKey = (e) => { if (e.key === 'Escape' && document.getElementById('stack-overlay')?.style.display !== 'flex' && !document.querySelector('.pr-stack-menu')) { e.preventDefault(); e.stopPropagation(); close(); } };
+    const onKey = (e) => {
+      if (document.getElementById('stack-overlay')?.style.display === 'flex' || document.querySelector('.pr-stack-menu')) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+      // Enter with no field focused is the Done button (Enter inside a field only leaves the field: its target is that field)
+      if (e.key === 'Enter' && !e.repeat && !e.target.closest('input, button, select, textarea, a, [contenteditable]')) { e.preventDefault(); e.stopPropagation(); close(); }
+    };
     prOv.querySelector('#pr-close').onclick = close;
     prOv.querySelector('#pr-done').onclick = close;
     prOv.onclick = (e) => { if (e.target === prOv) close(); };
@@ -13638,9 +13657,9 @@
   // e.g. $1.00, 10% sale (ticked) + 4% loyalty (unticked): subtotal $0.90, loyalty $0.036 -> $0.864.
   const stacksAll = () => (window._INV_STACKS || (window._INV_STACKS = []));
   const stackById = (id) => (id == null ? null : stacksAll().find((s) => Number(s.id) === Number(id)) || null);
-  // Brands (price_records.brand) entered anywhere, each once (case ignored), A-Z; and the key two spellings of one brand share
+  // Brands entered anywhere -- on a price record's Brand, or in a layer's Excluded Brands (the two feed each other's suggestions) -- each once (case ignored), A-Z; and the key two spellings of one brand share
   const brandKey = (b) => String(b == null ? '' : b).trim().toLowerCase();
-  const knownBrands = () => { const seen = new Map(); priceRecords().forEach((r) => { const b = String(r.brand == null ? '' : r.brand).trim(); if (b && !seen.has(b.toLowerCase())) seen.set(b.toLowerCase(), b); }); return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })); };
+  const knownBrands = () => { const seen = new Map(); const add = (v) => { const b = String(v == null ? '' : v).trim(); if (b && !seen.has(b.toLowerCase())) seen.set(b.toLowerCase(), b); }; priceRecords().forEach((r) => add(r.brand)); stacksAll().forEach((s) => (s.layers || []).forEach((l) => (l.excluded_brands || []).forEach(add))); return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })); };
   const merchKey = (m) => String(m == null ? '' : m).trim().toLowerCase();
   const stacksFor = (merchant) => { const k = merchKey(merchant); return k ? stacksAll().filter((s) => merchKey(s.merchant) === k) : []; };
   // ...as the record's picker lists them: the biggest total discount first (then oldest first)
@@ -13875,7 +13894,7 @@
       stOv.querySelector('#st-layer-names').innerHTML = [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => '<option value="' + escHtml(n).replace(/"/g, '&quot;') + '"></option>').join('');
     };
     fillNames();
-    const changed = () => { fillNames(); try { onChange && onChange(); } catch (e) { console.error(e); } };
+    const changed = () => { fillNames(); fillBrandNames(); try { onChange && onChange(); } catch (e) { console.error(e); } };
     const attrEsc = (s) => escHtml(s).replace(/"/g, '&quot;');
     const layerHtml = (l) => '<div class="st-row" data-id="' + (l.id || '') + '"' + (l.draft ? ' data-draft="1"' : '') + ' data-excl="' + attrEsc(JSON.stringify((l.excluded_brands || []).map(String))) + '">' +
       '<span class="st-grip" title="Drag to reorder" aria-label="Drag to reorder">\u22ee\u22ee</span>' +
@@ -13947,11 +13966,11 @@
     };
     list.oninput = (e) => { const inp = e.target.closest('.st-name, .st-pct, .st-sub'); if (inp) paintLive(inp.closest('.st-card')); };
     const setExcl = (row, brands) => { row.dataset.excl = JSON.stringify(brands); paintChips(row); list.onchange({ target: row.querySelector('.st-excl-in'), _excl: true }); };
-    // typed text -> a known Brand (exact, else the only one it starts)
+    // typed text -> the brand: spelled as the one already known when there is one (any case), otherwise as typed -- a brand can be
+    // excluded here before any price record has it (and is then offered in the Brand column)
     const brandFor = (text) => {
       const q = brandKey(text); if (!q) return null;
-      const all = knownBrands();
-      return all.find((b) => brandKey(b) === q) || (() => { const s = all.filter((b) => brandKey(b).startsWith(q)); return s.length === 1 ? s[0] : null; })();
+      return knownBrands().find((b) => brandKey(b) === q) || String(text).trim();
     };
     const addExclFromInput = (inp) => {
       const row = inp.closest('.st-row'), b = brandFor(inp.value);
@@ -13959,13 +13978,26 @@
       inp.value = '';
       const cur = exclOf(row); if (!cur.some((x) => brandKey(x) === brandKey(b))) setExcl(row, [...cur, b]);
     };
-    list.addEventListener('change', (e) => { const inp = e.target.closest('.st-excl-in'); if (inp && !e._excl) addExclFromInput(inp); });
-    list.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest('.st-excl-in')) { e.preventDefault(); addExclFromInput(e.target); } });
-    list.addEventListener('click', (e) => {
-      const x = e.target.closest('.st-chip-x'); if (!x) return;
-      const row = x.closest('.st-row'), b = x.closest('.st-chip').dataset.b;
-      setExcl(row, exclOf(row).filter((n) => n !== b));
-    });
+    // (the list element outlives each opening of the window: the previous opening's listeners are taken off first, or a click on a
+    // chip's x would be handled twice -- the second time on a chip already gone)
+    (list._exclListeners || []).forEach(([type, fn]) => list.removeEventListener(type, fn));
+    list._exclListeners = [
+      ['change', (e) => { const inp = e.target.closest('.st-excl-in'); if (inp && !e._excl) addExclFromInput(inp); }],
+      ['keydown', (e) => { if (e.key === 'Enter' && e.target.closest('.st-excl-in')) { e.preventDefault(); addExclFromInput(e.target); } }],
+      ['keydown', (e) => {
+        if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || document.querySelector('.pr-stack-menu')) return;
+        const col = ['st-pct', 'st-name', 'st-sub', 'st-excl-in'].find((c) => e.target.classList && e.target.classList.contains(c)); if (!col) return;
+        const rows = [...list.querySelectorAll('.st-row')], at = rows.indexOf(e.target.closest('.st-row')), to = rows[at + (e.key === 'ArrowDown' ? 1 : -1)];
+        const el = to && to.querySelector('.' + col); if (!el) return;
+        e.preventDefault(); el.focus(); if (el.select && el.type !== 'checkbox') el.select();
+      }],
+      ['click', (e) => {
+        const x = e.target.closest('.st-chip-x'); if (!x) return;
+        const row = x.closest('.st-row'), b = x.closest('.st-chip').dataset.b;
+        setExcl(row, exclOf(row).filter((n) => n !== b));
+      }],
+    ];
+    list._exclListeners.forEach(([type, fn]) => list.addEventListener(type, fn));
     list.onchange = async (e) => {
       const inp = e.target.closest('.st-name, .st-pct, .st-sub, .st-excl-in'); if (!inp) return;
       const isExcl = inp.classList.contains('st-excl-in');

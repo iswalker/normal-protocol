@@ -187,7 +187,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   const page = await ctx.newPage();
   const errs = [];
-  page.on('pageerror', (e) => errs.push(String(e)));
+  page.on('pageerror', (e) => { errs.push(String(e)); console.log('PAGEERR ' + String(e.stack).split(String.fromCharCode(10)).slice(0, 4).join(' | ')); });
   const openInv = async () => { await page.locator('#inv-search-link').click(); await page.waitForSelector('#inv-modal-ov.open'); await page.waitForSelector('#inv-body tr[data-key]', { timeout: 15000 }); await page.waitForTimeout(300); };
   const rowText = (cls) => page.locator('#inv-body tr[data-key="omega 3"] .' + cls).first().evaluate((td) => (td.querySelector('.inv-cv') || td).textContent);
   const dbRecs = () => turso.db.prepare('SELECT * FROM price_records WHERE item_id = ? ORDER BY id').all(itemId).map((r) => ({ ...r }));
@@ -262,6 +262,25 @@ try {
   await page.waitForTimeout(350);
   const maxCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost .inv-cv'), offCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-offcost .inv-cv'), optSv = page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly .inv-sv'), offSv = page.locator('#inv-body tr[data-key="omega 3"] .inv-offcost .inv-sv');
   check('With both typed (iHerb Annual Sale, Amazon Off-Cycle): Optimal $18.42 with -$11.58 inside it (Optimal - Off-Cycle), Off-Cycle Cost $30.00 (equal to Max, so no saving inside it), Max Cost $30.00', (await rowText('inv-monthly')).trim() === '$18.42' && (await optSv.textContent()).trim() === '-$11.58' && (await offCell.textContent()).trim() === '$30.00' && (await offSv.count()) === 0 && (await maxCell.textContent()).trim() === '$30.00', (await optSv.textContent()) + ' ' + (await offCell.textContent()));
+  // ── Up / Down move to the cell above / below ──
+  const where = () => page.evaluate(() => { const a = document.activeElement; const tr = a && a.closest && a.closest('#pr-body tr'); return tr ? { row: [...tr.parentElement.children].indexOf(tr), col: a.closest('td').cellIndex, sel: a.tagName === 'INPUT' ? a.selectionStart === 0 && a.selectionEnd === a.value.length : null } : null; });
+  await page.locator('#pr-body tr').first().locator('[data-f="price"]').focus();
+  await page.keyboard.press('ArrowDown');
+  const dn = await where();
+  check('Down moves to the cell below (Price of the next record), its text selected', dn && dn.row === 1 && dn.col === 3 && dn.sel === true, JSON.stringify(dn));
+  await page.keyboard.press('ArrowUp');
+  const up = await where();
+  check('Up moves back to the cell above', up && up.row === 0 && up.col === 3, JSON.stringify(up));
+  await page.keyboard.press('ArrowUp');
+  check('Up on the first record stays put (nothing above)', (await where()).row === 0);
+  await page.locator('#pr-body tr').first().locator('.pr-type-btn').focus();
+  await page.keyboard.press('ArrowDown');
+  const dnBtn = await where();
+  check('Down on the Type picker goes to the next record Type picker without opening a menu', dnBtn && dnBtn.row === 1 && dnBtn.col === 2 && (await page.locator('.pr-stack-menu').count()) === 0, JSON.stringify(dnBtn));
+  await page.locator('#pr-body tr').first().locator('[data-f="merchant"]').focus();
+  await page.keyboard.press('ArrowDown');
+  const dnM = await where();
+  check('...and the same for Merchant (a field with suggestions)', dnM && dnM.row === 1 && dnM.col === 1, JSON.stringify(dnM));
   // a dearer Anyday record: Off-Cycle now also shows its saving against Max
   await page.locator('#pr-add').click();
   await page.waitForFunction(() => document.querySelectorAll('#pr-body tr').length === 3);
@@ -290,7 +309,13 @@ try {
   await page.locator('#pr-body tr').nth(2).locator('.pr-del').click();
   await page.waitForTimeout(250);
   check('The header gains a Max total beside Optimal: the dearest where there is one ($30.00; Household unaffected)', (await page.locator('#inv-cost-max').textContent()) === '$30.00' && (await page.evaluate(() => [...document.querySelectorAll('.inv-metric-sub')].map((e) => e.textContent).join())) === 'Optimal,Max,Household', await page.locator('#inv-cost-max').textContent());
-  await page.locator('#pr-done').click();
+  // Enter inside a field only leaves it; Enter with nothing focused is Done
+  await page.locator('#pr-body tr').first().locator('[data-f="price"]').focus();
+  await page.keyboard.press('Enter');
+  check('Enter inside a field leaves the field and keeps the window open', (await page.locator('#price-overlay').isVisible()) && (await page.evaluate(() => document.activeElement === document.body)));
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(250);
+  check('Enter again, with no field focused, does what Done does (closes the Price Records window, Inventory stays open)', !(await page.locator('#price-overlay').isVisible()) && (await page.locator('#inv-modal-ov').evaluate((e) => e.classList.contains('open'))));
   await page.waitForTimeout(300);
   // Monthly Cost follows Dose / Day
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-dose').click();
@@ -742,12 +767,36 @@ try {
   check('Each layer has an Excluded Brands lookup after "Affects subtotal"', await xrow.evaluate((r) => { const c = r.querySelector('.st-chk').getBoundingClientRect(), x = r.querySelector('.st-excl').getBoundingClientRect(); return x.left >= c.right - 1 && !!r.querySelector('.st-excl-in'); }));
   const itemNames = await page.locator('#st-brand-names option').evaluateAll((os) => os.map((o) => o.value));
   check('...which suggests the brands entered on the price records (and not the item names)', JSON.stringify(itemNames) === '["Acme","Zeta Labs"]', JSON.stringify(itemNames));
-  await xrow.locator('.st-excl-in').fill('acm');
+  await xrow.locator('.st-excl-in').fill('acme');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(400);
   const chips = await xrow.locator('.st-chip').allTextContents();
   check('Typing a brand and pressing Enter adds it as an excluded brand (saved on the layer, by name, as spelled on the record)', chips.length === 1 && chips[0].startsWith('Acme') && JSON.stringify(JSON.parse(turso.db.prepare("SELECT excluded_brands e FROM stack_layers WHERE name = 'test'").get().e)) === JSON.stringify(['Acme']), JSON.stringify(chips));
   check('Records of that brand no longer get the layer: Magnesium (Acme) is back to the plain $30.00 while Zinc (Zeta Labs) keeps its 20% off ($24.00)', (await mon('magnesium').textContent()).trim() === '$30.00' && (await mon('zinc').textContent()).trim() === '$24.00', (await mon('magnesium').textContent()) + ' ' + (await mon('zinc').textContent()));
+  // a brand can be excluded straight from the layer, before any price record has it -- and then the Brand column offers it
+  await xrow.locator('.st-excl-in').fill('Nobody Inc');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  const chips2 = await xrow.locator('.st-chip').allTextContents();
+  check('Any brand can be typed straight into Excluded Brands, even one no price record has (saved on the layer as typed)', chips2.length === 2 && chips2.some((c) => c.startsWith('Nobody Inc')) && JSON.parse(turso.db.prepare("SELECT excluded_brands e FROM stack_layers WHERE name = 'test'").get().e).includes('Nobody Inc'), JSON.stringify(chips2));
+  check('...and the Magnesium / Zinc costs are unaffected by it (nothing carries that brand)', (await mon('magnesium').textContent()).trim() === '$30.00' && (await mon('zinc').textContent()).trim() === '$24.00');
+  await page.locator('#st-done').click();
+  await page.waitForTimeout(250);
+  await mon('magnesium').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const brandOpts2 = await page.locator('#pr-brands option').evaluateAll((os) => os.map((o) => o.value));
+  check('...and it is then suggested in the Brand column (both ways)', brandOpts2.includes('Nobody Inc') && brandOpts2.includes('Acme'), JSON.stringify(brandOpts2));
+  await page.locator('#pr-done').click();
+  await page.waitForTimeout(250);
+  await page.locator('#inv-stacks-btn').hover();
+  await page.waitForSelector('.st-picker');
+  await page.locator('.st-picker .st-pick-opt', { hasText: 'test' }).click();
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  await page.locator('.st-row').first().locator('.st-chip', { hasText: 'Nobody Inc' }).locator('.st-chip-x').click();
+  await page.waitForTimeout(400);
+  check('Removing it again leaves just Acme', (await page.locator('.st-row').first().locator('.st-chip').allTextContents()).length === 1);
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
   await mon('magnesium').click();
