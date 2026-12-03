@@ -5,7 +5,7 @@
    afterwards (in parallel with the other such layers). A Price Record points at a stack with price_records.payment_stack_id.
 
      GET    /api/payment-stacks[?merchant=X]   every stack with its layers: [{ id, merchant, sort_order, layers: [...] }]
-     POST   /api/payment-stacks                create  { merchant, layers?: [{ name, percent, affects_subtotal }] }
+     POST   /api/payment-stacks                create  { merchant ('' = not known yet), layers?: [{ name, percent, affects_subtotal }] }
      PATCH  /api/payment-stacks?id=N           { merchant }
      DELETE /api/payment-stacks?id=N           remove it, its layers, and un-attach it from any price record
 
@@ -125,7 +125,8 @@ export async function onRequestPost({ request, env }) {
     await ensureStackTables(env);
     const b = await request.json();
     const merchant = String(b.merchant == null ? '' : b.merchant).trim();
-    if (!merchant) return Response.json({ error: 'merchant required' }, { status: 400 });
+    // (the merchant may be blank for now: a stack made from a price record that has no merchant yet takes the record's merchant once one is entered)
+    if (b.merchant == null) return Response.json({ error: 'merchant required' }, { status: 400 });
     const next = await pipeline(env, [
       { type: 'execute', stmt: { sql: 'SELECT COALESCE(MAX(sort_order), 0) + 1 FROM payment_stacks WHERE lower(merchant) = lower(?)', args: [T(merchant)] } },
       { type: 'close' },

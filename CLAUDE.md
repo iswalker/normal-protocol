@@ -66,7 +66,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 - Closing Inventory only recalculates the board if something was edited (`finishCloseInventory`).
 
 ## Typical edit recipes
-- Price Record rows are ordered by `sortedRecs` (Annual Sale, Off-Cycle, Anyday, untyped; dearest Monthly Cost first within each); `resortRows` re-places them after a Type change.
+- Price Record rows are ordered by `sortedRecs` (Annual Sale, Off-Cycle, Anyday: cheapest Monthly Cost first, the dearer of a Type greyed by `paintDim`; then untyped: dearest first); `resortRows` re-places them after a Type change. Stack/Type/Month dropdowns: Up/Down/Enter in `stMenuOnKey`. A stack may be made before the record has a merchant (blank-merchant stack, adopted when one is entered, dropped on close if unused).
 - Change a Price Record column → CSS `.pr-table th:nth-child(n)` widths + `rowHtml` + `paintCalc` inside `openPriceModal`; update `verify-prices.mjs`.
 - Change stack maths → `stackNet/stackSubtotal/stackTotalPct` (+ `stackText` for labels); API untouched.
 - Add an API field → `functions/api/*.js` (ALTER in the `ensure…` function, SELECT/toRecord/POST/PATCH `COLS`), `schema.sql`, test in the API section at the top of `verify-prices.mjs`.

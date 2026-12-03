@@ -398,9 +398,21 @@ try {
   const newItem = (await page.locator('.pr-stack-menu .pr-sm-new').textContent()).trim();
   check('The record\'s Payment Stack menu shows each line whole (no ellipsis)', await page.locator('.pr-stack-menu .pr-sm-text').evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth)));
   check('Its menu lists the stacks (no "None"), each with a pencil, and "+ New Stack" last', menuItems.length === 1 && menuItems[0].trim() === '13.6%: 10% sale + 4% loyalty' && (await page.locator('.pr-stack-menu .pr-sm-item .pr-sm-edit').count()) === 1 && newItem === '+ New Stack' && (await page.locator('.pr-stack-menu > *').last().evaluate((e) => e.classList.contains('pr-sm-new'))) && !(await page.locator('.pr-stack-menu').textContent()).includes('None'), JSON.stringify(menuItems));
-  await page.locator('.pr-stack-menu .pr-sm-item .pr-sm-text').click();
+  // keyboard: Up / Down highlight the rows (starting at the one in use), Enter picks the highlighted one
+  const hiTxt = async () => (await page.locator('.pr-stack-menu .kb-hi').allTextContents()).map((s) => s.trim());
+  await page.keyboard.press('ArrowDown');
+  const hi1 = await hiTxt();
+  await page.keyboard.press('ArrowDown');
+  const hi2 = await hiTxt();
+  await page.keyboard.press('ArrowDown');
+  const hi3 = await hiTxt();
+  await page.keyboard.press('ArrowUp');
+  const hi4 = await hiTxt();
+  check('Up / Down move a highlight through the stack menu (the stack in use, then + New Stack, wrapping round), the menu staying open', hi1.length === 1 && hi1[0].includes('13.6%') && hi2.length === 1 && hi2[0] === '+ New Stack' && hi3.length === 1 && hi3[0].includes('13.6%') && hi4.length === 1 && hi4[0] === '+ New Stack' && (await page.locator('.pr-stack-menu').count()) === 1, JSON.stringify([hi1, hi2, hi3, hi4]));
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
   await page.waitForTimeout(250);
-  check('Clicking the stack in use lets it go (the way to have none): plain price again', (await stackBtn.textContent()).trim() === 'Select stack' && dbRecs()[0].payment_stack_id === null && (await srow.locator('.pr-monthly').textContent()) === '$120.00', await stackBtn.textContent());
+  check('Enter on the highlighted stack in use lets it go (the way to have none): plain price again', (await stackBtn.textContent()).trim() === 'Select stack' && dbRecs()[0].payment_stack_id === null && (await srow.locator('.pr-monthly').textContent()) === '$120.00', await stackBtn.textContent());
   await stackBtn.focus();
   await page.keyboard.type('13.6');
   await page.waitForTimeout(300);
@@ -839,10 +851,11 @@ try {
   await addRec('Zz Mid', 12, 'Any');
   await addRec('Zz Big', 40, 'Ann');
   await addRec('Zz Off', 9, 'Off');
+  await addRec('Zz Big2', 20, 'Ann');
   await addRec('Zz Pricey', 90, '');
   const ordMerch = async () => (await page.locator('#pr-body tr .pr-merchant').evaluateAll((is) => is.map((i) => i.value))).filter((m) => m.startsWith('Zz'));
   const ordA = await ordMerch();
-  check('A Type picked on a row moves it into place at once: Annual Sale, Off-Cycle, Anyday, then the untyped', JSON.stringify(ordA.slice(0, 3)) === '["Zz Big","Zz Off","Zz Mid"]', JSON.stringify(ordA));
+  check('A Type picked on a row moves it into place at once: Annual Sale (cheapest first), Off-Cycle, Anyday, then the untyped', JSON.stringify(ordA.slice(0, 4)) === '["Zz Big2","Zz Big","Zz Off","Zz Mid"]', JSON.stringify(ordA));
   await page.locator('#pr-done').click(); await page.waitForTimeout(250);
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
@@ -852,10 +865,50 @@ try {
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await page.waitForTimeout(250);
   const ordB = await ordMerch();
-  check('Opened afresh: Annual Sale, Off-Cycle, Anyday, then the untyped with the dearest Monthly Cost first', JSON.stringify(ordB) === '["Zz Big","Zz Off","Zz Mid","Zz Pricey","Zz Cheap"]', JSON.stringify(ordB));
+  check('Opened afresh: Annual Sale, Off-Cycle, Anyday, then the untyped with the dearest Monthly Cost first', JSON.stringify(ordB) === '["Zz Big2","Zz Big","Zz Off","Zz Mid","Zz Pricey","Zz Cheap"]', JSON.stringify(ordB));
+  const dimFlags = await page.locator('#pr-body tr').evaluateAll((trs) => trs.filter((tr) => tr.querySelector('.pr-merchant').value.startsWith('Zz')).map((tr) => tr.querySelector('.pr-merchant').value + ':' + tr.classList.contains('pr-dim')));
+  check('Of the records sharing a Type, the ones that are not the cheapest are greyed (Zz Big); the cheapest, a lone record and the untyped are not', JSON.stringify(dimFlags) === '["Zz Big2:false","Zz Big:true","Zz Off:false","Zz Mid:false","Zz Pricey:false","Zz Cheap:false"]' && (await page.locator('#pr-body tr.pr-dim .pr-in').first().isEnabled()), JSON.stringify(dimFlags));
+  check('The savings figure in the cost cells is italic', (await page.evaluate(() => { const e = document.querySelector('#inv-table .inv-sv'); return e ? getComputedStyle(e).fontStyle : 'none'; })) === 'italic');
   // (tidy up: the extra records go again)
-  for (let k = 0; k < 5; k++) { await page.locator('#pr-body tr').filter({ has: page.locator('input[data-f="merchant"][value^="Zz"]') }).first().locator('.pr-del').click(); await page.waitForTimeout(250); }
+  for (let k = 0; k < 6; k++) { await page.locator('#pr-body tr').filter({ has: page.locator('input[data-f="merchant"][value^="Zz"]') }).first().locator('.pr-del').click(); await page.waitForTimeout(250); }
   await page.locator('#pr-done').click(); await page.waitForTimeout(250);
+  // ── a Payment Stack can be made before a merchant is entered (fields in any order) ──
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const stacksBeforeEarly = turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c;
+  await page.locator('#pr-add').click(); await page.waitForTimeout(400);
+  const nrow = page.locator('#pr-body tr').last();
+  check('+ New Stack is usable on a row with no merchant yet', (await nrow.locator('.pr-stack-btn').isEnabled()) && (await nrow.locator('.pr-stack-btn').textContent()).trim() === '+ New Stack');
+  await nrow.locator('.pr-stack-btn').click();
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(200);
+  check('...and opens the stack window (merchant not entered yet)', (await page.locator('#st-merchant').textContent()).includes('not entered yet'));
+  const ncard = page.locator('.st-card').first();
+  await ncard.locator('.st-name').first().fill('early'); await ncard.locator('.st-name').first().press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.st-card').dataset.draft);
+  await ncard.locator('.st-pct').first().fill('7'); await ncard.locator('.st-pct').first().press('Enter');
+  await page.waitForTimeout(250);
+  await page.locator('#st-done').click(); await page.waitForTimeout(300);
+  const earlyId = turso.db.prepare("SELECT id FROM payment_stacks WHERE merchant = ''").get()?.id;
+  check('The stack is made and picked for the record (kept without a merchant for now)', earlyId != null && turso.db.prepare('SELECT COUNT(*) c FROM price_records WHERE payment_stack_id = ?').get(earlyId).c === 1 && (await nrow.locator('.pr-stack-btn').textContent()).trim() === '7% early');
+  await nrow.locator('[data-f="merchant"]').fill('Zq Shop'); await nrow.locator('[data-f="merchant"]').press('Enter');
+  await page.waitForTimeout(400);
+  check('Entering the merchant afterwards gives the stack that merchant (and the record keeps it)', turso.db.prepare('SELECT merchant m FROM payment_stacks WHERE id = ?').get(earlyId).m === 'Zq Shop' && (await nrow.locator('.pr-stack-btn').textContent()).trim() === '7% early' && turso.db.prepare('SELECT COUNT(*) c FROM price_records WHERE payment_stack_id = ?').get(earlyId).c === 1);
+  await nrow.locator('.pr-del').click(); await page.waitForTimeout(300);
+  await page.evaluate(async (id) => { await fetch('/api/payment-stacks?id=' + id, { method: 'DELETE' }); window._INV_STACKS = window._INV_STACKS.filter((s) => Number(s.id) !== Number(id)); }, earlyId);
+  // a stack started with no merchant, whose record is then deleted, does not linger
+  await page.locator('#pr-add').click(); await page.waitForTimeout(400);
+  const nrow2 = page.locator('#pr-body tr').last();
+  await nrow2.locator('.pr-stack-btn').click();
+  await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  const ncard2 = page.locator('.st-card').first();
+  await ncard2.locator('.st-name').first().fill('orphan'); await ncard2.locator('.st-name').first().press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.st-card').dataset.draft);
+  await page.locator('#st-done').click(); await page.waitForTimeout(300);
+  await nrow2.locator('.pr-del').click(); await page.waitForTimeout(300);
+  await page.locator('#pr-done').click(); await page.waitForTimeout(400);
+  check('A merchant-less stack whose record was deleted is dropped when the window closes', turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c === stacksBeforeEarly, String(turso.db.prepare('SELECT COUNT(*) c FROM payment_stacks').get().c) + ' vs ' + stacksBeforeEarly);
   // ── several blank layers can be added in a row, and filled in any order ──
   await page.locator('#inv-stacks-btn').hover();
   await page.waitForSelector('.st-picker');

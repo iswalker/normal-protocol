@@ -542,6 +542,7 @@
     .ship-ctx-item.ctx-disabled { color: var(--ink-60); cursor: default; pointer-events: none; }
     /* Current selection in the mobile Status menu (see openStageMenu). */
     .ship-ctx-item.ctx-active { color: #3f8f87; font-weight: 600; }
+    .pr-stack-menu .ship-ctx-item.kb-hi { background: var(--cream); color: #3f8f87; }
     .ship-ctx-divider { height: 1px; background: var(--ink-12); margin: 3px 4px; }
     /* "Move/Copy to [month]" — the row is a label plus an inline month picker */
     .ship-ctx-pick {
@@ -680,7 +681,7 @@
     #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
     #inv-table td.inv-maxcost, #inv-table td.inv-offcost { font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; padding-right: 14px; overflow: hidden; }
     /* the savings shown inside the cost cells: small, green, to the left of the cost */
-    #inv-table .inv-sv { margin-right: 6px; font-size: 11px; color: #2f8a5f; }
+    #inv-table .inv-sv { margin-right: 6px; font-size: 11px; font-style: italic; color: #2f8a5f; }
     .inv-card-val.inv-monthly { cursor: pointer; }
     /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
     /* The window never scrolls itself (a scrollbar of its own would take width from content it was sized to fit -- and show a sideways
@@ -775,6 +776,8 @@
     .pr-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-60); font-weight: 600; text-align: left; padding: 4px 5px; position: sticky; top: 0; background: var(--paper, #fff); z-index: 1; }
     .pr-table th.pr-th-r { text-align: right; padding-right: 8px; }
     .pr-table td { padding: 3px 3px; vertical-align: middle; }
+    .pr-table tbody tr.pr-dim td { opacity: .55; transition: opacity .12s; }
+    .pr-table tbody tr.pr-dim:hover td, .pr-table tbody tr.pr-dim:focus-within td { opacity: 1; }
     .pr-in {
       width: 100%; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px;
       font: inherit; font-size: 13px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums;
@@ -13419,8 +13422,7 @@
       btn.querySelector('.pr-stack-val').textContent = text;
       btn.classList.toggle('is-empty', empty);
       btn.classList.toggle('is-new', empty && !has);
-      btn.disabled = !r || !merchKey(r.merchant);
-      btn.title = btn.disabled ? 'Enter a merchant first (stacks belong to a merchant)' : text;
+      btn.title = r && !merchKey(r.merchant) && !s ? 'A stack belongs to the merchant: it is kept for this record until a merchant is entered' : text;
     };
     const recOfRow = (tr) => priceRecords().find((x) => Number(x.id) === Number(tr.dataset.id));
     const paintCalc = (tr) => {
@@ -13435,6 +13437,7 @@
       const u = recUnitPrice(r, meta.bottleSize), m = recMonthlyCost(r, meta);
       tr.querySelector('.pr-unit').textContent = u == null ? '—' : '$' + (u < 1 ? u.toFixed(4) : u.toFixed(3));
       tr.querySelector('.pr-monthly').textContent = m == null ? '—' : fmtUsd(m);
+      paintDim();
     };
     const paintInputs = (tr) => {
       const r = recOfRow(tr); if (!r) return;
@@ -13442,10 +13445,16 @@
       set('price', prFmt.money(r.price)); set('autoship_rate', prFmt.rate(r.autoship_rate)); set('autoship_price', prFmt.money(r.autoship_price));
       set('bottle_size', prFmt.qty(r.bottle_size)); set('pack_count', prFmt.qty(r.pack_count));
     };
-    // Annual Sale first, then Off-Cycle, then Anyday, then those with no Type; within each, the dearest Monthly Cost first (no cost last)
+    // Annual Sale first, then Off-Cycle, then Anyday (each cheapest Monthly Cost first), then those with no Type (dearest first); no cost last
     const TYPE_RANK = { annual_sale: 0, off_cycle_sale: 1, anyday: 2 };
     const sortedRecs = () => recordsOf(meta._id).map((r, i) => ({ r, i, k: TYPE_RANK[r.type] ?? 3, m: recMonthlyCost(r, meta) }))
-      .sort((a, b) => (a.k - b.k) || ((b.m == null ? -1 : b.m) - (a.m == null ? -1 : a.m)) || (a.i - b.i)).map((x) => x.r);
+      .sort((a, b) => (a.k - b.k) || (a.m == null) - (b.m == null) || (a.m == null ? 0 : a.k < 3 ? a.m - b.m : b.m - a.m) || (a.i - b.i)).map((x) => x.r);
+    // a record that is not the cheapest of its Type is greyed a little (still fully usable)
+    const paintDim = () => {
+      const low = {};
+      priceRecords().filter((x) => Number(x.item_id) === Number(meta._id) && x.type).forEach((x) => { const m = recMonthlyCost(x, meta); if (m != null && (low[x.type] == null || m < low[x.type])) low[x.type] = m; });
+      tbody.querySelectorAll('tr[data-id]').forEach((tr) => { const x = recOfRow(tr), m = x && x.type ? recMonthlyCost(x, meta) : null; tr.classList.toggle('pr-dim', m != null && m > low[x.type] + 0.004); });
+    };
     // puts the rows in that order again without redrawing them (a Type was just changed); the focused field keeps its focus
     const resortRows = () => {
       const act = document.activeElement, keep = act && tbody.contains(act) ? act : null;
@@ -13453,6 +13462,7 @@
       let moved = false;
       sortedRecs().forEach((r, i) => { const tr = byId.get(String(r.id)); if (tr && tbody.children[i] !== tr) { tbody.insertBefore(tr, tbody.children[i] || null); moved = true; } });
       if (moved && keep && document.activeElement !== keep) keep.focus();
+      paintDim();
     };
     const renderRows = () => {
       const recs = sortedRecs();
@@ -13503,7 +13513,12 @@
         r.merchant = inp.value.trim(); patch.merchant = r.merchant;
         // a stack belongs to a merchant: moving the record to another one lets go of it
         const st = stackById(r.payment_stack_id);
-        if (st && merchKey(st.merchant) !== merchKey(r.merchant)) { r.payment_stack_id = null; patch.payment_stack_id = null; }
+        if (st && !merchKey(st.merchant) && merchKey(r.merchant)) {
+          // (a stack made before the merchant was entered now belongs to it)
+          st.merchant = r.merchant; window._INV_DIRTY = true;
+          fetch('/api/payment-stacks?id=' + encodeURIComponent(st.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: st.merchant }) }).catch((err) => console.error('Stack merchant save failed:', err));
+        }
+        else if (st && merchKey(st.merchant) !== merchKey(r.merchant)) { r.payment_stack_id = null; patch.payment_stack_id = null; }
         paintStackSelect(tr);
       }
       else {
@@ -13587,13 +13602,16 @@
         openChoiceMenu(typeBtn, [{ value: '', label: 'None' }, ...SUPPLIER_FIELDS.map((f) => ({ value: f.field, label: f.label }))], rec.type || '', (v) => applyType(tr, rec, v));
         return;
       }
-      const r = recOfRow(tr); if (!r) return;
       const stackBtn = e.target.closest('.pr-stack-btn');
+      if (stackBtn && tr.dataset.draft) { try { await ensureRecord(tr); } catch (err) { console.error('Add price record failed:', err); return; } }
+      const r = recOfRow(tr); if (!r) return;
       if (stackBtn) {
         if (stackBtn.disabled) return;
         if (stackBtn.getAttribute('aria-expanded') === 'true') { closeStackMenu(); return; }
         // a stack made here is picked for this record straight away
         const launch = (opts) => openStackModal(r.merchant, stacksChanged, (stackId) => { r.payment_stack_id = stackId; savePatch(r.id, { payment_stack_id: stackId }); }, opts);
+        // (no merchant yet: its own stack is edited straight away, or a new one started)
+        if (!merchKey(r.merchant)) { launch(stackById(r.payment_stack_id) ? { stackId: r.payment_stack_id } : { isNew: true }); return; }
         if (!stacksFor(r.merchant).length) { launch({ isNew: true }); return; }
         openStackMenu(stackBtn, r, {
           // (picking the one already in use lets it go)
@@ -13638,7 +13656,16 @@
       } catch (err) { console.error('Add price record failed:', err); }
       finally { btn.disabled = false; }
     };
-    const close = () => { closeStackMenu(); prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
+    const close = () => {
+      closeStackMenu(); prOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true);
+      // a stack started before any merchant was entered, and used by no record, is dropped
+      const all = stacksAll(), used = new Set(priceRecords().map((x) => Number(x.payment_stack_id)));
+      for (let i = all.length - 1; i >= 0; i--) {
+        if (merchKey(all[i].merchant) || used.has(Number(all[i].id))) continue;
+        const gone = all.splice(i, 1)[0];
+        fetch('/api/payment-stacks?id=' + encodeURIComponent(gone.id), { method: 'DELETE' }).catch((err) => console.error('Stack delete failed:', err));
+      }
+    };
     const onKey = (e) => {
       if (document.getElementById('stack-overlay')?.style.display === 'flex' || document.querySelector('.pr-stack-menu')) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
@@ -13749,7 +13776,31 @@
   let stMenu = null;
   const PENCIL_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/><path d="M9.5 4 12 6.5"/></svg>';
   const stMenuOnDown = (e) => { if (stMenu && !stMenu.contains(e.target) && !e.target.closest('.pr-stack-btn, .pr-type-btn, .st-month-btn')) { if (stMenu._pinned && e.button !== 0) return; closeStackMenu(); } };
-  const stMenuOnKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); closeStackMenu(); } };
+  // Escape closes. Up / Down (and Home / End) move a highlight through the rows, Enter picks the highlighted one (with none highlighted
+  // Enter / Space fall through to the button, which closes the menu again).
+  const stMenuOnKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); closeStackMenu(); return; }
+    if (!stMenu || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const rows = () => [...stMenu.querySelectorAll(':scope > .ship-ctx-item')];
+    const hiOf = (rs) => rs.findIndex((r) => r.classList.contains('kb-hi'));
+    const show = (rs, i) => { rs.forEach((r, k) => r.classList.toggle('kb-hi', k === i)); if (rs[i]) rs[i].scrollIntoView({ block: 'nearest' }); };
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      const rs = rows(); if (!rs.length) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      let i = hiOf(rs);
+      if (e.key === 'Home') i = 0;
+      else if (e.key === 'End') i = rs.length - 1;
+      else if (i < 0) { const a = rs.findIndex((r) => r.classList.contains('ctx-active')); i = a >= 0 ? a : (e.key === 'ArrowDown' ? 0 : rs.length - 1); }
+      else i = (i + (e.key === 'ArrowDown' ? 1 : -1) + rs.length) % rs.length;
+      show(rs, i);
+    } else if (e.key === 'Enter') {
+      const rs = rows(), i = hiOf(rs); if (i < 0) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      const menu = stMenu;
+      rs[i].click();
+      if (stMenu === menu) { const after = rows(); show(after, Math.min(i, after.length - 1)); } // (a tick menu stays open: keep the highlight)
+    }
+  };
   function closeStackMenu() {
     if (stMenu) { stMenu.remove(); stMenu = null; }
     document.removeEventListener('mousedown', stMenuOnDown, true);
@@ -13876,8 +13927,7 @@
   let stOv = null;
   function openStackModal(merchant, onChange, onCreate, opts) {
     opts = opts || {};
-    merchant = String(merchant || '').trim();
-    if (!merchant) return;
+    merchant = String(merchant || '').trim(); // (blank: a stack made before its price record has a merchant)
     if (!stOv) {
       stOv = document.createElement('div');
       stOv.id = 'stack-overlay'; stOv.className = 'scan-overlay'; stOv.style.display = 'none';
@@ -13897,10 +13947,10 @@
         </div>`;
       document.body.appendChild(stOv);
     }
-    stOv.querySelector('#st-merchant').textContent = merchant;
+    stOv.querySelector('#st-merchant').textContent = merchant || '(merchant not entered yet)';
     const list = stOv.querySelector('#st-list');
     const only = { id: opts.stackId || null }; // (the one stack shown; none yet for a new one)
-    const mine = () => (only.id ? stacksFor(merchant).filter((s) => Number(s.id) === Number(only.id)) : []);
+    const mine = () => (only.id ? stacksAll().filter((s) => Number(s.id) === Number(only.id) && (!merchant || merchKey(s.merchant) === merchKey(merchant))) : []);
     // Every layer name used on any stack (any merchant) is offered while typing one, so the same discount is called the same thing
     const fillNames = () => {
       const seen = new Map();
