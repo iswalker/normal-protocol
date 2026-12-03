@@ -2174,6 +2174,11 @@
     #tab-board .board.layout-compact .input-wrap { height: 18px; padding: 0 6px; }
     #tab-board .board.layout-compact .input-wrap input { font-size: 12px; }
     #tab-board .board.layout-compact .input-wrap input[data-field="price"] { width: 3.2ch; }
+    /* a Price taken from a Price Record: locked, looks like a button until clicked */
+    #tab-board .input-wrap.is-linked, #tab-board .input-wrap.is-linked input { cursor: pointer; }
+    #tab-board .input-wrap.is-linked input { caret-color: transparent; user-select: none; }
+    #tab-board .input-wrap.is-linked { background: #eef5f4; border-color: #b9d6d2; }
+    @media (hover: hover) { #tab-board .input-wrap.is-linked:hover { background: #e2efed; border-color: var(--teal); } }
     #tab-board .board.layout-compact .input-wrap input[data-field="qty"]   { width: 2ch; text-align: center; }
     #tab-board .board.layout-compact .card-foot {
       grid-area: foot; justify-self: stretch; justify-content: flex-end;
@@ -3940,6 +3945,7 @@
         autoshipLink: it.autoship_link || '',
         autoshipNextDate: it.autoship_next_date || '',
         autoshipApproved: it.autoship_approved || '',
+        priceRecordId: it.price_record_id == null ? null : Number(it.price_record_id),
       };
     });
     orders.forEach((o) => {
@@ -4220,7 +4226,7 @@
             <label>Price <span class="lbl-sub">/ bottle</span></label>
             <div class="field-row">
               <button type="button" class="price-sign-toggle${Number(c.price) < 0 ? ' is-active' : ''}" data-act="toggle-price-sign" title="Make this a credit/negative amount" aria-label="Toggle negative amount"${dis}>${ICON.minus}</button>
-              <div class="input-wrap"><span class="pfx">$</span><input type="text" inputmode="text" data-field="price" value="${c.price}"${dis}></div>
+              <div class="input-wrap${c.priceRecordId != null && !isGhost ? ' is-linked' : ''}"${c.priceRecordId != null && !isGhost ? ' data-act="unlink-price"' : ''}><span class="pfx">$</span><input type="text" inputmode="text" data-field="price" value="${c.price}"${dis}${c.priceRecordId != null && !isGhost ? ' readonly tabindex="-1"' : ''}></div>
             </div>
           </div>
           <div class="field">
@@ -7153,14 +7159,23 @@
 
   // Shared by the card's "Move to" / "Copy to" order pickers and the month-count
   // hover summary (both describe a month's orders the same way) -- "Name (qty)" for
-  // an empty order, "Name (qty) - $price" once it actually holds something,
+  // an empty order, "Name (qty) | $price" once it actually holds something (the | keeps a negative total readable),
   // matching .ship-total's own live-rendered $ text so this never drifts
   // out of sync with what the shipment's own header already shows.
-  function formatOrderSummary(shipEl) {
+  // withItems (the Move to / Copy to order pickers): "Name (qty) | $price | First, Second, Third..." -- the first three items, so
+  // two orders from the same merchant can be told apart.
+  function formatOrderSummary(shipEl, withItems) {
     const name = (shipEl.querySelector('.ship-name')?.textContent || '').trim() || 'Order';
-    const qty = shipEl.querySelectorAll(':scope .ship-body > .card[data-id]:not(.card--divider)').length;
+    const cards = [...shipEl.querySelectorAll(':scope .ship-body > .card[data-id]:not(.card--divider)')];
+    const qty = cards.length;
     const amt = shipEl.querySelector('.ship-total .amt')?.textContent || '';
-    return qty > 0 ? `${name} (${qty}) - ${amt}` : `${name} (${qty})`;
+    if (!qty) return `${name} (${qty})`;
+    let out = `${name} (${qty}) | ${amt}`;
+    if (withItems) {
+      const names = cards.map((c) => (STATE.cardData[c.dataset.id]?.name || '').trim()).filter(Boolean);
+      if (names.length) out += ' | ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '...' : '');
+    }
+    return out;
   }
 
   // Reads a shipment's own live-rendered $ total (the same text
@@ -7548,6 +7563,27 @@
   // An empty field has no text to toggle, so it flips the already-committed
   // value directly instead (prepending "-" to "" would still evalExpr to 0,
   // silently swallowing the toggle).
+  function unlinkPrice(cardEl) {
+    const id = cardEl && cardEl.dataset.id, c = id && STATE.cardData[id];
+    if (!c || c.priceRecordId == null) return;
+    c.priceRecordId = null;
+    const wrap = cardEl.querySelector('.input-wrap.is-linked');
+    if (wrap) { wrap.classList.remove('is-linked'); wrap.removeAttribute('data-act'); wrap.removeAttribute('title'); }
+    const inp = cardEl.querySelector('input[data-field="price"]');
+    if (inp) { inp.readOnly = false; inp.removeAttribute('tabindex'); inp.removeAttribute('title'); }
+    persistSoon();
+  }
+  // the record's details are read when the pointer arrives (the price records may load after the board); a record that has been
+  // deleted since lets the Price go
+  board.addEventListener('pointerover', (e) => {
+    const wrap = e.target.closest && e.target.closest('.input-wrap.is-linked');
+    if (!wrap || wrap.title) return;
+    const c = STATE.cardData[wrap.closest('.card')?.dataset.id];
+    if (!c || c.priceRecordId == null) return;
+    const tip = window.InventoryWriter?.priceRecordTip?.(c.priceRecordId);
+    if (tip === null) { unlinkPrice(wrap.closest('.card')); return; }
+    if (tip) wrap.title = tip;
+  });
   function togglePriceSign(inp) {
     const raw = inp.value.trim();
     if (raw === '') {
@@ -8149,6 +8185,7 @@
       autoship_link: domAutoshipLink !== null ? (domAutoshipLink || null) : (c.autoshipLink || null),
       autoship_next_date: domAutoshipNext !== null ? (domAutoshipNext || null) : (c.autoshipNextDate || null),
       autoship_approved: c.autoshipApproved || null,
+      price_record_id: c.priceRecordId == null ? null : Number(c.priceRecordId),
     });
   }
   function toApi() {
@@ -8216,7 +8253,7 @@
       key: ['order_item_id'], id: (r) => r.order_item_id,
       cols: {
         order_id: 't', month: 't', year: 'i', block_position: 'i', item_position: 'i', supplement: 't', price_per_bottle: 'f', order_qty_bottles: 'f',
-        include_in_total: 'b', notes: 't', untracked: 'b', recur: 'i', recur_source: 't', autoship_link: 't', autoship_next_date: 't', autoship_approved: 't',
+        include_in_total: 'b', notes: 't', untracked: 'b', recur: 'i', recur_source: 't', autoship_link: 't', autoship_next_date: 't', autoship_approved: 't', price_record_id: 'i',
       },
     },
   };
@@ -9200,7 +9237,16 @@
       e.preventDefault();
       const cardEl = act.closest('.card');
       const inp = cardEl.querySelector('input[data-field="price"]');
-      if (inp) togglePriceSign(inp);
+      if (inp) { unlinkPrice(cardEl); togglePriceSign(inp); }
+      return;
+    }
+    // A Price defaulted from a Price Record is locked; clicking it lets go of the record and makes it an ordinary editable number.
+    if (a === 'unlink-price') {
+      e.preventDefault();
+      const cardEl = act.closest('.card');
+      unlinkPrice(cardEl);
+      const inp = cardEl && cardEl.querySelector('input[data-field="price"]');
+      if (inp) { inp.focus(); inp.select(); }
       return;
     }
     if (a === 'open-card-menu') {
@@ -9234,8 +9280,10 @@
       const shipName = (STATE.shipmentData[shipEl.dataset.id]?.name || '').trim();
       showItemPicker(act, (id) => {
         // the price starts as the item's price-record subtotal when that record is from this order's merchant (see defaultItemPrice)
-        const d = window.InventoryWriter?.defaultItemPrice?.(STATE.cardData[id]?.name, shipName);
-        if (d != null && d > 0 && STATE.cardData[id]) STATE.cardData[id].price = d;
+        // (and only from a record usable in this month: one whose Payment Stack is limited to other months is passed over)
+        const monthName = act.closest('.month')?.querySelector('.mname')?.textContent.trim() || '';
+        const d = window.InventoryWriter?.defaultItemRecord?.(STATE.cardData[id]?.name, shipName, monthName);
+        if (d && d.price > 0 && STATE.cardData[id]) { STATE.cardData[id].price = d.price; STATE.cardData[id].priceRecordId = Number(d.rec.id); } // (locked until clicked: see unlink-price)
         const c = el(cardHTML(id)); body.prepend(c); finishAdd(c);
       }, shipName || null);
       return;
@@ -10905,7 +10953,7 @@
       row.className = 'ship-ctx-pick';
       const cap = document.createElement('span'); cap.textContent = caption;
       const sel = document.createElement('select');
-      sel.innerHTML = '<option value="">Order</option><option value="new">New Order</option>' + ships.map((s, i) => `<option value="${i}">${esc(formatOrderSummary(s))}</option>`).join('');
+      sel.innerHTML = '<option value="">Order</option><option value="new">New Order</option>' + ships.map((s, i) => `<option value="${i}">${esc(formatOrderSummary(s, true))}</option>`).join('');
       ['mousedown', 'click'].forEach((t) => sel.addEventListener(t, (ev) => ev.stopPropagation()));
       sel.addEventListener('change', () => {
         const target = sel.value === 'new' ? 'new' : ships[Number(sel.value)];
@@ -11172,7 +11220,7 @@
         cap.textContent = caption;
         const sel = document.createElement('select');
         sel.innerHTML = '<option value="">Order</option><option value="new">New Order</option>' + ships.map((s, i) =>
-          `<option value="${i}">${esc(formatOrderSummary(s))}</option>`).join('');
+          `<option value="${i}">${esc(formatOrderSummary(s, true))}</option>`).join('');
         ['mousedown', 'click'].forEach((t) => sel.addEventListener(t, (ev) => ev.stopPropagation()));
         sel.addEventListener('change', () => {
           const target = sel.value === 'new' ? 'new' : ships[Number(sel.value)];
@@ -11348,7 +11396,7 @@
       const cap = document.createElement('span');
       cap.textContent = 'Merge into';
       const sel = document.createElement('select');
-      sel.innerHTML = '<option value="">Order</option>' + ships.map((s, i) => `<option value="${i}">${esc(formatOrderSummary(s))}</option>`).join('');
+      sel.innerHTML = '<option value="">Order</option>' + ships.map((s, i) => `<option value="${i}">${esc(formatOrderSummary(s, true))}</option>`).join('');
       ['mousedown', 'click'].forEach((t) => sel.addEventListener(t, (ev) => ev.stopPropagation()));
       sel.addEventListener('change', () => {
         const target = ships[Number(sel.value)];
@@ -12446,7 +12494,7 @@
     if (!Array.isArray(items) && pre) items = await getJson('/api/inventory-items'); // the prefetch failed -- one retry
     try { if (Array.isArray(items) && items.length > 0) buildMapsFromItems(items); } catch {}
     // the price records (a failed read leaves whatever was loaded before; Inventory works without them)
-    try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) window._INV_PRICE_RECORDS = prices; } catch {}
+    try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) { window._INV_PRICE_RECORDS = prices; window._INV_PRICES_LOADED = true; } } catch {}
     try { const stacks = await ((pre && pre.stacks) || getJson('/api/payment-stacks')); if (Array.isArray(stacks)) window._INV_STACKS = stacks; } catch {}
     try { window._INV_APPLY_RECORD_BS?.(); } catch {} // (an item with a price record in use takes its Bottle Size from it)
     await fetchLogAndApply(logP);
@@ -13739,9 +13787,21 @@
   // What a NEW item on the board starts with as its Price / bottle: the SUBTOTAL of the price record the item is costed from
   // (its lowest price less the subtotal layers of its Payment Stack, not the post-subtotal ones), per bottle of the pack --
   // but only when that record's merchant is the order the item is being added to. null = no default (leave it blank).
-  function defaultItemPrice(itemName, orderName) {
+  // A record can be used in a month unless its Payment Stack is limited to certain months (Black Friday, Prime Day, February...) that
+  // do not include it. (No month given = no restriction applies.)
+  const recAvailableIn = (r, monthName) => {
+    if (!monthName) return true;
+    const ms = (stackById(r.payment_stack_id) || {}).months || [];
+    return !ms.length || ms.some((m) => merchKey(m) === merchKey(monthName));
+  };
+  // The record a new item starts from (and its price): among the records usable in that month (see recAvailableIn), the typed ones if
+  // there are any (else all), those of the order's merchant, the cheapest. null = none (leave the Price blank).
+  function defaultItemRecord(itemName, orderName, monthName) {
     const meta = (window._INV_ITEM_MAP || {})[merchKey(itemName)];
-    const cands = costRecords(meta).filter((r) => merchKey(r.merchant) && merchKey(r.merchant) === merchKey(orderName) && recBestPrice(r) != null);
+    if (!meta || meta._id == null) return null;
+    const usable = recordsOf(meta._id).filter((r) => recAvailableIn(r, monthName));
+    const typed = usable.filter((r) => r.type);
+    const cands = (typed.length ? typed : usable).filter((r) => merchKey(r.merchant) && merchKey(r.merchant) === merchKey(orderName) && recBestPrice(r) != null);
     const rec = cands.sort((a, b) => recBestPrice(a) - recBestPrice(b))[0];
     if (!rec) return null;
     const base = recBestPrice(rec);
@@ -13749,9 +13809,26 @@
     const s = stackById(rec.payment_stack_id);
     const sub = s ? stackSubtotal(base, stackView(s, rec.brand)) : base;
     const pack = Number(rec.pack_count) > 0 ? Number(rec.pack_count) : 1;
-    return Math.round((sub / pack) * 100) / 100;
+    return { rec, price: Math.round((sub / pack) * 100) / 100 };
   }
-  if (window.InventoryWriter) window.InventoryWriter.defaultItemPrice = defaultItemPrice; // (the board asks for it when an item is added)
+  function defaultItemPrice(itemName, orderName, monthName) { const d = defaultItemRecord(itemName, orderName, monthName); return d ? d.price : null; }
+  // What the board shows over a Price it defaulted from a record: the record's details. null = that record no longer exists,
+  // undefined = the price records have not been read yet.
+  function priceRecordTip(id) {
+    const rec = priceRecords().find((r) => Number(r.id) === Number(id));
+    if (!rec) return window._INV_PRICES_LOADED ? null : undefined;
+    const tl = (SUPPLIER_FIELDS.find((f) => f.field === rec.type) || {}).label;
+    const parts = [rec.merchant || 'Price record'];
+    if (rec.brand) parts.push(rec.brand);
+    if (tl) parts.push(tl);
+    if (rec.price > 0) parts.push('price ' + fmtUsd(rec.price));
+    if (rec.autoship_price > 0) parts.push('autoship ' + fmtUsd(rec.autoship_price));
+    const st = stackById(rec.payment_stack_id), sv = stackView(st, rec.brand);
+    if (sv && stackText(sv)) parts.push('after ' + stackText(sv));
+    if (st && (st.months || []).length) parts.push('only in ' + st.months.join(', '));
+    return 'Price from this Price Record: ' + parts.join(' \u00b7 ') + ' \u2014 click to unlink it and type your own price';
+  }
+  if (window.InventoryWriter) { window.InventoryWriter.defaultItemPrice = defaultItemPrice; window.InventoryWriter.defaultItemRecord = defaultItemRecord; window.InventoryWriter.priceRecordTip = priceRecordTip; } // (the board asks for these when an item is added)
   // what the record really costs: its lowest price, less its Payment Stack (if it has one)
   function recNetPrice(r) {
     const b = recBestPrice(r);

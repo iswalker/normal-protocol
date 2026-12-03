@@ -54,6 +54,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 4. Table interaction: `attachEditHandlers`, `startEdit/startMetaEdit/startSupplierEdit/startNameEdit`, `refreshRow`, sorting `orderInvRows` (cost desc, then A–Z) + `queueInvSort`, hover overlays `initInvHover`, `applyFilters`, delete flow, `showInventory`, barcode scanner, New Item dialog.
 
 ## Data model (pricing)
+- Board cards: `order_items.price_record_id` = the Price Record a new item's Price was defaulted from (`defaultItemRecord`: only records usable in the order's month — a stack limited to other months is skipped); the board locks that Price (`.is-linked`, `unlink-price` click lets go).
 - `price_records`: item_id, brand, merchant, price, autoship_rate/price (linked %↔$), bottle_size, pack_count, `type` (annual_sale|off_cycle_sale|anyday|''), `payment_stack_id`.
 - Cost math: best = min(price, autoship_price); net = best × (1 − Σ ticked layer %) × (1 − Σ unticked layer %) (unticked are parallel on the subtotal); unit = net ÷ (bottle_size × pack); monthly = unit × dose × 30.
   Item **Optimal Cost = cheapest typed record** (all records if none typed); **Off-Cycle Cost = cheapest record of Type Off-Cycle** (blank if none); **Max Cost = dearest typed** (shown only if higher). Savings are shown *inside* the cells (no Sale Savings column): Off-Cycle cell = Off-Cycle − Max; Optimal cell = Optimal − Off-Cycle, else Optimal − Max, else nothing (see optimalSavings / offSavings / costHtml).

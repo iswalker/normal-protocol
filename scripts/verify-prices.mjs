@@ -141,6 +141,7 @@ const call = async (mod, method, qs, body) => {
 const ROUTES = {
   '/api/inventory-items': inventoryItems, '/api/price-records': priceRecords, '/api/payment-stacks': paymentStacks, '/api/stack-layers': stackLayers, '/api/meta': meta,
 };
+const orderWrites = []; // (the bodies of what the board saved to /api/orders)
 let layerDelayMs = 0; // (a test can slow the saving of stack layers down, to see the spinner)
 const server = createServer(async (req, res) => {
   try {
@@ -148,6 +149,7 @@ const server = createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
     const buf = Buffer.concat(chunks);
     const json = (obj) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    if (url.pathname === '/api/orders' && req.method !== 'GET') orderWrites.push(buf.toString());
     if (url.pathname === '/api/orders') return json(req.method === 'GET' ? ORDERS : { ok: true, updated_at: 'p', prev_updated_at: 'p' });
     if (url.pathname === '/api/inventory') return json(req.method === 'GET' ? [] : { ok: true });
     if (url.pathname === '/api/board-settings') return json({ pinnedMerchants: [], dismissedWarnings: [], merchantShorthand: [] });
@@ -534,6 +536,42 @@ try {
   await page.waitForTimeout(1500);
   check('With no stack it is the lowest price per bottle (autoship $240 / 3 = 80)', (await addItem('o2', 'Omega 3')) === '80');
   check('An item with no price record in use starts blank (as before)', (await addItem('o2', 'Filler')) === '');
+  // ── the price is locked to the record it came from (details on hover); clicking it lets go; and a record whose stack is limited to other months is passed over ──
+  const o2Month = await page.evaluate(() => document.querySelector('.shipment[data-id="o2"]').closest('.month').querySelector('.mname').textContent.trim());
+  const lastCard = (s) => page.locator('.shipment[data-id="' + s + '"] .card[data-id]').first();
+  const lk = lastCard('o2');
+  check('A price defaulted from a record is locked: read-only, in a button-like wrapper', (await lk.locator('.input-wrap.is-linked').count()) === 1 && (await lk.locator('input[data-field="price"]').evaluate((e) => e.readOnly)) && (await lk.locator('.input-wrap.is-linked').evaluate((e) => getComputedStyle(e).cursor)) === 'pointer');
+  await lk.locator('.input-wrap.is-linked').hover(); await page.waitForTimeout(250);
+  const lkTip = await lk.locator('.input-wrap.is-linked').getAttribute('title');
+  check('...hovering it shows the Price Record that was used (merchant, price, autoship)', !!lkTip && lkTip.includes('Amazon') && lkTip.includes('price $300.00') && lkTip.includes('autoship $240.00'), String(lkTip));
+  await page.waitForTimeout(900);
+  check('...the link is saved with the item (price_record_id in what the board saves)', orderWrites.some((b) => b.includes('"price_record_id":' + amzRec.id)));
+  const lk2 = page.locator('.shipment[data-id="o2"] .input-wrap.is-linked').first();
+  const lkId = await lk2.evaluate((e) => e.closest('.card').dataset.id);
+  await lk2.click(); await page.waitForTimeout(200);
+  const lkCard = page.locator('.card[data-id="' + lkId + '"]');
+  check('Clicking the locked price unlinks it: editable now, focused, tooltip gone', (await lkCard.locator('.input-wrap.is-linked').count()) === 0 && !(await lkCard.locator('input[data-field="price"]').evaluate((e) => e.readOnly)) && (await lkCard.locator('input[data-field="price"]').evaluate((e) => document.activeElement === e)));
+  await lkCard.locator('input[data-field="price"]').fill('12'); await page.keyboard.press('Tab'); await page.waitForTimeout(900);
+  check('...and it takes any number, saved without the link', (await lkCard.locator('input[data-field="price"]').inputValue()) === '12' && orderWrites.some((b) => b.includes('"price_per_bottle":12,') && b.includes('"price_record_id":null')));
+  // month limits: the Amazon record ($240 autoship, 50% layer = $40 a bottle) only in Black Friday; another Amazon record at $50 a bottle has no limit
+  const mstk = await call(paymentStacks, 'Post', '', { merchant: 'Amazon', months: ['Black Friday'], layers: [{ name: 'half', percent: 50, affects_subtotal: 1 }] });
+  await call(priceRecords, 'Patch', 'id=' + amzRec.id, { payment_stack_id: mstk.body.id });
+  const anyRec = await call(priceRecords, 'Post', '', { item_id: itemId, merchant: 'Amazon', price: 150, pack_count: 3 });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.shipment[data-id="o2"] .card[data-id="i2"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1500);
+  check('A record whose Payment Stack is limited to other months is not used: added in ' + o2Month + ', the unrestricted $50 record is (not the $40 Black Friday one)', (await addItem('o2', 'Omega 3')) === '50');
+  await call(paymentStacks, 'Patch', 'id=' + mstk.body.id, { months: [o2Month] });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.shipment[data-id="o2"] .card[data-id="i2"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1500);
+  check('...but with the stack limited to this month, the cheaper $40 record is the one', (await addItem('o2', 'Omega 3')) === '40');
+  // (put it back as it was)
+  await call(priceRecords, 'Delete', 'id=' + anyRec.body.id);
+  await call(paymentStacks, 'Delete', 'id=' + mstk.body.id);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.shipment[data-id="o2"] .card[data-id="i2"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1500);
   // ── the Monthly Cost totals in the Inventory header: Optimal (not Separate Budget) and Household (Separate Budget) ──
   const zn = (await call(inventoryItems, 'Post', '', { name: 'Zinc', bottle_size: 60, daily_dose: 1, separate_budget: 1 }), (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Zinc'));
   const znRec = await call(priceRecords, 'Post', '', { item_id: zn.id, merchant: 'Zed', price: 30, bottle_size: 60 });
@@ -902,6 +940,7 @@ try {
   const nrow2 = page.locator('#pr-body tr').last();
   await nrow2.locator('.pr-stack-btn').click();
   await page.waitForSelector('#stack-overlay', { state: 'visible' });
+  await page.waitForTimeout(300);
   const ncard2 = page.locator('.st-card').first();
   await ncard2.locator('.st-name').first().fill('orphan'); await ncard2.locator('.st-name').first().press('Enter');
   await page.waitForFunction(() => !document.querySelector('.st-card').dataset.draft);

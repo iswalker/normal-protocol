@@ -1557,13 +1557,15 @@ try {
     check('...and it is saved: the order is deleted, the items point at the target, the notes are combined', !model.orders.some((o) => o.order_id === 'o_m1') && model.items.filter((x) => x.order_id === 'o_m2').length === 3 && model.orders.find((o) => o.order_id === 'o_m2').notes === 'note B | note A', JSON.stringify({ o: model.orders.map((o) => o.order_id + ':' + o.notes) }));
     // a source with no notes leaves the target's alone; a target with no notes takes the source's
     await openMenu('o_m3');
-    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: (await mp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).textContent.match(/Beta Co \(\d+\) - \$[\d.,]+/)[0])) });
+    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: (await mp.evaluate(() => [...[...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).querySelectorAll('option')].find((o) => /^Beta Co \(\d+\) \| /.test(o.textContent)).textContent)) });
     await mp.waitForTimeout(900);
     nt = await notesOf('o_m2');
     check('Merge into: a source without notes leaves the target\'s notes as they are (no stray separator)', nt.dom === 'note B | note A' && (await cardsOf('o_m2')).length === 4, JSON.stringify(nt));
     await openMenu('o_d2');
     const dRow = await mp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)));
-    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: await mp.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).textContent.match(/Delta Co \(\d+\) - \$[\d.,]+/)[0]) });
+    { const labels = await mp.evaluate(() => [...[...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).querySelectorAll('option')].map((o) => o.textContent));
+      check('The order pickers read "Name (qty) | $total | first three items" (| not -; ... when there are more)', labels.some((l) => /^\w[\w ]* \(\d+\) \| -?\$[\d.,]+ \| [^|]+$/.test(l)) && labels.every((l) => !/ - \$/.test(l)), JSON.stringify(labels)); }
+    await mp.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Merge into' }).locator('select').selectOption({ label: await mp.evaluate(() => [...[...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => /Merge into/.test(r.textContent)).querySelectorAll('option')].find((o) => /^Delta Co \(\d+\) \| /.test(o.textContent)).textContent) });
     await mp.waitForTimeout(900);
     nt = await notesOf('o_d1');
     check('Merge into: a target without notes (here: the source has none either) stays clean; Delta keeps its own', nt.dom === 'note D' && (await cardsOf('o_d1')).join() === 'mi_d1,mi_d2', JSON.stringify(nt));

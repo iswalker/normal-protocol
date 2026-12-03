@@ -106,6 +106,8 @@ async function ensureSchema(env) {
     // reset logic to keep in sync anywhere.
     "ALTER TABLE orders ADD COLUMN autoship_approved TEXT",
     "ALTER TABLE order_items ADD COLUMN autoship_approved TEXT",
+    // the Price Record a new item's Price was defaulted from (the board locks that Price until the link is clicked away)
+    "ALTER TABLE order_items ADD COLUMN price_record_id INTEGER",
     // "Launch Preemptively": this shipment is really placed in the PREVIOUS
     // month though it's tracked in this one. Tri-state: NULL = automatic (on
     // exactly when the shipment's own autoship date falls before its month --
@@ -153,7 +155,7 @@ export async function onRequestGet({ env }) {
       exec(
         `SELECT order_item_id, order_id, month, year, block_position, item_position, supplement,
                 price_per_bottle, order_qty_bottles, include_in_total, notes, untracked,
-                recur, recur_source, autoship_link, autoship_next_date, autoship_approved
+                recur, recur_source, autoship_link, autoship_next_date, autoship_approved, price_record_id
          FROM order_items ORDER BY block_position, item_position`
       ),
     ]);
@@ -185,6 +187,7 @@ export async function onRequestGet({ env }) {
       autoship_link: it.autoship_link || null,
       autoship_next_date: it.autoship_next_date || null,
       autoship_approved: it.autoship_approved || null,
+      price_record_id: it.price_record_id == null ? null : num(it.price_record_id),
     }));
     return Response.json({ months, orders, items });
   } catch (e) {
@@ -223,13 +226,13 @@ export async function onRequestPut({ request, env }) {
       `INSERT INTO order_items
          (order_item_id, order_id, month, year, block_position, item_position, supplement,
           price_per_bottle, order_qty_bottles, include_in_total, notes, untracked,
-          recur, recur_source, autoship_link, autoship_next_date, autoship_approved)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          recur, recur_source, autoship_link, autoship_next_date, autoship_approved, price_record_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [T(it.order_item_id), T(it.order_id), T(it.month), I(it.year), I(it.block_position), I(it.item_position),
        T(it.supplement), F(it.price_per_bottle), F(it.order_qty_bottles), I(it.include_in_total ? 1 : 0),
        T(it.notes), I(it.untracked ? 1 : 0),
        it.recur ? I(it.recur) : { type: "null" }, it.recur_source ? T(it.recur_source) : { type: "null" },
-       T(it.autoship_link), T(it.autoship_next_date), T(it.autoship_approved)]
+       T(it.autoship_link), T(it.autoship_next_date), T(it.autoship_approved), it.price_record_id == null ? { type: "null" } : I(it.price_record_id)]
     ));
   }
 
@@ -256,7 +259,7 @@ const TABLES = {
     cols: {
       order_id: T, month: T, year: I, block_position: I, item_position: I, supplement: T,
       price_per_bottle: F, order_qty_bottles: F, include_in_total: I, notes: T, untracked: I,
-      recur: I, recur_source: T, autoship_link: T, autoship_next_date: T, autoship_approved: T,
+      recur: I, recur_source: T, autoship_link: T, autoship_next_date: T, autoship_approved: T, price_record_id: I,
     },
   },
 };

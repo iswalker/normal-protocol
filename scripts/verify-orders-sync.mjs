@@ -73,6 +73,13 @@ check('an item edited elsewhere is not rewritten by an unrelated save', after.i2
 check('…nor are the other columns of the very item being saved', after.i1.notes === 'phone note too' && after.i1.price_per_bottle === 11.5);
 check('…nor an order edited elsewhere', q("SELECT status FROM orders WHERE order_id = 'o2'")[0].status === 'Ordered');
 
+// ── the Price Record an item's price came from ──
+r = await patch({ items: { set: [{ key: { order_item_id: 'i1' }, cols: { price_record_id: 7 } }] } });
+const gp = await (await onRequestGet({ env })).json();
+check('the price_record_id of an item is saved with a PATCH and read back (null where there is none)', r.status === 200 && gp.items.find((x) => x.order_item_id === 'i1').price_record_id === 7 && gp.items.find((x) => x.order_item_id === 'i2').price_record_id === null, JSON.stringify(gp.items.map((x) => x.price_record_id)));
+r = await patch({ items: { set: [{ key: { order_item_id: 'i1' }, cols: { price_record_id: null } }] } });
+check('...and cleared again', (await (await onRequestGet({ env })).json()).items.find((x) => x.order_item_id === 'i1').price_record_id === null);
+
 // ── add, move, delete ──
 r = await patch({
   orders: { add: [{ order_id: 'o3', month: 'Jun', year: 2027, merchant: 'New Co', position: 1, status: 'Staged', notes: '', autoship_link: null, autoship_next_date: null, autoship_approved: null, preemptive: null }], set: [{ key: { order_id: 'o1' }, cols: { merchant: 'Blue Sky Vitamin', preemptive: 1 } }] },
