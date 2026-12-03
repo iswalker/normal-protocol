@@ -89,6 +89,9 @@ async function ensureSchema(env) {
     "ALTER TABLE order_items ADD COLUMN autoship_next_date TEXT",
     "ALTER TABLE orders ADD COLUMN autoship_link TEXT",
     "ALTER TABLE orders ADD COLUMN autoship_next_date TEXT",
+    // how many months between autoship shipments (blank = every month)
+    "ALTER TABLE order_items ADD COLUMN autoship_every INTEGER",
+    "ALTER TABLE orders ADD COLUMN autoship_every INTEGER",
     // Orders/items used to be matched to their month by NAME ALONE ("Jun"),
     // ambiguous once two different calendar years' "Jun" coexist on the
     // board (the forward-fill window and recurring projections both
@@ -151,11 +154,11 @@ export async function onRequestGet({ env }) {
     await ensureSchema(env);
     const results = await pipeline(env, [
       exec("SELECT month, year, position, notes FROM order_months ORDER BY position"),
-      exec("SELECT order_id, month, year, merchant, position, status, notes, autoship_link, autoship_next_date, autoship_approved, preemptive, ynab_txn_id, ynab_txn FROM orders ORDER BY position"),
+      exec("SELECT order_id, month, year, merchant, position, status, notes, autoship_link, autoship_next_date, autoship_approved, autoship_every, preemptive, ynab_txn_id, ynab_txn FROM orders ORDER BY position"),
       exec(
         `SELECT order_item_id, order_id, month, year, block_position, item_position, supplement,
                 price_per_bottle, order_qty_bottles, include_in_total, notes, untracked,
-                recur, recur_source, autoship_link, autoship_next_date, autoship_approved, price_record_id
+                recur, recur_source, autoship_link, autoship_next_date, autoship_approved, price_record_id, autoship_every
          FROM order_items ORDER BY block_position, item_position`
       ),
     ]);
@@ -168,6 +171,7 @@ export async function onRequestGet({ env }) {
       autoship_link: o.autoship_link || null,
       autoship_next_date: o.autoship_next_date || null,
       autoship_approved: o.autoship_approved || null,
+      autoship_every: o.autoship_every ? num(o.autoship_every) : null,
       preemptive: o.preemptive == null ? null : num(o.preemptive),
       ynab_txn_id: o.ynab_txn_id || null,
       ynab_txn: o.ynab_txn || null,
@@ -188,6 +192,7 @@ export async function onRequestGet({ env }) {
       autoship_next_date: it.autoship_next_date || null,
       autoship_approved: it.autoship_approved || null,
       price_record_id: it.price_record_id == null ? null : num(it.price_record_id),
+      autoship_every: it.autoship_every ? num(it.autoship_every) : null,
     }));
     return Response.json({ months, orders, items });
   } catch (e) {
@@ -217,8 +222,8 @@ export async function onRequestPut({ request, env }) {
   }
   for (const o of orders) {
     reqs.push(exec(
-      "INSERT INTO orders (order_id, month, year, merchant, position, status, notes, autoship_link, autoship_next_date, autoship_approved, preemptive, ynab_txn_id, ynab_txn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [T(o.order_id), T(o.month), I(o.year), T(o.merchant), I(o.position), T(o.status), T(o.notes), T(o.autoship_link), T(o.autoship_next_date), T(o.autoship_approved), I(o.preemptive), T(o.ynab_txn_id), T(o.ynab_txn)]
+      "INSERT INTO orders (order_id, month, year, merchant, position, status, notes, autoship_link, autoship_next_date, autoship_approved, autoship_every, preemptive, ynab_txn_id, ynab_txn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [T(o.order_id), T(o.month), I(o.year), T(o.merchant), I(o.position), T(o.status), T(o.notes), T(o.autoship_link), T(o.autoship_next_date), T(o.autoship_approved), I(o.autoship_every), I(o.preemptive), T(o.ynab_txn_id), T(o.ynab_txn)]
     ));
   }
   for (const it of items) {
@@ -226,13 +231,13 @@ export async function onRequestPut({ request, env }) {
       `INSERT INTO order_items
          (order_item_id, order_id, month, year, block_position, item_position, supplement,
           price_per_bottle, order_qty_bottles, include_in_total, notes, untracked,
-          recur, recur_source, autoship_link, autoship_next_date, autoship_approved, price_record_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          recur, recur_source, autoship_link, autoship_next_date, autoship_approved, price_record_id, autoship_every)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [T(it.order_item_id), T(it.order_id), T(it.month), I(it.year), I(it.block_position), I(it.item_position),
        T(it.supplement), F(it.price_per_bottle), F(it.order_qty_bottles), I(it.include_in_total ? 1 : 0),
        T(it.notes), I(it.untracked ? 1 : 0),
        it.recur ? I(it.recur) : { type: "null" }, it.recur_source ? T(it.recur_source) : { type: "null" },
-       T(it.autoship_link), T(it.autoship_next_date), T(it.autoship_approved), it.price_record_id == null ? { type: "null" } : I(it.price_record_id)]
+       T(it.autoship_link), T(it.autoship_next_date), T(it.autoship_approved), it.price_record_id == null ? { type: "null" } : I(it.price_record_id), I(it.autoship_every)]
     ));
   }
 
@@ -252,14 +257,14 @@ const TABLES = {
   months: { table: "order_months", key: { month: T, year: I }, cols: { position: I, notes: T } },
   orders: {
     table: "orders", key: { order_id: T },
-    cols: { month: T, year: I, merchant: T, position: I, status: T, notes: T, autoship_link: T, autoship_next_date: T, autoship_approved: T, preemptive: I, ynab_txn_id: T, ynab_txn: T },
+    cols: { month: T, year: I, merchant: T, position: I, status: T, notes: T, autoship_link: T, autoship_next_date: T, autoship_approved: T, autoship_every: I, preemptive: I, ynab_txn_id: T, ynab_txn: T },
   },
   items: {
     table: "order_items", key: { order_item_id: T },
     cols: {
       order_id: T, month: T, year: I, block_position: I, item_position: I, supplement: T,
       price_per_bottle: F, order_qty_bottles: F, include_in_total: I, notes: T, untracked: I,
-      recur: I, recur_source: T, autoship_link: T, autoship_next_date: T, autoship_approved: T, price_record_id: I,
+      recur: I, recur_source: T, autoship_link: T, autoship_next_date: T, autoship_approved: T, price_record_id: I, autoship_every: I,
     },
   },
 };

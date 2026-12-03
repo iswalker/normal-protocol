@@ -80,6 +80,14 @@ check('the price_record_id of an item is saved with a PATCH and read back (null 
 r = await patch({ items: { set: [{ key: { order_item_id: 'i1' }, cols: { price_record_id: null } }] } });
 check('...and cleared again', (await (await onRequestGet({ env })).json()).items.find((x) => x.order_item_id === 'i1').price_record_id === null);
 
+// ── how many months between autoship shipments ──
+r = await patch({ items: { set: [{ key: { order_item_id: 'i1' }, cols: { autoship_every: 12 } }] }, orders: { set: [{ key: { order_id: 'o1' }, cols: { autoship_every: 3 } }] } });
+const ge = await (await onRequestGet({ env })).json();
+check('autoship_every is saved for an item and an order and read back (null where unset)', r.status === 200 && ge.items.find((x) => x.order_item_id === 'i1').autoship_every === 12 && ge.items.find((x) => x.order_item_id === 'i2').autoship_every === null && ge.orders.find((x) => x.order_id === 'o1').autoship_every === 3, JSON.stringify([ge.items.map((x) => x.autoship_every), ge.orders.map((x) => x.autoship_every)]));
+r = await patch({ items: { set: [{ key: { order_item_id: 'i1' }, cols: { autoship_every: null } }] }, orders: { set: [{ key: { order_id: 'o1' }, cols: { autoship_every: null } }] } });
+const ge2 = await (await onRequestGet({ env })).json();
+check('...and cleared again', ge2.items.find((x) => x.order_item_id === 'i1').autoship_every === null && ge2.orders.find((x) => x.order_id === 'o1').autoship_every === null);
+
 // ── add, move, delete ──
 r = await patch({
   orders: { add: [{ order_id: 'o3', month: 'Jun', year: 2027, merchant: 'New Co', position: 1, status: 'Staged', notes: '', autoship_link: null, autoship_next_date: null, autoship_approved: null, preemptive: null }], set: [{ key: { order_id: 'o1' }, cols: { merchant: 'Blue Sky Vitamin', preemptive: 1 } }] },

@@ -61,6 +61,8 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 - `payment_stacks`: merchant (name link), `month` (comma list: Black Friday, Prime Day, month names); layers: name, percent, affects_subtotal, sort_order, excluded_brands (Brand names the layer skips; `price_records.brand` is the match).
 - Item fields overridden from records: bottle size (cheapest record), Annual Sale/Off-Cycle/Anyday merchant (by Type; hand-keyed value kept as `own*`).
 
+- Autoship interval: `orders.autoship_every` / `order_items.autoship_every` (months between shipments; NULL = 1) = `autoshipEvery` on STATE. Later instances/ghosts project the date with `autoshipProject(base, every, offset)` (no date when the offset isn't a whole number of intervals); entered in the Autoship modal's "Repeats Every (months)" (`#autoship-every`).
+
 ## Performance notes (don't regress)
 - Big board + Inventory open: per-frame cost is browser paint/compositing, not JS. Table hover is drawn by moving overlays (`initInvHover`); table cells only clip where text can overflow; columns are `%` shares.
 - Never loop `document.querySelectorAll('[data-key=…]')` per item — use `cellIndex()`; batch with `refreshAllPriceCells`.

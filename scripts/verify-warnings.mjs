@@ -860,6 +860,32 @@ try {
     puts[puts.length - 1]?.items.find((i) => i.order_item_id === 'oi_overdue')?.autoship_approved == null,
     JSON.stringify(puts[puts.length - 1]?.items.find((i) => i.order_item_id === 'oi_overdue')));
 
+  // ── Autoship "Repeats Every (months)": blank = 1, stored only when above 1 ──
+  const farItem = () => puts[puts.length - 1]?.items.find((i) => i.order_item_id === 'oi_far');
+  await page.evaluate(({ d }) => window.InventoryWriter.openAutoshipModal({ id: 'oi_far', name: 'Far Date', link: '', nextDate: d, approved: false }), { d: D_FAR });
+  check('modal: the Repeats Every field starts blank (every month)', (await page.locator('#autoship-every').inputValue()) === '');
+  await page.locator('#autoship-every').fill('12');
+  await page.locator('#autoship-every').press('Enter');
+  await page.waitForTimeout(700);
+  check('modal: 12 is saved as autoship_every on the item', farItem()?.autoship_every === 12, JSON.stringify(farItem()));
+  await page.evaluate(({ d }) => window.InventoryWriter.openAutoshipModal({ id: 'oi_far', name: 'Far Date', link: '', nextDate: d, every: 12, approved: false }), { d: D_FAR });
+  await page.waitForTimeout(100);
+  await page.locator('#autoship-every').fill('');
+  await page.locator('#autoship-save-btn').click();
+  await page.waitForTimeout(700);
+  check('modal: clearing it goes back to every month (nothing stored)', farItem()?.autoship_every == null, JSON.stringify(farItem()));
+
+  // a yearly autoship: the monthly ghosts of a recurring item show no ship date until a year on
+  const ghostDates = () => page.evaluate(() => [...document.querySelectorAll('.card[data-ghost-of="oi_ghosty"]')].map((c) => { const e = c.querySelector('.autoship-date, .autoship-date-badge'); return e && getComputedStyle(e).display !== 'none' ? e.textContent.trim() : ''; }));
+  const gdMonthly = await ghostDates();
+  await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_ghosty', '', d, undefined, 12), D_ALPHA);
+  await page.waitForTimeout(200);
+  const gdYearly = await ghostDates();
+  console.log('ghost dates monthly vs yearly:', JSON.stringify(gdMonthly), JSON.stringify(gdYearly));
+  check('every 12: the next-month ghost no longer shows an autoship date (every month does)', gdMonthly.length > 0 && gdMonthly[0] !== '' && gdYearly[0] === '', JSON.stringify([gdMonthly, gdYearly]));
+  await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_ghosty', '', d, undefined, 1), D_ALPHA);
+  await page.waitForTimeout(200);
+
   // ── editing the date alone drops the approval ──
   await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_approved', '', d), iso(plusDays(3)));
   await page.waitForTimeout(200);

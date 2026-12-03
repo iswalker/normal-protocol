@@ -3973,6 +3973,7 @@
         autoshipLink: it.autoship_link || '',
         autoshipNextDate: it.autoship_next_date || '',
         autoshipApproved: it.autoship_approved || '',
+        autoshipEvery: it.autoship_every ? Number(it.autoship_every) : null,
         priceRecordId: it.price_record_id == null ? null : Number(it.price_record_id),
       };
     });
@@ -3982,6 +3983,7 @@
         name: o.merchant || 'Order', notes: o.notes || '',
         autoshipLink: o.autoship_link || '', autoshipNextDate: o.autoship_next_date || '',
         autoshipApproved: o.autoship_approved || '',
+        autoshipEvery: o.autoship_every ? Number(o.autoship_every) : null,
         // null = automatic (see isShipPreemptive); true/false = forced by the user
         preemptive: o.preemptive == null ? null : !!Number(o.preemptive),
         // the YNAB transaction that advanced this order to Entered ('n/a' = stepped back by hand, never re-match)
@@ -4424,6 +4426,15 @@
     nd.setMonth(nd.getMonth() + n);
     return nd;
   }
+  // Autoship repeats every N months (blank = every month). A later instance of the
+  // series, `offset` months after the one the date was set on, only ships when that
+  // offset is a whole number of intervals -- otherwise it has no date of its own.
+  function autoshipStep(d) { const n = Math.round(Number(d && d.autoshipEvery)); return n > 1 ? n : 1; }
+  function autoshipProject(base, every, offset) {
+    const n = Math.round(Number(every)) > 1 ? Math.round(Number(every)) : 1;
+    if (!(offset > 0)) return base;
+    return offset % n ? null : addMonthsToDate(base, offset);
+  }
   function toISODate(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
@@ -4587,7 +4598,7 @@
         const { monthIdx: ghostMi } = findCardLocation(cardEl.dataset.id);
         const { monthIdx: rootMi } = findCardLocation(c.ghostOf);
         const offset = (ghostMi >= 0 && rootMi >= 0) ? monthShift(rootMi, ghostMi) : 0;
-        autoshipDate = offset > 0 ? addMonthsToDate(baseDate, offset) : baseDate;
+        autoshipDate = autoshipProject(baseDate, rootData.autoshipEvery, offset);
       } else {
         autoshipDate = baseDate;
       }
@@ -4898,7 +4909,8 @@
       if (!c.ghostOf) return true;
       const { monthIdx: gMi } = findCardLocation(cardEl.dataset.id);
       const { monthIdx: rMi } = findCardLocation(c.ghostOf);
-      return (gMi >= 0 && rMi >= 0 && gMi > rMi ? addMonthsToDate(base, monthShift(rMi, gMi)) : base) < start;
+      const shown = gMi >= 0 && rMi >= 0 && gMi > rMi ? autoshipProject(base, root.autoshipEvery, monthShift(rMi, gMi)) : base;
+      return !!shown && shown < start;
     });
   }
   // The automatic answer is a walk over the order's items, and a refresh asks
@@ -7146,7 +7158,7 @@
   // unrelated shipment that coincidentally shares a name. A shipment with
   // no recurring items in it has no "future instances" at all -- nothing
   // to push to, same restriction the rename propagation already has.
-  function propagateShipmentAutoship(shipEl, link, nextDate) {
+  function propagateShipmentAutoship(shipEl, link, nextDate, every) {
     const rootIds = new Set();
     shipEl.querySelectorAll(':scope .ship-body > .card[data-id]').forEach((cardEl) => {
       const c = STATE.cardData[cardEl.dataset.id];
@@ -7174,9 +7186,11 @@
       if (memberMonthIdx <= srcMonthIdx) return; // only future instances, never past ones
       touchedShipIds.add(memberShipEl.dataset.id);
       const offset = monthShift(srcMonthIdx, memberMonthIdx);
-      const projectedDate = baseDate ? toISODate(addMonthsToDate(baseDate, offset)) : '';
+      const projected = baseDate ? autoshipProject(baseDate, every, offset) : null;
+      const projectedDate = projected ? toISODate(projected) : '';
       const sd = STATE.shipmentData[memberShipEl.dataset.id] || (STATE.shipmentData[memberShipEl.dataset.id] = {});
       sd.autoshipLink = link;
+      sd.autoshipEvery = every > 1 ? every : null;
       sd.autoshipNextDate = projectedDate;
       sd.autoshipApproved = ''; // a projected future date never inherits an approval
       memberShipEl.dataset.autoshipLink = link || '';
@@ -7953,13 +7967,15 @@
         // edited AFTER instances already exist; this covers the other
         // direction, a brand new instance appearing after the date was set).
         const srcShipData = srcShipId ? STATE.shipmentData[srcShipId] : null;
-        const projectedDate = srcShipData?.autoshipNextDate
-          ? toISODate(addMonthsToDate(SB.parseDate(srcShipData.autoshipNextDate), monthShift(srcMi, tMi)))
-          : '';
+        const projectedAt = srcShipData?.autoshipNextDate
+          ? autoshipProject(SB.parseDate(srcShipData.autoshipNextDate), srcShipData.autoshipEvery, monthShift(srcMi, tMi))
+          : null;
+        const projectedDate = projectedAt ? toISODate(projectedAt) : '';
         STATE.shipmentData[tShipId] = {
           name: srcShipName, notes: '',
           autoshipLink: srcShipData?.autoshipLink || '',
           autoshipNextDate: projectedDate,
+          autoshipEvery: srcShipData?.autoshipEvery || null,
         };
         tMonth.blocks.push({ type: 'shipment', id: tShipId, cards: [] });
         if (tMonthEl) {
@@ -8045,7 +8061,7 @@
         includeInMonthTotal: src.includeInMonthTotal !== false,
         notes: '', untracked: !!src.untracked,
         dose: src.dose, amount: src.amount, bottleSize: src.bottleSize, loggedOn: src.loggedOn,
-        autoshipLink: src.autoshipLink || '', autoshipNextDate: src.autoshipNextDate || '',
+        autoshipLink: src.autoshipLink || '', autoshipNextDate: src.autoshipNextDate || '', autoshipEvery: src.autoshipEvery || null,
         ghostOf: sourceId, recur: N,
       };
 
@@ -8125,8 +8141,10 @@
     if (SERIES_END_RE.test(src.notes || '') && !SERIES_END_RE.test(STATE.cardData[firstId].notes || '')) {
       STATE.cardData[firstId].notes = (src.notes.match(SERIES_END_RE)[0].replace(/[.\s\u00a0]+$/, '')) + (STATE.cardData[firstId].notes ? '.  ' + STATE.cardData[firstId].notes : '');
     }
+    STATE.cardData[firstId].autoshipEvery = src.autoshipEvery || null;
     if (sourceMi >= 0 && firstMi > sourceMi && src.autoshipNextDate) {
-      STATE.cardData[firstId].autoshipNextDate = toISODate(addMonthsToDate(SB.parseDate(src.autoshipNextDate), monthShift(sourceMi, firstMi)));
+      const shifted = autoshipProject(SB.parseDate(src.autoshipNextDate), src.autoshipEvery, monthShift(sourceMi, firstMi));
+      if (shifted) STATE.cardData[firstId].autoshipNextDate = toISODate(shifted);
     }
 
     // Promote: clear ghostOf on the new root...
@@ -8257,6 +8275,7 @@
       autoship_link: domAutoshipLink !== null ? (domAutoshipLink || null) : (c.autoshipLink || null),
       autoship_next_date: domAutoshipNext !== null ? (domAutoshipNext || null) : (c.autoshipNextDate || null),
       autoship_approved: c.autoshipApproved || null,
+      autoship_every: c.autoshipEvery > 1 ? Number(c.autoshipEvery) : null,
       price_record_id: c.priceRecordId == null ? null : Number(c.priceRecordId),
     });
   }
@@ -8291,6 +8310,7 @@
             autoship_link: domAutoshipLink !== null ? (domAutoshipLink || null) : (s.autoshipLink || null),
             autoship_next_date: domAutoshipNext !== null ? (domAutoshipNext || null) : (s.autoshipNextDate || null),
             autoship_approved: s.autoshipApproved || null,
+            autoship_every: s.autoshipEvery > 1 ? Number(s.autoshipEvery) : null,
             preemptive: typeof s.preemptive === 'boolean' ? (s.preemptive ? 1 : 0) : null,
             ynab_txn_id: s.ynabTxnId || null,
             ynab_txn: s.ynabTxn ? JSON.stringify(s.ynabTxn) : null,
@@ -8319,13 +8339,13 @@
     months: { key: ['month', 'year'], cols: { position: 'i', notes: 't' }, id: (r) => r.month + '|' + (r.year == null ? '' : r.year) },
     orders: {
       key: ['order_id'], id: (r) => r.order_id,
-      cols: { month: 't', year: 'i', merchant: 't', position: 'i', status: 't', notes: 't', autoship_link: 't', autoship_next_date: 't', autoship_approved: 't', preemptive: 'i', ynab_txn_id: 't', ynab_txn: 't' },
+      cols: { month: 't', year: 'i', merchant: 't', position: 'i', status: 't', notes: 't', autoship_link: 't', autoship_next_date: 't', autoship_approved: 't', autoship_every: 'i', preemptive: 'i', ynab_txn_id: 't', ynab_txn: 't' },
     },
     items: {
       key: ['order_item_id'], id: (r) => r.order_item_id,
       cols: {
         order_id: 't', month: 't', year: 'i', block_position: 'i', item_position: 'i', supplement: 't', price_per_bottle: 'f', order_qty_bottles: 'f',
-        include_in_total: 'b', notes: 't', untracked: 'b', recur: 'i', recur_source: 't', autoship_link: 't', autoship_next_date: 't', autoship_approved: 't', price_record_id: 'i',
+        include_in_total: 'b', notes: 't', untracked: 'b', recur: 'i', recur_source: 't', autoship_link: 't', autoship_next_date: 't', autoship_approved: 't', price_record_id: 'i', autoship_every: 'i',
       },
     },
   };
@@ -11370,6 +11390,7 @@
             name: cData.name,
             link: cData.autoshipLink || '',
             nextDate: cData.autoshipNextDate || '',
+            every: cData.autoshipEvery || '',
             approved: isAutoshipApproved(cData),
           })
         ));
@@ -11510,6 +11531,7 @@
           name: sData.name,
           link: sData.autoshipLink || '',
           nextDate: sData.autoshipNextDate || '',
+          every: sData.autoshipEvery || '',
           approved: isAutoshipApproved(sData),
           kind: 'ship',
         })
@@ -11813,12 +11835,13 @@
     // card id it was opened with -- STATE/persist live here). Returns
     // false if the card no longer exists (e.g. deleted while the modal was
     // open) so the caller can surface that instead of silently no-op'ing.
-    saveCardAutoship(id, link, nextDate, approved) {
+    saveCardAutoship(id, link, nextDate, approved, every) {
       const c = STATE.cardData[id];
       if (!c) return false;
       const prevDate = c.autoshipNextDate || '';
       c.autoshipLink = link;
       c.autoshipNextDate = nextDate;
+      c.autoshipEvery = nextDate && every > 1 ? every : null; // blank / 1 = every month
       // `approved` omitted = leave the approval alone (it lapses on its own
       // if the date changed -- see isAutoshipApproved); explicit true/false is
       // the Autoship modal's checkbox.
@@ -11842,17 +11865,18 @@
     // ghost card does, this pushes the (monthly-projected) date out to
     // every later instance of the same recurring series right now -- see
     // propagateShipmentAutoship.
-    saveShipAutoship(id, link, nextDate, approved) {
+    saveShipAutoship(id, link, nextDate, approved, every) {
       const s = STATE.shipmentData[id];
       if (!s) return false;
       s.autoshipLink = link;
       s.autoshipNextDate = nextDate;
+      s.autoshipEvery = nextDate && every > 1 ? every : null;
       if (approved !== undefined || !nextDate) s.autoshipApproved = approved && nextDate ? nextDate : '';
       const shipEl = board.querySelector(`.shipment[data-id="${id}"]`);
       if (shipEl) {
         shipEl.dataset.autoshipLink = link || '';
         shipEl.dataset.autoshipNext = nextDate || '';
-        propagateShipmentAutoship(shipEl, link, nextDate);
+        propagateShipmentAutoship(shipEl, link, nextDate, s.autoshipEvery || 1);
       }
       recalcAll();
       persist();
@@ -12775,6 +12799,10 @@
             <svg class="autoship-date-cal-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5 1.5v2.5M11 1.5v2.5"/></svg>
           </button>
         </div>
+        <div class="snm-field full">
+          <label for="autoship-every">Repeats Every (months) — leave blank for every month</label>
+          <input id="autoship-every" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="1">
+        </div>
         <label class="autoship-approve-row" id="autoship-approve-row">
           <input type="checkbox" id="autoship-approved">
           <span>Approved for this ship date</span>
@@ -12834,13 +12862,14 @@
       },
     });
   });
-  function openAutoshipModal({ id, name, link, nextDate, kind, approved } = {}) {
+  function openAutoshipModal({ id, name, link, nextDate, kind, approved, every } = {}) {
     if (!id) return;
     _autoshipCardId = id;
     _autoshipKind = kind === 'ship' ? 'ship' : 'card';
     document.getElementById('autoship-item-name').textContent = name || '';
     document.getElementById('autoship-link').value = link || '';
     setDateTrigger(nextDate || '');
+    document.getElementById('autoship-every').value = every > 1 ? String(every) : '';
     approvedEl.checked = !!approved && !!nextDate;
     syncApproveRow();
     document.getElementById('autoship-clear-btn').style.display = link ? '' : 'none';
@@ -12868,17 +12897,19 @@
     e.preventDefault();
     document.getElementById('autoship-save-btn').click();
   });
-  function saveAutoship(id, link, nextDate, approved) {
+  function saveAutoship(id, link, nextDate, approved, every) {
     return _autoshipKind === 'ship'
-      ? window.SupplementBoard?.saveShipAutoship(id, link, nextDate, approved)
-      : window.SupplementBoard?.saveCardAutoship(id, link, nextDate, approved);
+      ? window.SupplementBoard?.saveShipAutoship(id, link, nextDate, approved, every)
+      : window.SupplementBoard?.saveCardAutoship(id, link, nextDate, approved, every);
   }
   document.getElementById('autoship-save-btn').addEventListener('click', () => {
     if (!_autoshipCardId) return;
     const statusEl = document.getElementById('autoship-status-msg');
     const link = document.getElementById('autoship-link').value.trim();
     const nextDate = dateTriggerEl.dataset.value || '';
-    const ok = saveAutoship(_autoshipCardId, link, nextDate, approvedEl.checked);
+    const everyRaw = Math.round(Number(document.getElementById('autoship-every').value));
+    const every = everyRaw > 1 ? Math.min(everyRaw, 60) : 1;
+    const ok = saveAutoship(_autoshipCardId, link, nextDate, approvedEl.checked, every);
     if (ok === false) { statusEl.textContent = `Save failed — ${_autoshipKind === 'ship' ? 'shipment' : 'card'} not found, try refreshing.`; return; }
     closeAutoshipModal();
   });
