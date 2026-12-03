@@ -529,12 +529,18 @@
       background: white; border: 1.5px solid var(--ink-12);
       border-radius: 9px; box-shadow: 0 6px 20px rgba(23,26,28,0.14);
       padding: 4px; min-width: 190px;
+      /* Never wider than the screen, whatever is inside it (and in force from
+         the first frame -- a mobile browser can permanently widen its layout
+         viewport for an element that is wider than the device even briefly,
+         see positionPortalPopover). */
+      max-width: calc(100vw - 16px); box-sizing: border-box;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
     }
     .ship-ctx-item {
       padding: 5px 11px; border-radius: 6px; cursor: pointer;
       color: var(--ink); transition: background 0.1s, color 0.1s;
+      overflow-wrap: anywhere; /* a long unbroken name wraps inside the menu instead of spilling out of it */
     }
     @media (hover: hover) { .ship-ctx-item:hover { background: var(--cream); color: #3f8f87; } }
     /* Delete -- the one destructive item, red instead of the usual teal. */
@@ -554,11 +560,18 @@
     .ship-ctx-pick > span { white-space: nowrap; }
     .ship-ctx-pick select {
       margin-left: auto; appearance: none;
+      /* A fixed width, not the browser's default of "as wide as the longest
+         option": the order pickers list items by name, so that made a single
+         row (and the whole menu with it) wider than a phone. The control only
+         ever shows its placeholder ("Month"/"Order") -- picking an option
+         acts and closes the menu -- and the dropdown list itself is the
+         browser's own, which sizes to its options. */
+      width: 130px; flex: none;
       background: var(--cream) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 8l3-3.5' fill='none' stroke='%2351606a' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 6px center;
       background-size: 11px 11px;
       border: 1.5px solid var(--ink-12); border-radius: 6px;
       padding: 3px 21px 3px 8px; font-family: inherit; font-size: 12px;
-      color: var(--ink); cursor: pointer; min-width: 74px;
+      color: var(--ink); cursor: pointer; min-width: 74px; max-width: 100%;
     }
     @media (hover: hover) { .ship-ctx-pick select:hover { border-color: var(--teal); } }
     .ship-ctx-pick select:focus { outline: none; border-color: var(--teal); }
@@ -1102,7 +1115,7 @@
       position: fixed; z-index: 9999;
       background: #fff; border: 1.5px solid var(--ink-12);
       border-radius: 9px; box-shadow: 0 6px 20px rgba(23,26,28,0.14);
-      padding: 8px; width: 224px; box-sizing: border-box;
+      padding: 8px; width: 224px; max-width: calc(100vw - 16px); box-sizing: border-box;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px; color: var(--ink);
     }
@@ -1830,6 +1843,7 @@
       --ip-reorder: #3f8f87; --ip-reorder-tint: #eaf6f4;
       --ip-mono: 'IBM Plex Mono', ui-monospace, monospace;
     }
+    .inv-picker { max-width: calc(100vw - 16px); } /* (never wider than the screen -- the JS sizes it from the width below) */
     .inv-picker:not(.scan-item-picker) { width: 360px; } /* (the picker's JS sizes it from this, see positionPortalPopover) */
     .inv-picker-search {
       width: 100%; border: 0; border-bottom: 1px solid var(--line); outline: none;
@@ -10754,7 +10768,16 @@
         menu.style.visibility = '';
         return;
       }
-      if (r.right > window.innerWidth - 8) menu.style.left = (e.clientX - r.width) + 'px';
+      // Horizontal: flip to the pointer's left if it would run past the right
+      // edge, then clamp into the screen either way (the flip alone put a menu
+      // wider than the space to the pointer's left at a negative x).
+      {
+        const vw = document.documentElement.clientWidth || window.innerWidth;
+        let left = e.clientX;
+        if (left + r.width > vw - 8) left = e.clientX - r.width;
+        left = Math.max(8, Math.min(left, vw - r.width - 8));
+        menu.style.left = left + 'px';
+      }
       // Vertical: shift up if it would run past the bottom, same as before,
       // but also clamp the result so a menu taller than the viewport (or
       // one opened near the very top) never ends up with its top above 0 --
