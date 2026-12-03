@@ -252,12 +252,14 @@ try {
   check('Monthly Cost shows the cost of the record in use, and its hover text says which record', (await rowText('inv-monthly')).trim() === '$18.42' && (await tip()).startsWith('iHerb') && (await tip()).includes('autoship $92.10'), (await rowText('inv-monthly')) + ' | ' + (await tip()));
   await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
+  // (Price Records are kept in Type order, so a row is found by its Merchant)
+  const rowOf = async (m) => { const i = await page.locator('#pr-body tr .pr-merchant').evaluateAll((is, m) => is.findIndex((x) => x.value === m), m); return page.locator('#pr-body tr').nth(i); };
   // Type decides what is used: the cheapest typed record gives Monthly Cost, the dearest the Max Cost (only when it is more)
   check('Untyped records fall back to all of them: Monthly Cost is the cheapest ($18.42 iHerb), and there is no Max Cost yet', (await rowText('inv-monthly')).trim() === '$18.42' && (await page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost').textContent()).trim() === '');
-  await page.locator('#pr-body tr').first().locator('.pr-type-btn').click();
+  await (await rowOf('iHerb')).locator('.pr-type-btn').click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Annual Sale' }).click();
   await page.waitForTimeout(250);
-  await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
+  await (await rowOf('Amazon')).locator('.pr-type-btn').click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Off-Cycle' }).click();
   await page.waitForTimeout(350);
   const maxCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-maxcost .inv-cv'), offCell = page.locator('#inv-body tr[data-key="omega 3"] .inv-offcost .inv-cv'), optSv = page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly .inv-sv'), offSv = page.locator('#inv-body tr[data-key="omega 3"] .inv-offcost .inv-sv');
@@ -293,20 +295,20 @@ try {
   const maxNow = (await maxCell.textContent()).trim();
   check('With a dearer Anyday record: Max Cost rises above Off-Cycle, Off-Cycle Cost ($30.00) shows Off-Cycle - Max inside it, Optimal still shows Optimal - Off-Cycle (-$11.58)', maxNow !== '$30.00' && (await offCell.textContent()).trim() === '$30.00' && (await offSv.textContent()).trim() === '-$' + (parseFloat(maxNow.replace('$', '')) - 30).toFixed(2) && (await optSv.textContent()).trim() === '-$11.58', maxNow + ' | ' + (await offSv.count() ? await offSv.textContent() : '-'));
   // no Off-Cycle record: its cell is blank, and Optimal shows Optimal - Max
-  await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
+  await (await rowOf('Amazon')).locator('.pr-type-btn').click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'None' }).click();
   await page.waitForTimeout(350);
   check('Without an Off-Cycle record its cell is blank (no figure, no saving) and Optimal shows Optimal - Max instead', (await offCell.textContent()).trim() === '' && (await offSv.count()) === 0 && (await optSv.textContent()).trim() === '-$' + (parseFloat((await maxCell.textContent()).replace('$', '')) - 18.42).toFixed(2), (await optSv.count() ? await optSv.textContent() : '-'));
   // nothing but one typed record: no Max, so no saving anywhere
-  await page.locator('#pr-body tr').nth(2).locator('.pr-type-btn').click();
+  await (await rowOf('Walmart')).locator('.pr-type-btn').click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'None' }).click();
   await page.waitForTimeout(350);
   check('With no Max Cost (only one typed record) there is no saving shown at all', (await optSv.count()) === 0 && (await offSv.count()) === 0 && (await maxCell.textContent()).trim() === '');
   // put the original Amazon Off-Cycle type back for the checks that follow
-  await page.locator('#pr-body tr').nth(1).locator('.pr-type-btn').click();
+  await (await rowOf('Amazon')).locator('.pr-type-btn').click();
   await page.locator('.pr-stack-menu .ship-ctx-item', { hasText: 'Off-Cycle' }).click();
   await page.waitForTimeout(350);
-  await page.locator('#pr-body tr').nth(2).locator('.pr-del').click();
+  await (await rowOf('Walmart')).locator('.pr-del').click();
   await page.waitForTimeout(250);
   check('The header gains a Max total beside Optimal: the dearest where there is one ($30.00; Household unaffected)', (await page.locator('#inv-cost-max').textContent()) === '$30.00' && (await page.evaluate(() => [...document.querySelectorAll('.inv-metric-sub')].map((e) => e.textContent).join())) === 'Optimal,Max,Household', await page.locator('#inv-cost-max').textContent());
   // Enter inside a field only leaves it; Enter with nothing focused is Done
@@ -821,6 +823,39 @@ try {
   check('Removing the excluded brand (its x) brings the layer back for it: both $24.00 again', (await page.locator('.st-chip').count()) === 0 && (await mon('magnesium').textContent()).trim() === '$24.00' && (await mon('zinc').textContent()).trim() === '$24.00');
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
+  // ── Price Records are listed Annual Sale, then Off-Cycle, then Anyday, then untyped (dearest Monthly Cost first) ──
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const addRec = async (merchant, price, typeWord) => {
+    await page.locator('#pr-add').click(); await page.waitForTimeout(400);
+    const tr = page.locator('#pr-body tr').last();
+    await tr.locator('.pr-merchant').fill(merchant); await tr.locator('.pr-merchant').press('Enter');
+    await tr.locator('[data-f="price"]').fill(String(price)); await tr.locator('[data-f="price"]').press('Enter');
+    await page.waitForTimeout(250);
+    if (typeWord) { await tr.locator('.pr-type-btn').focus(); await page.keyboard.type(typeWord); await page.waitForTimeout(300); }
+  };
+  await addRec('Zz Cheap', 5, '');
+  await addRec('Zz Mid', 12, 'Any');
+  await addRec('Zz Big', 40, 'Ann');
+  await addRec('Zz Off', 9, 'Off');
+  await addRec('Zz Pricey', 90, '');
+  const ordMerch = async () => (await page.locator('#pr-body tr .pr-merchant').evaluateAll((is) => is.map((i) => i.value))).filter((m) => m.startsWith('Zz'));
+  const ordA = await ordMerch();
+  check('A Type picked on a row moves it into place at once: Annual Sale, Off-Cycle, Anyday, then the untyped', JSON.stringify(ordA.slice(0, 3)) === '["Zz Big","Zz Off","Zz Mid"]', JSON.stringify(ordA));
+  await page.locator('#pr-done').click(); await page.waitForTimeout(250);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await openInv();
+  await mon('zinc').click();
+  await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(250);
+  const ordB = await ordMerch();
+  check('Opened afresh: Annual Sale, Off-Cycle, Anyday, then the untyped with the dearest Monthly Cost first', JSON.stringify(ordB) === '["Zz Big","Zz Off","Zz Mid","Zz Pricey","Zz Cheap"]', JSON.stringify(ordB));
+  // (tidy up: the extra records go again)
+  for (let k = 0; k < 5; k++) { await page.locator('#pr-body tr').filter({ has: page.locator('input[data-f="merchant"][value^="Zz"]') }).first().locator('.pr-del').click(); await page.waitForTimeout(250); }
+  await page.locator('#pr-done').click(); await page.waitForTimeout(250);
   // ── several blank layers can be added in a row, and filled in any order ──
   await page.locator('#inv-stacks-btn').hover();
   await page.waitForSelector('.st-picker');

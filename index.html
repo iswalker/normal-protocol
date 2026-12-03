@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -13442,8 +13442,20 @@
       set('price', prFmt.money(r.price)); set('autoship_rate', prFmt.rate(r.autoship_rate)); set('autoship_price', prFmt.money(r.autoship_price));
       set('bottle_size', prFmt.qty(r.bottle_size)); set('pack_count', prFmt.qty(r.pack_count));
     };
+    // Annual Sale first, then Off-Cycle, then Anyday, then those with no Type; within each, the dearest Monthly Cost first (no cost last)
+    const TYPE_RANK = { annual_sale: 0, off_cycle_sale: 1, anyday: 2 };
+    const sortedRecs = () => recordsOf(meta._id).map((r, i) => ({ r, i, k: TYPE_RANK[r.type] ?? 3, m: recMonthlyCost(r, meta) }))
+      .sort((a, b) => (a.k - b.k) || ((b.m == null ? -1 : b.m) - (a.m == null ? -1 : a.m)) || (a.i - b.i)).map((x) => x.r);
+    // puts the rows in that order again without redrawing them (a Type was just changed); the focused field keeps its focus
+    const resortRows = () => {
+      const act = document.activeElement, keep = act && tbody.contains(act) ? act : null;
+      const byId = new Map([...tbody.querySelectorAll('tr[data-id]')].map((tr) => [String(tr.dataset.id), tr]));
+      let moved = false;
+      sortedRecs().forEach((r, i) => { const tr = byId.get(String(r.id)); if (tr && tbody.children[i] !== tr) { tbody.insertBefore(tr, tbody.children[i] || null); moved = true; } });
+      if (moved && keep && document.activeElement !== keep) keep.focus();
+    };
     const renderRows = () => {
-      const recs = recordsOf(meta._id);
+      const recs = sortedRecs();
       tbody.innerHTML = (recs.length ? recs : [draftRec()]).map(rowHtml).join('');
       tbody.querySelectorAll('tr').forEach((tr) => { paintCalc(tr); paintStackSelect(tr); paintTypeBtn(tr); });
       emptyEl.style.display = 'none';
@@ -13519,7 +13531,7 @@
     };
     // What picking a Type / a Payment Stack does (from the menu, or by typing -- see onkeydown)
     const applyType = (tr, rec, v) => {
-      rec.type = v; paintTypeBtn(tr);
+      rec.type = v; paintTypeBtn(tr); resortRows();
       syncBottleSize(key);
       refreshPriceCells(key); window._INV_DIRTY = true; // (the Inventory columns follow; the board re-reads on close)
       savePatch(rec.id, { type: v });
