@@ -541,9 +541,13 @@ try {
   const lastCard = (s) => page.locator('.shipment[data-id="' + s + '"] .card[data-id]').first();
   const lk = lastCard('o2');
   check('A price defaulted from a record is locked: read-only, in a button-like wrapper', (await lk.locator('.input-wrap.is-linked').count()) === 1 && (await lk.locator('input[data-field="price"]').evaluate((e) => e.readOnly)) && (await lk.locator('.input-wrap.is-linked').evaluate((e) => getComputedStyle(e).cursor)) === 'pointer');
-  await lk.locator('.input-wrap.is-linked').hover(); await page.waitForTimeout(250);
-  const lkTip = await lk.locator('.input-wrap.is-linked').getAttribute('title');
-  check('...hovering it shows the Price Record that was used (merchant, price, autoship)', !!lkTip && lkTip.includes('Amazon') && lkTip.includes('price $300.00') && lkTip.includes('autoship $240.00'), String(lkTip));
+  await lk.locator('.input-wrap.is-linked').hover(); await page.waitForSelector('.price-tip', { timeout: 3000 });
+  const lkTip = await page.locator('.price-tip').innerText();
+  const tipBox = await page.locator('.price-tip').evaluate((e) => ({ fs: parseFloat(getComputedStyle(e).fontSize), r: e.getBoundingClientRect().toJSON(), w: innerWidth, h: innerHeight }));
+  check('Hovering it opens a custom popover (not the native tooltip) with the Price Record used: merchant, price, autoship', lkTip.includes('Amazon') && /Price\s+\$300\.00/.test(lkTip) && /Autoship\s+\$240\.00/.test(lkTip) && (await lk.locator('.input-wrap.is-linked').getAttribute('title')) === null, lkTip);
+  check('...in a readable size (13px or more) and fully on screen', tipBox.fs >= 13 && tipBox.r.left >= 0 && tipBox.r.right <= tipBox.w && tipBox.r.top >= 0 && tipBox.r.bottom <= tipBox.h, JSON.stringify(tipBox));
+  await page.mouse.move(5, 5); await page.waitForTimeout(250);
+  check('...and it goes when the pointer leaves', (await page.locator('.price-tip').count()) === 0);
   await page.waitForTimeout(900);
   check('...the link is saved with the item (price_record_id in what the board saves)', orderWrites.some((b) => b.includes('"price_record_id":' + amzRec.id)));
   const lk2 = page.locator('.shipment[data-id="o2"] .input-wrap.is-linked').first();
@@ -566,6 +570,15 @@ try {
   await page.waitForSelector('.shipment[data-id="o2"] .card[data-id="i2"]', { state: 'attached', timeout: 15000 });
   await page.waitForTimeout(1500);
   check('...but with the stack limited to this month, the cheaper $40 record is the one', (await addItem('o2', 'Omega 3')) === '40');
+  // a card copied to another month is a new item: its price is worked out again for that month (the $40 record is limited to ${o2Month}...)
+  const srcCard = page.locator('.shipment[data-id="o2"] .card[data-id]').first();
+  const srcId = await srcCard.evaluate((e) => e.dataset.id);
+  await srcCard.locator('[data-act="open-card-menu"]').click();
+  await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Copy to Next Month' }).click();
+  await page.waitForTimeout(600);
+  const copies = await page.evaluate(({ srcId, m }) => [...document.querySelectorAll('.card[data-id]')].filter((c) => c.dataset.id !== srcId && c.querySelector('.card-name')?.textContent.trim() === 'Omega 3' && c.closest('.month').querySelector('.mname').textContent.trim() !== m).map((c) => ({ p: c.querySelector('input[data-field="price"]').value, linked: !!c.querySelector('.input-wrap.is-linked') })), { srcId, m: o2Month });
+  check('A card copied to another month gets the price record that applies THERE ($50 unrestricted, not the $40 one limited to ' + o2Month + '), linked', copies.length >= 1 && copies.some((c) => c.p === '50' && c.linked), JSON.stringify(copies));
+  check('...and the original keeps its own', (await page.locator('.card[data-id="' + srcId + '"] input[data-field="price"]').inputValue()) === '40');
   // (put it back as it was)
   await call(priceRecords, 'Delete', 'id=' + anyRec.body.id);
   await call(paymentStacks, 'Delete', 'id=' + mstk.body.id);

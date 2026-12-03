@@ -16,7 +16,7 @@
     // normally close then) until you left-click somewhere off it, so it can be inspected in the dev tools. Each of them checks
     // el._pinned before closing itself; this marks them all, wherever they live.
     (function () {
-      const SEL = '.ship-ctx-menu, .inv-picker, .warn-ign-pop, .autoship-cal, .snm-dd-list';
+      const SEL = '.ship-ctx-menu, .inv-picker, .warn-ign-pop, .autoship-cal, .snm-dd-list, .price-tip';
       document.addEventListener('contextmenu', (e) => {
         const p = e.target.closest && e.target.closest(SEL);
         if (p) { p._pinned = true; p.classList.add('is-pinned'); }
@@ -2174,6 +2174,20 @@
     #tab-board .board.layout-compact .input-wrap { height: 18px; padding: 0 6px; }
     #tab-board .board.layout-compact .input-wrap input { font-size: 12px; }
     #tab-board .board.layout-compact .input-wrap input[data-field="price"] { width: 3.2ch; }
+    /* the popover over a locked Price: same chrome as the Autoship calendar */
+    .price-tip {
+      position: fixed; z-index: 9999; box-sizing: border-box; width: max-content; min-width: 230px; max-width: 320px;
+      background: #fff; border: 1.5px solid var(--ink-12); border-radius: 9px; box-shadow: 0 6px 20px rgba(23,26,28,0.14);
+      padding: 11px 13px 10px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13.5px; line-height: 1.4; color: var(--ink);
+    }
+    .price-tip .pt-head { display: flex; align-items: baseline; gap: 8px; }
+    .price-tip .pt-merchant { font-weight: 600; font-size: 14.5px; }
+    .price-tip .pt-type { font-size: 12px; font-weight: 500; color: #3f8f87; background: rgba(121,189,177,0.16); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+    .price-tip .pt-brand { color: var(--ink-60); margin-top: 1px; }
+    .price-tip .pt-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0 0; }
+    .price-tip .pt-rows dt { color: var(--ink-60); }
+    .price-tip .pt-rows dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .price-tip .pt-foot { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-60); }
     /* a Price taken from a Price Record: locked, looks like a button until clicked */
     #tab-board .input-wrap.is-linked, #tab-board .input-wrap.is-linked input { cursor: pointer; }
     #tab-board .input-wrap.is-linked input { caret-color: transparent; user-select: none; }
@@ -7162,6 +7176,18 @@
   // an empty order, "Name (qty) | $price" once it actually holds something (the | keeps a negative total readable),
   // matching .ship-total's own live-rendered $ text so this never drifts
   // out of sync with what the shipment's own header already shows.
+  // A card copied to another month / order is a new item as far as its Price goes: the record the original's Price came from may not be
+  // usable there (a stack limited to other months, another merchant), so the link is dropped and the Price is worked out again for
+  // where the copy lands (see defaultItemRecord). No record fits: a Price that came from a record is cleared; one typed by hand stays.
+  function freshPriceFor(id, shipName, monthEl) {
+    const c = STATE.cardData[id]; if (!c) return;
+    const wasLinked = c.priceRecordId != null;
+    c.priceRecordId = null;
+    const monthName = monthEl?.querySelector('.mname')?.textContent.trim() || '';
+    const d = window.InventoryWriter?.defaultItemRecord?.(c.name, (shipName || '').trim(), monthName);
+    if (d && d.price > 0) { c.price = d.price; c.priceRecordId = Number(d.rec.id); }
+    else if (wasLinked) c.price = '';
+  }
   // withItems (the Move to / Copy to order pickers): "Name (qty) | $price | First, Second, Third..." -- the first three items, so
   // two orders from the same merchant can be told apart.
   function formatOrderSummary(shipEl, withItems) {
@@ -7566,24 +7592,56 @@
   function unlinkPrice(cardEl) {
     const id = cardEl && cardEl.dataset.id, c = id && STATE.cardData[id];
     if (!c || c.priceRecordId == null) return;
-    c.priceRecordId = null;
+    c.priceRecordId = null; hidePriceTip(true);
     const wrap = cardEl.querySelector('.input-wrap.is-linked');
     if (wrap) { wrap.classList.remove('is-linked'); wrap.removeAttribute('data-act'); wrap.removeAttribute('title'); }
     const inp = cardEl.querySelector('input[data-field="price"]');
     if (inp) { inp.readOnly = false; inp.removeAttribute('tabindex'); inp.removeAttribute('title'); }
     persistSoon();
   }
-  // the record's details are read when the pointer arrives (the price records may load after the board); a record that has been
-  // deleted since lets the Price go
+  // The record's details, in a popover like the Autoship calendar's (not the browser's tooltip), when the pointer rests on a locked
+  // Price. They are read when it arrives (the price records may load after the board); a record that has been deleted since lets the
+  // Price go. Right-click pins it (see the pin list at the top of the page); Escape, a click or a scroll closes it.
+  let priceTip = null, priceTipTimer = null, priceTipFor = null;
+  function hidePriceTip(force) {
+    clearTimeout(priceTipTimer); priceTipTimer = null;
+    if (priceTip && (force || !priceTip._pinned)) { priceTip.remove(); priceTip = null; priceTipFor = null; }
+  }
+  function showPriceTip(wrap) {
+    const card = wrap.closest('.card'), c = card && STATE.cardData[card.dataset.id];
+    if (!c || c.priceRecordId == null || !wrap.isConnected) return;
+    const info = window.InventoryWriter?.priceRecordInfo?.(c.priceRecordId);
+    if (info === null) { unlinkPrice(card); return; }
+    if (!info) return;
+    hidePriceTip(true);
+    const tip = document.createElement('div');
+    tip.className = 'price-tip'; tip.setAttribute('role', 'tooltip');
+    tip.innerHTML = '<div class="pt-head"><span class="pt-merchant">' + esc(info.merchant) + '</span>' + (info.type ? '<span class="pt-type">' + esc(info.type) + '</span>' : '') + '</div>'
+      + (info.brand ? '<div class="pt-brand">' + esc(info.brand) + '</div>' : '')
+      + (info.rows.length ? '<dl class="pt-rows">' + info.rows.map((r) => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + '</dl>' : '')
+      + '<div class="pt-foot">Price Record linked. Click the price to unlink it and type your own.</div>';
+    document.body.appendChild(tip);
+    priceTip = tip; priceTipFor = wrap;
+    const r = wrap.getBoundingClientRect(), pr = tip.getBoundingClientRect();
+    let left = r.right - pr.width, top = r.bottom + 6;
+    left = Math.max(8, Math.min(left, window.innerWidth - pr.width - 8));
+    if (top + pr.height > window.innerHeight - 8) top = Math.max(8, r.top - pr.height - 6);
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  }
   board.addEventListener('pointerover', (e) => {
     const wrap = e.target.closest && e.target.closest('.input-wrap.is-linked');
-    if (!wrap || wrap.title) return;
-    const c = STATE.cardData[wrap.closest('.card')?.dataset.id];
-    if (!c || c.priceRecordId == null) return;
-    const tip = window.InventoryWriter?.priceRecordTip?.(c.priceRecordId);
-    if (tip === null) { unlinkPrice(wrap.closest('.card')); return; }
-    if (tip) wrap.title = tip;
+    if (!wrap || (e.relatedTarget && wrap.contains(e.relatedTarget)) || e.pointerType === 'touch') return;
+    clearTimeout(priceTipTimer);
+    priceTipTimer = setTimeout(() => showPriceTip(wrap), 140);
   });
+  board.addEventListener('pointerout', (e) => {
+    const wrap = e.target.closest && e.target.closest('.input-wrap.is-linked');
+    if (!wrap || (e.relatedTarget && wrap.contains(e.relatedTarget))) return;
+    hidePriceTip(false);
+  });
+  document.addEventListener('mousedown', (e) => { if (priceTip && !priceTip.contains(e.target) && !(e.button !== 0 && priceTip._pinned)) hidePriceTip(true); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePriceTip(true); }, true);
+  window.addEventListener('scroll', () => hidePriceTip(false), true);
   function togglePriceSign(inp) {
     const raw = inp.value.trim();
     if (raw === '') {
@@ -10918,9 +10976,10 @@
       cards.forEach((c) => reconcileMovedRecurring(c));
       before.add(targetMonthEl); finish(before);
     };
-    const copyOne = (c) => { const id = uid('c_'); STATE.cardData[id] = Object.assign({}, STATE.cardData[c.dataset.id] || {}); return el(cardHTML(id)); };
+    const copyOne = (c, shipName, destMonthEl) => { const id = uid('c_'); STATE.cardData[id] = Object.assign({}, STATE.cardData[c.dataset.id] || {}); if (destMonthEl) freshPriceFor(id, shipName, destMonthEl); return el(cardHTML(id)); };
+    const shipNameOf = (c) => { const cont = c.parentElement; return cont.classList.contains('ship-body') ? (STATE.shipmentData[cont.closest('.shipment').dataset.id] || {}).name || '' : ''; };
     const copyAllToMonth = (targetMonthEl) => {
-      [...cards].reverse().forEach((c) => { const nc = copyOne(c); destFor(c, targetMonthEl).prepend(nc); reconcileMovedRecurring(nc); });
+      [...cards].reverse().forEach((c) => { const nc = copyOne(c, shipNameOf(c), targetMonthEl); destFor(c, targetMonthEl).prepend(nc); reconcileMovedRecurring(nc); });
       finish([targetMonthEl]);
     };
     const moveAllToOrder = (shipEl) => {
@@ -10930,7 +10989,7 @@
       finish(before);
     };
     const copyAllToOrder = (shipEl) => {
-      [...cards].reverse().forEach((c) => { const nc = copyOne(c); shipEl.querySelector('.ship-body').prepend(nc); reconcileMovedRecurring(nc); });
+      [...cards].reverse().forEach((c) => { const nc = copyOne(c, (STATE.shipmentData[shipEl.dataset.id] || {}).name, shipEl.closest('.month')); shipEl.querySelector('.ship-body').prepend(nc); reconcileMovedRecurring(nc); });
       finish(srcMonths());
     };
     // "New Order": a sibling of the clicked item's own order (same name, status, notes) to move/copy the lot into
@@ -11165,6 +11224,7 @@
       function copyCardToMonth(targetMonthEl) {
         const newId = uid('c_');
         STATE.cardData[newId] = Object.assign({}, STATE.cardData[cardEl.dataset.id] || {});
+        freshPriceFor(newId, container.classList.contains('ship-body') ? (STATE.shipmentData[container.closest('.shipment').dataset.id] || {}).name : '', targetMonthEl);
         const newEl = el(cardHTML(newId));
         cardDest(targetMonthEl).prepend(newEl);
         reconcileMovedRecurring(newEl);
@@ -11180,6 +11240,7 @@
       function copyCardToOrder(targetShipEl) {
         const newId = uid('c_');
         STATE.cardData[newId] = Object.assign({}, STATE.cardData[cardEl.dataset.id] || {});
+        freshPriceFor(newId, (STATE.shipmentData[targetShipEl.dataset.id] || {}).name, targetShipEl.closest('.month'));
         const newEl = el(cardHTML(newId));
         targetShipEl.querySelector('.ship-body').prepend(newEl);
         reconcileMovedRecurring(newEl);
@@ -11376,6 +11437,7 @@
       const newCards = oldCardIds.map(oldId => {
         const newId = uid('c_');
         STATE.cardData[newId] = Object.assign({}, STATE.cardData[oldId] || {});
+        freshPriceFor(newId, (STATE.shipmentData[sid] || {}).name, targetMonthEl);
         return newId;
       });
       const newEl = el(shipmentHTML({ type: 'shipment', id: sid, cards: newCards }));
@@ -13812,23 +13874,21 @@
     return { rec, price: Math.round((sub / pack) * 100) / 100 };
   }
   function defaultItemPrice(itemName, orderName, monthName) { const d = defaultItemRecord(itemName, orderName, monthName); return d ? d.price : null; }
-  // What the board shows over a Price it defaulted from a record: the record's details. null = that record no longer exists,
+  // What the board shows over a Price it defaulted from a record: its details, ready to print. null = that record no longer exists,
   // undefined = the price records have not been read yet.
-  function priceRecordTip(id) {
+  function priceRecordInfo(id) {
     const rec = priceRecords().find((r) => Number(r.id) === Number(id));
     if (!rec) return window._INV_PRICES_LOADED ? null : undefined;
-    const tl = (SUPPLIER_FIELDS.find((f) => f.field === rec.type) || {}).label;
-    const parts = [rec.merchant || 'Price record'];
-    if (rec.brand) parts.push(rec.brand);
-    if (tl) parts.push(tl);
-    if (rec.price > 0) parts.push('price ' + fmtUsd(rec.price));
-    if (rec.autoship_price > 0) parts.push('autoship ' + fmtUsd(rec.autoship_price));
     const st = stackById(rec.payment_stack_id), sv = stackView(st, rec.brand);
-    if (sv && stackText(sv)) parts.push('after ' + stackText(sv));
-    if (st && (st.months || []).length) parts.push('only in ' + st.months.join(', '));
-    return 'Price from this Price Record: ' + parts.join(' \u00b7 ') + ' \u2014 click to unlink it and type your own price';
+    const rows = [];
+    if (rec.price > 0) rows.push(['Price', fmtUsd(rec.price)]);
+    if (rec.autoship_price > 0) rows.push(['Autoship', fmtUsd(rec.autoship_price) + (Number(rec.autoship_rate) > 0 ? ' (' + fmtPct(rec.autoship_rate) + '% off)' : '')]);
+    if (Number(rec.pack_count) > 1) rows.push(['Pack', rec.pack_count + ' bottles']);
+    if (sv && stackText(sv)) rows.push(['Payment Stack', stackText(sv)]);
+    if (st && (st.months || []).length) rows.push(['Only in', st.months.join(', ')]);
+    return { merchant: rec.merchant || 'Price record', brand: rec.brand || '', type: (SUPPLIER_FIELDS.find((f) => f.field === rec.type) || {}).label || '', rows };
   }
-  if (window.InventoryWriter) { window.InventoryWriter.defaultItemPrice = defaultItemPrice; window.InventoryWriter.defaultItemRecord = defaultItemRecord; window.InventoryWriter.priceRecordTip = priceRecordTip; } // (the board asks for these when an item is added)
+  if (window.InventoryWriter) { window.InventoryWriter.defaultItemPrice = defaultItemPrice; window.InventoryWriter.defaultItemRecord = defaultItemRecord; window.InventoryWriter.priceRecordInfo = priceRecordInfo; } // (the board asks for these when an item is added)
   // what the record really costs: its lowest price, less its Payment Stack (if it has one)
   function recNetPrice(r) {
     const b = recBestPrice(r);
