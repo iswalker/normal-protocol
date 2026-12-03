@@ -13680,7 +13680,7 @@
         if (st && !merchKey(st.merchant) && merchKey(r.merchant)) {
           // (a stack made before the merchant was entered now belongs to it)
           st.merchant = r.merchant; window._INV_DIRTY = true;
-          fetch('/api/payment-stacks?id=' + encodeURIComponent(st.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: st.merchant }) }).catch((err) => console.error('Stack merchant save failed:', err));
+          fetch('/api/payment-stacks?id=' + encodeURIComponent(st.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: st.merchant }) }).then((res) => res.json()).then((j) => { applyExcluded(j.layers); stacksChanged(); }).catch((err) => console.error('Stack merchant save failed:', err));
         }
         else if (st && merchKey(st.merchant) !== merchKey(r.merchant)) { r.payment_stack_id = null; patch.payment_stack_id = null; }
         paintStackSelect(tr);
@@ -13861,6 +13861,13 @@
   //               parallel, not one after another
   // e.g. $1.00, 10% sale (ticked) + 4% loyalty (unticked): subtotal $0.90, loyalty $0.036 -> $0.864.
   const stacksAll = () => (window._INV_STACKS || (window._INV_STACKS = []));
+  // A layer's Excluded Brands are shared by every layer of the same merchant, name and % (the server keeps one list and says which
+  // layers it now applies to: [{ id, excluded_brands }]) -- put that onto the cached layers; `skipId` = a layer to leave be
+  const applyExcluded = (arr, skipId) => {
+    if (!Array.isArray(arr)) return;
+    const byId = new Map(arr.map((x) => [Number(x.id), x.excluded_brands || []]));
+    stacksAll().forEach((s) => (s.layers || []).forEach((l) => { if (byId.has(Number(l.id)) && Number(l.id) !== Number(skipId)) l.excluded_brands = byId.get(Number(l.id)); }));
+  };
   const stackById = (id) => (id == null ? null : stacksAll().find((s) => Number(s.id) === Number(id)) || null);
   // Brands entered anywhere -- on a price record's Brand, or in a layer's Excluded Brands (the two feed each other's suggestions) -- each once (case ignored), A-Z; and the key two spellings of one brand share
   const brandKey = (b) => String(b == null ? '' : b).trim().toLowerCase();
@@ -14211,6 +14218,19 @@
       const pct = prParse(row.querySelector('.st-pct').value);
       return { name: row.querySelector('.st-name').value.trim(), percent: Number.isNaN(pct) || (pct != null && pct < 0) ? null : pct, affects_subtotal: row.querySelector('.st-sub').checked ? 1 : 0, excluded_brands: exclOf(row) };
     };
+    // what the server says is now in force for this layer's shared Excluded Brands: onto the cache, and onto the row on screen
+    // (unless a newer edit of that row is already under way -- its own answer will follow)
+    const syncExcl = (res, row, tok) => {
+      const mine = row && Number(row.dataset.id);
+      const stale = !!row && row._tok !== tok;
+      applyExcluded(res && res.layers, stale ? mine : null);
+      if (!row || stale || !res || !Array.isArray(res.layers)) return;
+      const me = res.layers.find((x) => Number(x.id) === mine);
+      if (!me) return;
+      const l = layerOfRow(row); if (l) l.excluded_brands = me.excluded_brands || [];
+      if (JSON.stringify(exclusion(me.excluded_brands)) !== JSON.stringify(exclOf(row))) { row.dataset.excl = JSON.stringify(me.excluded_brands || []); paintChips(row); }
+    };
+    const exclusion = (a) => (Array.isArray(a) ? a : []).map(String);
     const json = (res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); };
     const send = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(json);
 
@@ -14259,6 +14279,7 @@
       if (isExcl && !e._excl) return; // (typing in the lookup is not a change; picking an item is -- see addExclFromInput)
       const row = inp.closest('.st-row'), card = inp.closest('.st-card');
       const vals = readRow(row);
+      const tok = row._tok = (row._tok || 0) + 1;
       const busyId = card.dataset.draft ? null : Number(card.dataset.id); // (a saved stack: its items' Monthly Cost shows a spinner meanwhile)
       if (busyId) setStackBusy(busyId, true);
       try {
@@ -14269,6 +14290,7 @@
             if (!card._making) card._making = send('/api/payment-stacks', 'POST', { merchant, months: monthsOfCard(card), layers: [vals] }).then((j) => {
               const s = { id: j.id, merchant, months: monthsOfCard(card), sort_order: j.sort_order || 0, layers: [{ id: j.layer_ids[0], stack_id: j.id, ...vals }] };
               stacksAll().push(s);
+              row.dataset.id = j.layer_ids[0]; syncExcl(j, row, tok);
               only.id = j.id;
               if (onCreate) { try { onCreate(s.id); } catch (e) { console.error(e); } } // (the record this was started from takes it)
               card.dataset.id = j.id; delete card.dataset.draft; row.dataset.id = j.layer_ids[0]; delete row.dataset.draft;
@@ -14278,6 +14300,7 @@
             if (!row._making) row._making = send('/api/stack-layers', 'POST', { stack_id: Number(card.dataset.id), ...vals }).then((j) => {
               stackOfCard(card).layers.push({ id: j.id, stack_id: Number(card.dataset.id), sort_order: j.sort_order || 0, ...vals });
               row.dataset.id = j.id; delete row.dataset.draft;
+              syncExcl(j, row, tok);
               applyDomOrder(card);
             }).finally(() => { row._making = null; });
             await row._making;
@@ -14290,7 +14313,7 @@
           else if (isExcl) { l.excluded_brands = vals.excluded_brands; patch.excluded_brands = vals.excluded_brands; }
           else { l.affects_subtotal = vals.affects_subtotal; patch.affects_subtotal = vals.affects_subtotal; }
           paintText(card);
-          await send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', patch);
+          syncExcl(await send('/api/stack-layers?id=' + encodeURIComponent(l.id), 'PATCH', patch), row, tok);
         }
         if (inp.classList.contains('st-pct')) inp.value = vals.percent == null ? '' : fmtPct(vals.percent);
         paintText(card); changed();

@@ -126,6 +126,40 @@ const call = async (mod, method, qs, body) => {
   const sxn = await call(stackLayers, 'Post', '', { stack_id: sx.body.id, name: 'third', percent: 1, excluded_brands: ['B1', 'b2'] });
   sxl = (await call(paymentStacks, 'Get', 'merchant=excl co')).body[0].layers;
   check('...and can be changed with PATCH, or given when a layer is added', JSON.stringify(sxl.map((l) => l.excluded_brands)) === '[["Acme","Zeta Labs","7"],["Now"],["B1","b2"]]', JSON.stringify(sxl.map((l) => l.excluded_brands)));
+  // Excluded Brands are shared by every layer of the same Merchant + Name + % (across that merchant's stacks)
+  {
+    const mk = async (merchant, layers) => (await call(paymentStacks, 'Post', '', { merchant, layers })).body;
+    const sharedAtStart = turso.db.prepare('SELECT count(*) c FROM layer_exclusions').get().c;
+    const sA = await mk('Share Co', [{ name: 'GOLDUS code', percent: 10, excluded_brands: ['Solgar'] }, { name: 'loyalty', percent: 3 }]);
+    const sB = await mk('share co', [{ name: 'goldus CODE', percent: 10 }]);
+    const sOdd = await mk('Share Co', [{ name: 'GOLDUS code', percent: 12 }]);
+    const sOther = await mk('Other Co', [{ name: 'GOLDUS code', percent: 10 }]);
+    const exOf = async (merchant) => Object.fromEntries((await call(paymentStacks, 'Get', 'merchant=' + encodeURIComponent(merchant))).body.flatMap((s) => s.layers.map((l) => [l.id, l.excluded_brands])));
+    let ex = await exOf('Share Co');
+    check('Excluded Brands entered before sharing existed are merged across the same Merchant + Name + % (a layer with its own list shares it)', JSON.stringify(ex[sB.layer_ids[0]]) === '["Solgar"]' && JSON.stringify(ex[sA.layer_ids[0]]) === '["Solgar"]', JSON.stringify(ex));
+    check('...but not a different % (12%), a different name, or another merchant', JSON.stringify(ex[sOdd.layer_ids[0]]) === '[]' && JSON.stringify(ex[sA.layer_ids[1]]) === '[]' && JSON.stringify((await exOf('Other Co'))[sOther.layer_ids[0]]) === '[]');
+    const pr = await call(stackLayers, 'Patch', 'id=' + sB.layer_ids[0], { excluded_brands: ['Now Foods', 'Solgar'] });
+    ex = await exOf('Share Co');
+    check('Changing them on one layer changes them on every layer sharing its Merchant + Name + % (and the answer says which)', JSON.stringify(ex[sA.layer_ids[0]]) === '["Now Foods","Solgar"]' && JSON.stringify(ex[sB.layer_ids[0]]) === '["Now Foods","Solgar"]' && JSON.stringify(ex[sOdd.layer_ids[0]]) === '[]' && JSON.stringify(pr.body.layers.map((l) => l.id).sort()) === JSON.stringify([sA.layer_ids[0], sB.layer_ids[0]].sort()), JSON.stringify([ex, pr.body.layers]));
+    const sC = await mk('Share Co', []);
+    const nl = await call(stackLayers, 'Post', '', { stack_id: sC.id, name: 'Goldus Code', percent: 10 });
+    check('A new layer with that Merchant + Name + % has the list at once', JSON.stringify(nl.body.layers.find((l) => l.id === nl.body.id).excluded_brands) === '["Now Foods","Solgar"]', JSON.stringify(nl.body.layers));
+    await call(stackLayers, 'Patch', 'id=' + sA.layer_ids[0], { excluded_brands: [] });
+    ex = await exOf('Share Co');
+    check('Emptying the list on one layer empties it for all of them (a stale list on another layer does not come back)', JSON.stringify(ex[sB.layer_ids[0]]) === '[]' && JSON.stringify(ex[nl.body.id]) === '[]', JSON.stringify(ex));
+    await call(stackLayers, 'Patch', 'id=' + sB.layer_ids[0], { excluded_brands: ['Kept'] });
+    await call(stackLayers, 'Patch', 'id=' + sA.layer_ids[0], { name: 'renamed code' });
+    ex = await exOf('Share Co');
+    check('Renaming a layer into one of its own keeps the list it had; the layers left behind keep theirs', JSON.stringify(ex[sA.layer_ids[0]]) === '["Kept"]' && JSON.stringify(ex[sB.layer_ids[0]]) === '["Kept"]', JSON.stringify(ex));
+    await call(stackLayers, 'Patch', 'id=' + sA.layer_ids[0], { excluded_brands: ['Solo'] });
+    check('...and a layer that is alone under its name has its own', JSON.stringify((await exOf('Share Co'))[sB.layer_ids[0]]) === '["Kept"]');
+    const shared = () => turso.db.prepare('SELECT count(*) c FROM layer_exclusions').get().c;
+    const before = shared();
+    await call(stackLayers, 'Delete', 'id=' + sA.layer_ids[0]);
+    check('A list nobody uses any more (its last layer is deleted) is dropped', shared() === before - 1, before + ' -> ' + shared());
+    for (const s of [sA, sB, sC, sOdd, sOther]) await call(paymentStacks, 'Delete', 'id=' + s.id);
+    check('...and so are those of deleted stacks', shared() === sharedAtStart, shared() + ' vs ' + sharedAtStart);
+  }
   const bi = await call(priceRecords, 'Post', '', { item_id: 1, merchant: 'M', brand: '  Acme ' });
   const bj = await call(priceRecords, 'Get', 'item_id=1');
   check('A price record has a Brand (trimmed; blank by default), changed with PATCH', bj.body.find((r) => r.id === bi.body.id).brand === 'Acme' && (await call(priceRecords, 'Patch', 'id=' + bi.body.id, { brand: 'Zeta' })).status === 200 && (await call(priceRecords, 'Get', 'item_id=1')).body.find((r) => r.id === bi.body.id).brand === 'Zeta');
@@ -886,6 +920,37 @@ try {
   check('Removing the excluded brand (its x) brings the layer back for it: both $24.00 again', (await page.locator('.st-chip').count()) === 0 && (await mon('magnesium').textContent()).trim() === '$24.00' && (await mon('zinc').textContent()).trim() === '$24.00');
   await page.locator('#st-done').click();
   await page.waitForTimeout(250);
+  // a second stack of the same merchant with the same layer shares its Excluded Brands
+  {
+    const lay = turso.db.prepare("SELECT l.name n, l.percent p, s.merchant m, s.id sid FROM stack_layers l JOIN payment_stacks s ON s.id = l.stack_id WHERE l.name = 'test'").get();
+    const twin = (await call(paymentStacks, 'Post', '', { merchant: lay.m, layers: [{ name: lay.n, percent: lay.p }, { name: 'extra twin', percent: 2 }] })).body;
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+    await page.waitForTimeout(1200);
+    await openInv();
+    await page.locator('#inv-stacks-btn').hover();
+    await page.waitForSelector('.st-picker');
+    await page.locator('.st-picker .st-pick-opt', { hasText: 'test' }).first().click();
+    await page.waitForSelector('#stack-overlay', { state: 'visible' });
+    await page.waitForTimeout(250);
+    const trow = page.locator('.st-row').filter({ has: page.locator('input.st-name[value="test"]') }).first();
+    await trow.locator('.st-excl-in').fill('Solgar');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    const cacheEx = await page.evaluate((nm) => (window._INV_STACKS || []).flatMap((s) => s.layers).filter((l) => l.name === nm).map((l) => l.excluded_brands.join(',')), lay.n);
+    check('Excluded Brands added on a layer reach the same layer on the merchant\'s other stacks at once (cached), and stay saved for it', cacheEx.length === 2 && cacheEx.every((x) => x === 'Solgar') && JSON.stringify((await call(paymentStacks, 'Get', 'merchant=' + encodeURIComponent(lay.m))).body.find((s) => s.id === twin.id).layers[0].excluded_brands) === '["Solgar"]', JSON.stringify(cacheEx));
+    await trow.locator('.st-chip-x').click();
+    await page.waitForTimeout(500);
+    const cacheEx2 = await page.evaluate((nm) => (window._INV_STACKS || []).flatMap((s) => s.layers).filter((l) => l.name === nm).map((l) => l.excluded_brands.length), lay.n);
+    check('...and removing one removes it everywhere', cacheEx2.length === 2 && cacheEx2.every((x) => x === 0), JSON.stringify(cacheEx2));
+    await page.locator('#st-done').click();
+    await page.waitForTimeout(250);
+    await call(paymentStacks, 'Delete', 'id=' + twin.id);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.card[data-id="i1"]', { state: 'attached', timeout: 15000 });
+    await page.waitForTimeout(1200);
+    await openInv();
+  }
   // ── Price Records are listed Annual Sale, then Off-Cycle, then Anyday, then untyped (dearest Monthly Cost first) ──
   await mon('zinc').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });

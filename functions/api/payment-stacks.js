@@ -9,7 +9,11 @@
      PATCH  /api/payment-stacks?id=N           { merchant }
      DELETE /api/payment-stacks?id=N           remove it, its layers, and un-attach it from any price record
 
-   Stacks belong to a merchant by NAME (the Merchant text on a Price Record), so they are shared by every item bought there. */
+   Stacks belong to a merchant by NAME (the Merchant text on a Price Record), so they are shared by every item bought there.
+
+   A layer's Excluded Brands are shared by every layer with the same Merchant + Name + % (across all of that merchant's stacks):
+   they live once in layer_exclusions (key = merchant|name|percent, lower-cased) and every GET resolves them onto the layers.
+   Until a key has a row there (data from before this existed), the layers' own excluded_brands columns are merged. */
 import { touchSyncMeta } from './meta.js';
 import { ensurePriceTable } from './price-records.js';
 
@@ -74,6 +78,21 @@ const parseBrands = (c) => { const v = cell(c); if (v == null || v === '') retur
 // A stack's Months ("Black Friday", "Prime Day", ...): any number, stored comma-separated in the month column
 const splitMonths = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(',')).map((s) => String(s).trim()).filter(Boolean);
 export const normMonths = (v) => [...new Set(splitMonths(v))].join(',');
+// ── Excluded Brands shared across a merchant's layers of the same name and % ──
+const EXCL_DDL = `CREATE TABLE IF NOT EXISTS layer_exclusions (
+  layer_key       TEXT PRIMARY KEY,
+  merchant        TEXT NOT NULL DEFAULT '',
+  name            TEXT NOT NULL DEFAULT '',
+  percent         REAL,
+  excluded_brands TEXT NOT NULL DEFAULT '[]'
+)`;
+// null (= not shared; the layer keeps its own list) while the merchant, name or percent is not entered yet
+export const layerKey = (merchant, name, percent) => {
+  const m = String(merchant == null ? '' : merchant).trim().toLowerCase();
+  const n = String(name == null ? '' : name).trim().toLowerCase();
+  if (!m || !n || percent == null || !Number.isFinite(Number(percent))) return null;
+  return m + '|' + n + '|' + Number(percent).toFixed(4);
+};
 let ensured = false;
 export async function ensureStackTables(env) {
   if (ensured) return;
@@ -82,6 +101,7 @@ export async function ensureStackTables(env) {
     { type: 'execute', stmt: { sql: STACK_DDL } },
     { type: 'execute', stmt: { sql: LAYER_DDL } },
     { type: 'execute', stmt: { sql: 'CREATE INDEX IF NOT EXISTS idx_stack_layers_stack ON stack_layers(stack_id)' } },
+    { type: 'execute', stmt: { sql: EXCL_DDL } },
     { type: 'close' },
   ]);
   try { await pipeline(env, [{ type: 'execute', stmt: { sql: "ALTER TABLE stack_layers ADD COLUMN excluded_items TEXT NOT NULL DEFAULT '[]'" } }, { type: 'close' }]); } catch { /* already there */ }
@@ -98,6 +118,56 @@ export const toLayer = (row) => ({
 });
 export const LAYER_SEL = 'SELECT id,stack_id,name,percent,affects_subtotal,sort_order,excluded_brands FROM stack_layers';
 
+// The three reads the shared Excluded Brands need, as statements (so a caller can put them in its own pipeline)
+const EXCL_STMTS = [
+  { type: 'execute', stmt: { sql: 'SELECT id,merchant FROM payment_stacks' } },
+  { type: 'execute', stmt: { sql: LAYER_SEL } },
+  { type: 'execute', stmt: { sql: 'SELECT layer_key, excluded_brands FROM layer_exclusions' } },
+];
+export function buildExclusionState(merchantRows, layerRows, entryRows) {
+  const merchants = new Map(merchantRows.map((r) => [Number(cell(r[0])), cell(r[1]) || '']));
+  const layers = layerRows.map(toLayer).map((l) => { const merchant = merchants.get(l.stack_id) || ''; return { ...l, merchant, key: layerKey(merchant, l.name, l.percent) }; });
+  const entries = new Map(entryRows.map((r) => [cell(r[0]), parseBrands(r[1])]));
+  return { layers, entries };
+}
+export async function exclusionState(env) {
+  const r = await pipeline(env, [...EXCL_STMTS, { type: 'close' }]);
+  return buildExclusionState(r.results[0].response.result.rows, r.results[1].response.result.rows, r.results[2].response.result.rows);
+}
+export { EXCL_STMTS };
+// layer id -> the Excluded Brands in force for it
+export function resolveExclusions(st) {
+  const groups = new Map();
+  st.layers.forEach((l) => { if (l.key) { if (!groups.has(l.key)) groups.set(l.key, []); groups.get(l.key).push(l); } });
+  const out = new Map();
+  st.layers.forEach((l) => {
+    if (!l.key) out.set(l.id, l.excluded_brands);
+    else if (st.entries.has(l.key)) out.set(l.id, st.entries.get(l.key));
+    else out.set(l.id, JSON.parse(normBrands(groups.get(l.key).flatMap((x) => x.excluded_brands))));
+  });
+  return out;
+}
+// [{ id, excluded_brands }] for a layer and every layer sharing its list (what a client needs to refresh)
+export function exclusionGroup(st, id) {
+  const eff = resolveExclusions(st), l = st.layers.find((x) => x.id === Number(id));
+  if (!l) return [];
+  return (l.key ? st.layers.filter((x) => x.key === l.key) : [l]).map((x) => ({ id: x.id, excluded_brands: eff.get(x.id) }));
+}
+export async function setExclusion(env, l, brandsJson) {
+  if (!l.key) return;
+  await pipeline(env, [
+    { type: 'execute', stmt: { sql: 'INSERT INTO layer_exclusions (layer_key,merchant,name,percent,excluded_brands) VALUES (?,?,?,?,?) ON CONFLICT(layer_key) DO UPDATE SET excluded_brands = excluded.excluded_brands', args: [T(l.key), T(l.merchant.trim()), T(l.name.trim()), N(l.percent), T(brandsJson)] } },
+    { type: 'close' },
+  ]);
+}
+// drops the shared lists nobody uses any more (the last layer of that name and % went, or was renamed)
+export async function pruneExclusions(env, st) {
+  const used = new Set(st.layers.map((l) => l.key).filter(Boolean));
+  const stale = [...st.entries.keys()].filter((k) => !used.has(k));
+  if (!stale.length) return;
+  await pipeline(env, [...stale.map((k) => ({ type: 'execute', stmt: { sql: 'DELETE FROM layer_exclusions WHERE layer_key = ?', args: [T(k)] } })), { type: 'close' }]);
+}
+
 export async function onRequestGet({ env, request }) {
   try {
     await ensureStackTables(env);
@@ -107,9 +177,11 @@ export async function onRequestGet({ env, request }) {
         ? { sql: 'SELECT id,merchant,sort_order,month FROM payment_stacks WHERE lower(merchant) = lower(?) ORDER BY sort_order, id', args: [T(merchant)] }
         : { sql: 'SELECT id,merchant,sort_order,month FROM payment_stacks ORDER BY merchant COLLATE NOCASE, sort_order, id' } },
       { type: 'execute', stmt: { sql: LAYER_SEL + ' ORDER BY stack_id, sort_order, id' } },
+      ...EXCL_STMTS,
       { type: 'close' },
     ]);
-    const layers = r.results[1].response.result.rows.map(toLayer);
+    const eff = resolveExclusions(buildExclusionState(r.results[2].response.result.rows, r.results[3].response.result.rows, r.results[4].response.result.rows));
+    const layers = r.results[1].response.result.rows.map(toLayer).map((l) => ({ ...l, excluded_brands: eff.get(l.id) || l.excluded_brands }));
     const stacks = r.results[0].response.result.rows.map((row) => {
       const id = Number(cell(row[0]));
       return { id, merchant: cell(row[1]) || '', sort_order: num(row[2]) || 0, month: cell(row[3]) || '', months: splitMonths(cell(row[3]) || ''), layers: layers.filter((l) => l.stack_id === id) };
@@ -148,7 +220,9 @@ export async function onRequestPost({ request, env }) {
       layerIds.push(Number(cell(lr.results[0].response.result.rows[0][0])));
     }
     const updated_at = await touchSyncMeta(env);
-    return Response.json({ ok: true, id, sort_order: sortOrder, layer_ids: layerIds, updated_at });
+    let excluded = [];
+    if (layerIds.length) { const st = await exclusionState(env); const eff = resolveExclusions(st); excluded = layerIds.map((lid) => ({ id: lid, excluded_brands: eff.get(lid) || [] })); }
+    return Response.json({ ok: true, id, sort_order: sortOrder, layer_ids: layerIds, layers: excluded, updated_at });
   } catch (e) {
     return Response.json({ error: String(e && e.message || e) }, { status: 502 });
   }
@@ -172,7 +246,10 @@ export async function onRequestPatch({ request, env }) {
       { type: 'close' },
     ]);
     const updated_at = await touchSyncMeta(env);
-    return Response.json({ ok: true, updated_at });
+    // (a new merchant puts the stack's layers among that merchant's, so their shared Excluded Brands may differ now)
+    const st = await exclusionState(env); const eff = resolveExclusions(st);
+    const layers = st.layers.filter((l) => l.stack_id === Number(id)).map((l) => ({ id: l.id, excluded_brands: eff.get(l.id) }));
+    return Response.json({ ok: true, layers, updated_at });
   } catch (e) {
     return Response.json({ error: String(e && e.message || e) }, { status: 502 });
   }
@@ -189,6 +266,7 @@ export async function onRequestDelete({ request, env }) {
       { type: 'execute', stmt: { sql: 'DELETE FROM payment_stacks WHERE id = ?', args: [I(id)] } },
       { type: 'close' },
     ]);
+    await pruneExclusions(env, await exclusionState(env));
     const updated_at = await touchSyncMeta(env);
     return Response.json({ ok: true, updated_at });
   } catch (e) {
