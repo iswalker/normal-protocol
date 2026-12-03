@@ -7641,12 +7641,12 @@
     const info = window.InventoryWriter?.priceRecordInfo?.(c.priceRecordId);
     if (info === null) { unlinkPrice(card); return; }
     if (!info) return;
+    if (priceTip && priceTip._pinned) return; // (a pinned one stays until it is clicked away)
     hidePriceTip(true);
     const tip = document.createElement('div');
     tip.className = 'price-tip'; tip.setAttribute('role', 'tooltip');
     tip.innerHTML = '<div class="pt-head"><span class="pt-merchant">' + esc(info.merchant) + '</span>' + (info.type ? '<span class="pt-type">' + esc(info.type) + '</span>' : '') + '</div>'
-      + (info.brand ? '<div class="pt-brand">' + esc(info.brand) + '</div>' : '')
-      + (info.rows.length ? '<dl class="pt-rows">' + info.rows.map((r) => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + '</dl>' : '')
+      + ((info.brand || info.rows.length) ? '<dl class="pt-rows">' + (info.brand ? [['Brand', info.brand]] : []).concat(info.rows).map((r) => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + '</dl>' : '')
       + '<div class="pt-foot">Price Record linked. Click the price to unlink it and type your own.</div>';
     document.body.appendChild(tip);
     priceTip = tip; priceTipFor = wrap;
@@ -7667,7 +7667,19 @@
     if (!wrap || (e.relatedTarget && wrap.contains(e.relatedTarget))) return;
     hidePriceTip(false);
   });
-  document.addEventListener('mousedown', (e) => { if (priceTip && !priceTip.contains(e.target) && !(e.button !== 0 && priceTip._pinned)) hidePriceTip(true); }, true);
+  // Right-click on the locked price pins its popover (opening it first if the pointer has not rested there yet), so it can be inspected;
+  // the browser's own menu still opens. A right-button press on the price or the popover never closes it.
+  document.addEventListener('contextmenu', (e) => {
+    const wrap = e.target.closest && e.target.closest('.input-wrap.is-linked');
+    if (!wrap) return;
+    if (!priceTip || priceTipFor !== wrap) { if (priceTip && priceTip._pinned) return; showPriceTip(wrap); }
+    if (priceTip) { priceTip._pinned = true; priceTip.classList.add('is-pinned'); }
+  }, true);
+  document.addEventListener('mousedown', (e) => {
+    if (!priceTip || priceTip.contains(e.target)) return;
+    if (e.button !== 0 && (priceTip._pinned || (priceTipFor && priceTipFor.contains(e.target)))) return;
+    hidePriceTip(true);
+  }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePriceTip(true); }, true);
   window.addEventListener('scroll', () => hidePriceTip(false), true);
   function togglePriceSign(inp) {

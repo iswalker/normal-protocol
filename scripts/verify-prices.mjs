@@ -582,6 +582,18 @@ try {
   check('...in a readable size (13px or more) and fully on screen', tipBox.fs >= 13 && tipBox.r.left >= 0 && tipBox.r.right <= tipBox.w && tipBox.r.top >= 0 && tipBox.r.bottom <= tipBox.h, JSON.stringify(tipBox));
   await page.mouse.move(5, 5); await page.waitForTimeout(250);
   check('...and it goes when the pointer leaves', (await page.locator('.price-tip').count()) === 0);
+  // the record's Brand is a labelled row (Brand | name), not a bare line under the merchant
+  await page.evaluate((id) => { const r = (window._INV_PRICE_RECORDS || []).find((x) => Number(x.id) === Number(id)); if (r) r.brand = 'Biocidin'; }, amzRec.id);
+  await lk.locator('.input-wrap.is-linked').hover(); await page.waitForSelector('.price-tip', { timeout: 3000 });
+  const brandRow = await page.locator('.price-tip .pt-rows').evaluate((dl) => [...dl.children].slice(0, 2).map((e) => e.textContent));
+  check('The Brand shows with its label: a "Brand" row reading the brand', JSON.stringify(brandRow) === '["Brand","Biocidin"]' && (await page.locator('.price-tip .pt-brand').count()) === 0, JSON.stringify(brandRow));
+  // right-click on the price pins the popover: it stays when the pointer leaves, until a left click elsewhere
+  await lk.locator('.input-wrap.is-linked').click({ button: 'right' });
+  await page.mouse.move(5, 5); await page.waitForTimeout(300);
+  check('Right-clicking the locked price pins its popover (it stays when the pointer leaves, so it can be inspected)', (await page.locator('.price-tip.is-pinned').count()) === 1);
+  await page.mouse.click(5, 5); await page.waitForTimeout(250);
+  check('...and a left click elsewhere closes it', (await page.locator('.price-tip').count()) === 0);
+  await page.mouse.move(5, 5);
   await page.waitForTimeout(900);
   check('...the link is saved with the item (price_record_id in what the board saves)', orderWrites.some((b) => b.includes('"price_record_id":' + amzRec.id)));
   const lk2 = page.locator('.shipment[data-id="o2"] .input-wrap.is-linked').first();
