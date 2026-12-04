@@ -5,7 +5,8 @@ Push only: the board is the source of truth. Nothing on Amazon is touched unless
 (`amazon.com/dp/<ASIN>/`). Anything else on the Amazon side is left alone, however it differs.
 
 Done in the user's own logged-in Chrome (Claude in Chrome tools) — no passwords, 2FA or captchas ever pass through. Run it when asked
-("sync Amazon"); every run is a PREVIEW first, and nothing is applied until the user says yes.
+("sync Amazon"): manual only. Changes are applied directly (no preview step; the user handles cancellations / deletions on Amazon by hand),
+and every run ends with the "on Amazon but not on the board" list (step 5).
 
 ## 1. What Amazon should look like (board half, read-only)
 `node scripts/amazon-sync.mjs` → `{ items: [{ asin, name, qty, everyMonths, nextDelivery: {year, month}, boardDate, problems, later }] }`.
@@ -23,12 +24,19 @@ Items with `problems` (no Repeats Every, no date, or more than 6 months — Amaz
    `[...document.querySelectorAll('div[data-edit-url]')].find(d => d.getAttribute('data-edit-url').includes(ASIN))` (return text only — the page's URLs carry query strings and the tool blocks them), `scrollIntoView`, click its `Edit` span.
 3. A "Subscription details" dialog opens → click **Change your delivery schedule** → Quantity / Delivered every / Next delivery by selects and an **Apply** button. Read the three current values.
 
-## 3. Preview
-List per item: board vs Amazon for the three fields, "no change" where equal. Product not found on the page → report, do nothing. Ask for the go-ahead.
+## 3. Compare
+Per item: board vs Amazon for the three fields. Product not found on the page → report it, do nothing. Nothing differs → nothing to press.
 
-## 4. Apply (only after a yes)
+## 4. Apply (directly)
 Set only the fields that differ (the selects are Amazon's own dropdowns: click one, then click the wanted option), press **Apply** — the dialog then says "You have changed the delivery schedule…" and "Order is being updated". Close it with ×, then **reload the page and wait ~3 s** (the tiles load lazily and the tile text is stale until then) and re-read the tile (`Next delivery:` / `N unit(s) every M months`) to confirm it matches. Never press anything else in the dialog (Skip, Cancel subscription, Switch product, address/payment Change).
 Close the dialog with × without Apply when only reading.
+
+## 5. Print what is on Amazon but not on the board (every run)
+For the delivery months in which the board has an Amazon order, list the Amazon subscriptions whose ASIN is not on the board for that month, so the user can add them to the board (and link them). Months with no Amazon order on the board are only counted.
+1. `node scripts/amazon-sync.mjs --board` → the board's Amazon items by month (`[{y, m, a: [ASINs], n: [names without a link]}]`).
+2. On the Amazon page (after scrolling down so all 47-odd tiles are rendered — the grid fills lazily, check `document.querySelectorAll('div[data-edit-url]').length`), run one JS call that pastes the function from `scripts/amazon-extras.js`, builds `tiles` (`asin` from the tile's `data-edit-url`, `title` = first text line, `next` = "Next delivery: …" text, `qty`/`every`/`unit` from "N units every M months|weeks"), calls `amazonExtras(tiles, BOARD, 'YYYY-MM-DD today')` and stores the lines on `window.__report`; read it back in slices (the tool cuts a result at ~800 characters).
+3. Show the user the list (grouped by delivery month; "~" hints name the board's unlinked item that looks like the product).
+Tested offline: `npm run verify:amazon`.
 
 ## First live run
 2026-12-03: D-Ribose (B00GK618MM) quantity 1 → 2 pushed and verified (2 units every 6 months, next delivery Dec 11).

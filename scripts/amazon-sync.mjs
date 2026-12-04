@@ -1,5 +1,6 @@
 /* Amazon Subscribe & Save sync -- the BOARD half (read-only).
      node scripts/amazon-sync.mjs            prints what Amazon should look like, from the live board (one SELECT-only read)
+     node scripts/amazon-sync.mjs --board    prints the items of Staged Amazon orders by month, compact: [{y, m, a: [ASINs], n: [names without a link]}] (feeds scripts/amazon-extras.js)
    The clicking half is done in the user's own logged-in Chrome (Claude in Chrome) following scripts/amazon-sync.md.
 
    Rules (push only, the board is the source of truth):
@@ -18,6 +19,32 @@ export const asinOf = (link) => { const m = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const monthNo = (name) => MONTHS.indexOf(String(name || '').trim().slice(0, 3).toLowerCase()) + 1;
 const MAX_AMAZON_MONTHS = 6; // (Amazon offers 2/3/5/6/7 weeks and 1-6 months)
+
+// every item of a Staged order named Amazon (a projected copy takes the ASIN of the item it comes from), for the "on Amazon, not on the board" check
+export function boardAmazonItems({ orders, items }) {
+  const orderById = new Map(orders.map((o) => [o.order_id, o]));
+  const linkOf = new Map(items.map((i) => [i.order_item_id, i.autoship_link]));
+  const out = [];
+  for (const it of items) {
+    const o = it.order_id ? orderById.get(it.order_id) : null;
+    if (!o || String(o.merchant || '').trim().toLowerCase() !== 'amazon' || (o.status && o.status !== 'Staged') || it.supplement === '__divider__') continue;
+    const m = monthNo(o.month); if (!m) continue;
+    out.push({ a: asinOf(it.autoship_link || (it.recur_source ? linkOf.get(it.recur_source) : null)), n: it.supplement, y: Number(o.year), m });
+  }
+  return out;
+}
+
+// the same, one entry per month (what amazon-extras.js takes)
+export function groupBoard(list) {
+  const g = new Map();
+  for (const b of list) {
+    const k = b.y * 100 + b.m;
+    if (!g.has(k)) g.set(k, { y: b.y, m: b.m, a: [], n: [] });
+    const e = g.get(k);
+    if (b.a) { if (!e.a.includes(b.a)) e.a.push(b.a); } else if (!e.n.includes(b.n)) e.n.push(b.n);
+  }
+  return [...g.values()].sort((x, y) => x.y * 100 + x.m - (y.y * 100 + y.m));
+}
 
 export function buildManifest({ orders, items }) {
   const orderById = new Map(orders.map((o) => [o.order_id, o]));
@@ -62,6 +89,7 @@ async function main() {
   const hasEvery = (await q("SELECT name FROM pragma_table_info('order_items') WHERE name = 'autoship_every'")).length > 0;
   const orders = await q('SELECT order_id, month, year, merchant, status, autoship_next_date FROM orders');
   const items = await q('SELECT order_item_id, order_id, supplement, order_qty_bottles, recur, recur_source, autoship_link, autoship_next_date, ' + (hasEvery ? 'autoship_every' : 'NULL AS autoship_every') + ' FROM order_items');
+  if (process.argv.includes('--board')) { console.log(JSON.stringify(groupBoard(boardAmazonItems({ orders, items })))); return; }
   console.log(JSON.stringify({ generatedAt: new Date().toISOString(), items: buildManifest({ orders, items }) }, null, 2));
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.error(e.message); process.exit(1); });

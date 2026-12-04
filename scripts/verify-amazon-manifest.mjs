@@ -1,5 +1,7 @@
 // Offline check of the board half of the Amazon sync: which items it would ever touch, and what it asks for.
-import { buildManifest, asinOf } from './amazon-sync.mjs';
+import fs from 'node:fs';
+import { buildManifest, boardAmazonItems, groupBoard, asinOf } from './amazon-sync.mjs';
+const amazonExtras = new Function(fs.readFileSync(new URL('./amazon-extras.js', import.meta.url), 'utf8') + '; return amazonExtras;')();
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => { ok ? pass++ : fail++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : '  →  ' + (extra || ''))); };
 const L = 'https://www.amazon.com/dp/B00GK618MM/ref=sns_myd_detail_page?th=1';
@@ -30,4 +32,23 @@ check('An item asks for its quantity, its Repeats Every (falling back to ev N mo
 check('The Autoship date of the order wins over a stale date on the item itself', m.find((e) => e.itemId === 'other').nextDelivery.month === 12 && m.find((e) => e.itemId === 'other').nextDelivery.year === 2026, JSON.stringify(m.find((e) => e.itemId === 'other').nextDelivery));
 check('The same product in a later month is noted, not asked for', real.later.length === 1 && real.later[0].itemId === 'later', JSON.stringify(real.later));
 check('Repeats Every above what Amazon allows is flagged, not silently changed', m.find((e) => e.itemId === 'other').problems.some((p) => /more than Amazon allows/.test(p)) && real.problems.length === 0, JSON.stringify(m.map((e) => e.problems)));
+// ── "on Amazon but not on the board" ──
+const board = boardAmazonItems({ orders, items });
+check('The board feed lists every item of a Staged Amazon order, a projected copy under the ASIN of its source, none from other merchants / placed orders', board.length === 6 && board.filter((b) => b.a === 'B00GK618MM').length === 3 && !board.some((b) => b.n === 'wrongMerchant' || b.n === 'placed'), JSON.stringify(board));
+const tiles = [
+  { asin: 'B00GK618MM', title: 'BulkSupplements.com D-Ribose - Energy Supplements', next: 'Dec 11', qty: 2, every: 6, unit: 'month' }, // on the board (Dec 2026, asin matches)
+  { asin: 'B000000009', title: 'Some Protein Powder | whey isolate', next: 'Dec 11', qty: 1, every: 6, unit: 'week' }, // NOT on the board
+  { asin: 'B0000000AB', title: 'noLink Supplement 90 caps', next: 'Dec 11', qty: 1, every: 1, unit: 'month' }, // the board's unlinked "noLink" is that product
+  { asin: 'B00GK618MM', title: 'D-Ribose again, next delivery in June', next: 'Jun 11', qty: 1, every: 6, unit: 'month' }, // same product, a month the board has it (Jun 2027 order, via its source)
+  { asin: 'B0000000CD', title: 'Far away thing', next: 'Mar 11', qty: 3, every: 3, unit: 'month' }, // a month with no Amazon order on the board
+];
+const grouped = groupBoard(board);
+check('The board feed is grouped by month, linked ASINs apart from the names of unlinked items', grouped.length === 2 && grouped[0].m === 12 && grouped[0].a.includes('B00GK618MM') && grouped[0].n.includes('noLink') && grouped[1].y === 2027, JSON.stringify(grouped));
+const lines = amazonExtras(tiles, grouped, '2026-12-03');
+const text = lines.join('\n');
+check('Items on Amazon that are not on the board are listed under their delivery month (the one on the board is not)', /Dec 2026 delivery: 2 on Amazon/.test(text) && /Some Protein Powder/.test(text) && !/D-Ribose/.test(text), text);
+check('...with quantity and interval', /Some Protein Powder.*\(1 every 6 weeks\)/.test(text) && /noLink Supplement 90 caps.*\(1 every 1 month\)/.test(text), text);
+check('...an unlinked board item that looks like it is offered as the likely match', /noLink Supplement 90 caps.*looks like the board's "noLink"/.test(text), text);
+check('...a month with no Amazon order on the board is only counted', /months with no Amazon order on the board: 1 items \(Mar 2027: 1\)/.test(text) && !/Far away/.test(text), text);
+check('...and a clean board says so', amazonExtras([tiles[0]], grouped, '2026-12-03')[0].startsWith('Every item'), amazonExtras([tiles[0]], grouped, '2026-12-03').join('|'));
 console.log('\n' + pass + '/' + (pass + fail) + ' passed'); process.exit(fail ? 1 : 0);
