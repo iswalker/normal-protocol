@@ -875,16 +875,41 @@ try {
   await page.waitForTimeout(700);
   check('modal: clearing it goes back to every month (nothing stored)', farItem()?.autoship_every == null, JSON.stringify(farItem()));
 
-  // a yearly autoship: the monthly ghosts of a recurring item show no ship date until a year on
+  // Repeats Every is the merchant's interval: each later instance is dated for when the merchant ships next after the one before it
+  // (that one's date + Repeats Every); blank follows the instance's own month
   const ghostDates = () => page.evaluate(() => [...document.querySelectorAll('.card[data-ghost-of="oi_ghosty"]')].map((c) => { const e = c.querySelector('.autoship-date, .autoship-date-badge'); return e && getComputedStyle(e).display !== 'none' ? e.textContent.trim() : ''; }));
-  const gdMonthly = await ghostDates();
-  await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_ghosty', '', d, undefined, 12), D_ALPHA);
+  const fmtDMY = (isoStr, addM) => { const [y, m, d] = isoStr.split('-').map(Number); const x = new Date(y, m - 1 + addM, d); return (x.getMonth() + 1) + '/' + x.getDate() + '/' + String(x.getFullYear()).slice(2); };
+  const setEvery = async (n) => { await page.evaluate(({ d, n }) => window.SupplementBoard.saveCardAutoship('oi_ghosty', '', d, undefined, n), { d: D_ALPHA, n }); await page.waitForTimeout(200); };
+  const gdBlank = await ghostDates();
+  check('no Repeats Every: the dates of the instances follow their months (1, 2, 3 months on)', gdBlank[0] === fmtDMY(D_ALPHA, 1) && gdBlank[1] === fmtDMY(D_ALPHA, 2), JSON.stringify(gdBlank.slice(0, 3)));
+  await setEvery(6);
+  const gd6 = await ghostDates();
+  check('Repeats Every 6: the next instance is dated 6 months on (the next ship at the merchant), the one after 7 months on', gd6[0] === fmtDMY(D_ALPHA, 6) && gd6[1] === fmtDMY(D_ALPHA, 7), JSON.stringify(gd6.slice(0, 3)));
+  await setEvery(1);
+  const gd1 = await ghostDates();
+  check('Repeats Every 1 typed in is kept, and reads the same as blank for a monthly series', gd1[0] === fmtDMY(D_ALPHA, 1) && gd1[1] === fmtDMY(D_ALPHA, 2), JSON.stringify(gd1.slice(0, 3)));
+  await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_ghosty', '', d, undefined, null), D_ALPHA);
   await page.waitForTimeout(200);
-  const gdYearly = await ghostDates();
-  console.log('ghost dates monthly vs yearly:', JSON.stringify(gdMonthly), JSON.stringify(gdYearly));
-  check('every 12: the next-month ghost no longer shows an autoship date (every month does)', gdMonthly.length > 0 && gdMonthly[0] !== '' && gdYearly[0] === '', JSON.stringify([gdMonthly, gdYearly]));
-  await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_ghosty', '', d, undefined, 1), D_ALPHA);
-  await page.waitForTimeout(200);
+
+  // ── an item with Autoship details takes its order's Autoship date (read-only) ──
+  {
+    const itemOf = (id) => puts[puts.length - 1]?.items.find((i) => i.order_item_id === id);
+    const newD = iso(plusDays(45));
+    await page.evaluate(({ d }) => window.SupplementBoard.saveShipAutoship('o_appr3', '', d), { d: newD });
+    await page.waitForTimeout(700);
+    check('Changing the Autoship date of the order changes the date of its items that have Autoship details', itemOf('oi_appr3')?.autoship_next_date === newD, JSON.stringify(itemOf('oi_appr3')));
+    await page.evaluate(({ d }) => window.InventoryWriter.openAutoshipModal({ id: 'oi_appr3', name: 'Appr Item Three', link: 'https://example.com/x', nextDate: d, dateLocked: d, approved: false }), { d: newD });
+    check('The Autoship window of the item shows that date but cannot change it', (await page.locator('#autoship-date-trigger').isDisabled()) && (await page.locator('#autoship-date-note').isVisible()));
+    await page.locator('#autoship-save-btn').click();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.SupplementBoard.saveCardAutoship('oi_appr3', 'https://example.com/x', '2031-01-01'));
+    await page.waitForTimeout(700);
+    check('...and an attempt to save another date for it is overridden by that of the order', itemOf('oi_appr3')?.autoship_next_date === newD, JSON.stringify(itemOf('oi_appr3')));
+    await page.evaluate(({ d }) => window.SupplementBoard.saveShipAutoship('o_appr3', '', d), { d: D_NEXT_MID });
+    await page.waitForTimeout(700);
+    check('...and it follows the order back again', itemOf('oi_appr3')?.autoship_next_date === D_NEXT_MID, JSON.stringify(itemOf('oi_appr3')));
+    await page.evaluate(({ d }) => window.SupplementBoard.saveCardAutoship('oi_appr3', '', d), { d: D_NEXT_MID });
+  }
 
   // ── editing the date alone drops the approval ──
   await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_approved', '', d), iso(plusDays(3)));

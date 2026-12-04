@@ -1102,6 +1102,8 @@
       cursor: pointer; text-align: left; transition: border-color .12s;
     }
     .autoship-date-input:focus { border-color: var(--teal); outline: none; }
+    .autoship-date-input:disabled { cursor: default; opacity: .75; background: var(--surface-2, #f4f4f2); }
+    .autoship-date-note { font-size: 11.5px; color: var(--ink-60); margin-top: 3px; }
     @media (hover: hover) { .autoship-date-input:hover { border-color: var(--teal); outline: none; } }
     .autoship-date-text.is-placeholder { color: var(--ink-60); }
     .autoship-date-cal-icon { width: 14px; height: 14px; color: var(--ink-60); flex: none; }
@@ -4426,14 +4428,17 @@
     nd.setMonth(nd.getMonth() + n);
     return nd;
   }
-  // Autoship repeats every N months (blank = every month). A later instance of the
-  // series, `offset` months after the one the date was set on, only ships when that
-  // offset is a whole number of intervals -- otherwise it has no date of its own.
-  function autoshipStep(d) { const n = Math.round(Number(d && d.autoshipEvery)); return n > 1 ? n : 1; }
-  function autoshipProject(base, every, offset) {
-    const n = Math.round(Number(every)) > 1 ? Math.round(Number(every)) : 1;
+  // "Repeats Every" is the interval the MERCHANT has the Autoship on (Amazon: at most 6 months), which can differ from how often
+  // the board wants the order (the item's "ev N mo"). The instance `offset` months after the one the date was set on (recurN months
+  // apart in the series) is dated for when the merchant's schedule will next ship once the instance before it has been placed:
+  // that earlier instance's date + every. Ev 12 mo on the board with 6 months at Amazon: the instance a year on reads 6 months
+  // after the date (the date is then moved on to match once the earlier order is in). Blank Repeats Every: the date just follows
+  // the instance's month.
+  function autoshipProject(base, every, offset, recurN) {
     if (!(offset > 0)) return base;
-    return offset % n ? null : addMonthsToDate(base, offset);
+    const e = Math.round(Number(every)) > 0 ? Math.round(Number(every)) : 0;
+    const n = Math.round(Number(recurN)) > 0 ? Math.round(Number(recurN)) : 0;
+    return addMonthsToDate(base, e && n ? offset - n + e : offset);
   }
   function toISODate(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -4598,7 +4603,7 @@
         const { monthIdx: ghostMi } = findCardLocation(cardEl.dataset.id);
         const { monthIdx: rootMi } = findCardLocation(c.ghostOf);
         const offset = (ghostMi >= 0 && rootMi >= 0) ? monthShift(rootMi, ghostMi) : 0;
-        autoshipDate = autoshipProject(baseDate, rootData.autoshipEvery, offset);
+        autoshipDate = autoshipProject(baseDate, rootData.autoshipEvery, offset, rootData.recur || c.recur);
       } else {
         autoshipDate = baseDate;
       }
@@ -4909,7 +4914,7 @@
       if (!c.ghostOf) return true;
       const { monthIdx: gMi } = findCardLocation(cardEl.dataset.id);
       const { monthIdx: rMi } = findCardLocation(c.ghostOf);
-      const shown = gMi >= 0 && rMi >= 0 && gMi > rMi ? autoshipProject(base, root.autoshipEvery, monthShift(rMi, gMi)) : base;
+      const shown = gMi >= 0 && rMi >= 0 && gMi > rMi ? autoshipProject(base, root.autoshipEvery, monthShift(rMi, gMi), root.recur || c.recur) : base;
       return !!shown && shown < start;
     });
   }
@@ -7144,6 +7149,23 @@
     });
   }
 
+  // An item with Autoship details (a link, a date or a Repeats Every) in an order that has an Autoship date takes that date as its
+  // own and cannot be given another: the order's is what the merchant delivers on. Items without Autoship details are left alone.
+  const hasAutoshipDetails = (c) => !!(c && (c.autoshipLink || c.autoshipNextDate || c.autoshipEvery));
+  function shipAutoshipDateOf(cardEl) {
+    const sh = cardEl && cardEl.closest && cardEl.closest('.shipment'), s = sh && STATE.shipmentData[sh.dataset.id];
+    return (s && s.autoshipNextDate) || '';
+  }
+  function syncItemDatesFromShip(shipEl) {
+    const s = shipEl && STATE.shipmentData[shipEl.dataset.id], d = s && s.autoshipNextDate;
+    if (!d) return;
+    shipEl.querySelectorAll(':scope > .ship-body > .card[data-id]').forEach((cardEl) => {
+      const c = STATE.cardData[cardEl.dataset.id];
+      if (!c || c.ghostOf || c.name === '__divider__' || !hasAutoshipDetails(c) || c.autoshipNextDate === d) return;
+      c.autoshipNextDate = d; cardEl.dataset.autoshipNext = d;
+    });
+  }
+
   // Saving a shipment's own Autoship date (see saveShipAutoship) assumes
   // monthly recurrence -- same "future instances get the updated date"
   // treatment an item's own recurring ghosts already get (see syncGhosts'
@@ -7171,6 +7193,7 @@
     if (!srcMonthEl) return;
     const srcMonthIdx = [...srcMonthEl.parentNode.children].indexOf(srcMonthEl);
     const baseDate = nextDate ? SB.parseDate(nextDate) : null;
+    const famRecur = [...rootIds].map((rid) => Number(STATE.cardData[rid] && STATE.cardData[rid].recur)).find((n) => n > 0) || 0;
     const touchedShipIds = new Set([shipEl.dataset.id]);
     Object.keys(STATE.cardData).forEach((id) => {
       const c = STATE.cardData[id];
@@ -7186,15 +7209,16 @@
       if (memberMonthIdx <= srcMonthIdx) return; // only future instances, never past ones
       touchedShipIds.add(memberShipEl.dataset.id);
       const offset = monthShift(srcMonthIdx, memberMonthIdx);
-      const projected = baseDate ? autoshipProject(baseDate, every, offset) : null;
+      const projected = baseDate ? autoshipProject(baseDate, every, offset, famRecur) : null;
       const projectedDate = projected ? toISODate(projected) : '';
       const sd = STATE.shipmentData[memberShipEl.dataset.id] || (STATE.shipmentData[memberShipEl.dataset.id] = {});
       sd.autoshipLink = link;
-      sd.autoshipEvery = every > 1 ? every : null;
+      sd.autoshipEvery = every >= 1 ? every : null;
       sd.autoshipNextDate = projectedDate;
       sd.autoshipApproved = ''; // a projected future date never inherits an approval
       memberShipEl.dataset.autoshipLink = link || '';
       memberShipEl.dataset.autoshipNext = projectedDate || '';
+      syncItemDatesFromShip(memberShipEl);
       updateShipAutoship(memberShipEl);
     });
   }
@@ -7980,7 +8004,7 @@
         // direction, a brand new instance appearing after the date was set).
         const srcShipData = srcShipId ? STATE.shipmentData[srcShipId] : null;
         const projectedAt = srcShipData?.autoshipNextDate
-          ? autoshipProject(SB.parseDate(srcShipData.autoshipNextDate), srcShipData.autoshipEvery, monthShift(srcMi, tMi))
+          ? autoshipProject(SB.parseDate(srcShipData.autoshipNextDate), srcShipData.autoshipEvery, monthShift(srcMi, tMi), N)
           : null;
         const projectedDate = projectedAt ? toISODate(projectedAt) : '';
         STATE.shipmentData[tShipId] = {
@@ -8155,7 +8179,7 @@
     }
     STATE.cardData[firstId].autoshipEvery = src.autoshipEvery || null;
     if (sourceMi >= 0 && firstMi > sourceMi && src.autoshipNextDate) {
-      const shifted = autoshipProject(SB.parseDate(src.autoshipNextDate), src.autoshipEvery, monthShift(sourceMi, firstMi));
+      const shifted = autoshipProject(SB.parseDate(src.autoshipNextDate), src.autoshipEvery, monthShift(sourceMi, firstMi), src.recur);
       if (shifted) STATE.cardData[firstId].autoshipNextDate = toISODate(shifted);
     }
 
@@ -8287,7 +8311,7 @@
       autoship_link: domAutoshipLink !== null ? (domAutoshipLink || null) : (c.autoshipLink || null),
       autoship_next_date: domAutoshipNext !== null ? (domAutoshipNext || null) : (c.autoshipNextDate || null),
       autoship_approved: c.autoshipApproved || null,
-      autoship_every: c.autoshipEvery > 1 ? Number(c.autoshipEvery) : null,
+      autoship_every: c.autoshipEvery >= 1 ? Number(c.autoshipEvery) : null,
       price_record_id: c.priceRecordId == null ? null : Number(c.priceRecordId),
     });
   }
@@ -8322,7 +8346,7 @@
             autoship_link: domAutoshipLink !== null ? (domAutoshipLink || null) : (s.autoshipLink || null),
             autoship_next_date: domAutoshipNext !== null ? (domAutoshipNext || null) : (s.autoshipNextDate || null),
             autoship_approved: s.autoshipApproved || null,
-            autoship_every: s.autoshipEvery > 1 ? Number(s.autoshipEvery) : null,
+            autoship_every: s.autoshipEvery >= 1 ? Number(s.autoshipEvery) : null,
             preemptive: typeof s.preemptive === 'boolean' ? (s.preemptive ? 1 : 0) : null,
             ynab_txn_id: s.ynabTxnId || null,
             ynab_txn: s.ynabTxn ? JSON.stringify(s.ynabTxn) : null,
@@ -11402,6 +11426,7 @@
             name: cData.name,
             link: cData.autoshipLink || '',
             nextDate: cData.autoshipNextDate || '',
+            dateLocked: shipAutoshipDateOf(cardEl),
             every: cData.autoshipEvery || '',
             approved: isAutoshipApproved(cData),
           })
@@ -11851,9 +11876,12 @@
       const c = STATE.cardData[id];
       if (!c) return false;
       const prevDate = c.autoshipNextDate || '';
+      const cardEl0 = board.querySelector(`.card[data-id="${id}"]`);
+      const orderDate = !c.ghostOf && (link || nextDate || every >= 1) ? shipAutoshipDateOf(cardEl0) : '';
+      if (orderDate) nextDate = orderDate; // (the order's date is the item's)
       c.autoshipLink = link;
       c.autoshipNextDate = nextDate;
-      c.autoshipEvery = nextDate && every > 1 ? every : null; // blank / 1 = every month
+      c.autoshipEvery = every >= 1 ? every : null; // blank = not set
       // `approved` omitted = leave the approval alone (it lapses on its own
       // if the date changed -- see isAutoshipApproved); explicit true/false is
       // the Autoship modal's checkbox.
@@ -11882,13 +11910,14 @@
       if (!s) return false;
       s.autoshipLink = link;
       s.autoshipNextDate = nextDate;
-      s.autoshipEvery = nextDate && every > 1 ? every : null;
+      s.autoshipEvery = every >= 1 ? every : null;
       if (approved !== undefined || !nextDate) s.autoshipApproved = approved && nextDate ? nextDate : '';
       const shipEl = board.querySelector(`.shipment[data-id="${id}"]`);
       if (shipEl) {
         shipEl.dataset.autoshipLink = link || '';
         shipEl.dataset.autoshipNext = nextDate || '';
-        propagateShipmentAutoship(shipEl, link, nextDate, s.autoshipEvery || 1);
+        propagateShipmentAutoship(shipEl, link, nextDate, s.autoshipEvery || 0);
+        syncItemDatesFromShip(shipEl);
       }
       recalcAll();
       persist();
@@ -12810,6 +12839,7 @@
             <span class="autoship-date-text" id="autoship-date-display">No date set</span>
             <svg class="autoship-date-cal-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5 1.5v2.5M11 1.5v2.5"/></svg>
           </button>
+          <div class="autoship-date-note" id="autoship-date-note" style="display:none">Taken from the order's Autoship date</div>
         </div>
         <div class="snm-field full">
           <label for="autoship-every">Repeats Every (months) — leave blank for every month</label>
@@ -12864,6 +12894,7 @@
     }
   }
   dateTriggerEl.addEventListener('click', () => {
+    if (dateTriggerEl.disabled) return;
     window.openDatePicker({
       anchorEl: dateTriggerEl,
       value: dateTriggerEl.dataset.value || null,
@@ -12874,14 +12905,18 @@
       },
     });
   });
-  function openAutoshipModal({ id, name, link, nextDate, kind, approved, every } = {}) {
+  let _dateLocked = '';
+  function openAutoshipModal({ id, name, link, nextDate, kind, approved, every, dateLocked } = {}) {
     if (!id) return;
     _autoshipCardId = id;
     _autoshipKind = kind === 'ship' ? 'ship' : 'card';
     document.getElementById('autoship-item-name').textContent = name || '';
     document.getElementById('autoship-link').value = link || '';
-    setDateTrigger(nextDate || '');
-    document.getElementById('autoship-every').value = every > 1 ? String(every) : '';
+    _dateLocked = kind === 'ship' ? '' : (dateLocked || '');
+    setDateTrigger(_dateLocked || nextDate || '');
+    dateTriggerEl.disabled = !!_dateLocked;
+    document.getElementById('autoship-date-note').style.display = _dateLocked ? '' : 'none';
+    document.getElementById('autoship-every').value = every >= 1 ? String(every) : '';
     approvedEl.checked = !!approved && !!nextDate;
     syncApproveRow();
     document.getElementById('autoship-clear-btn').style.display = link ? '' : 'none';
@@ -12919,8 +12954,9 @@
     const statusEl = document.getElementById('autoship-status-msg');
     const link = document.getElementById('autoship-link').value.trim();
     const nextDate = dateTriggerEl.dataset.value || '';
-    const everyRaw = Math.round(Number(document.getElementById('autoship-every').value));
-    const every = everyRaw > 1 ? Math.min(everyRaw, 60) : 1;
+    const everyText = document.getElementById('autoship-every').value.trim();
+    const everyRaw = Math.round(Number(everyText));
+    const every = everyText !== '' && everyRaw >= 1 ? Math.min(everyRaw, 60) : null; // (blank = not set)
     const ok = saveAutoship(_autoshipCardId, link, nextDate, approvedEl.checked, every);
     if (ok === false) { statusEl.textContent = `Save failed — ${_autoshipKind === 'ship' ? 'shipment' : 'card'} not found, try refreshing.`; return; }
     closeAutoshipModal();
