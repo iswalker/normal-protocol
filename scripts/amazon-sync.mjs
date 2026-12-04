@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 export const asinOf = (link) => { const m = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/i.exec(String(link || '')); return m ? m[1].toUpperCase() : null; };
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const monthNo = (name) => MONTHS.indexOf(String(name || '').trim().slice(0, 3).toLowerCase()) + 1;
-const MAX_AMAZON_MONTHS = 6; // (Amazon offers 2/3/5/6/7 weeks and 1-6 months)
+const MAX_AMAZON_MONTHS = 12; // (a subscription's own schedule panel offers 2-8 weeks and 1-6 and 12 months; the new-subscription picker stops at 6)
 
 // every item of a Staged order named Amazon (a projected copy takes the ASIN of the item it comes from), for the "on Amazon, not on the board" check
 export function boardAmazonItems({ orders, items }) {
@@ -63,7 +63,7 @@ export function buildManifest({ orders, items }) {
       boardDate: date, nextDelivery: dm ? { year: +dm[1], month: +dm[2] } : (monthNo(o.month) ? { year: Number(o.year), month: monthNo(o.month) } : null),
       itemId: it.order_item_id, orderId: it.order_id, orderMonth: o.month, orderYear: Number(o.year),
       problems: [
-        ...(every == null ? ['no Repeats Every (nor ev N mo) on the board'] : every > MAX_AMAZON_MONTHS ? ['Repeats Every ' + every + ' is more than Amazon allows (' + MAX_AMAZON_MONTHS + ' months)'] : []),
+        ...(every == null ? ['no Repeats Every (nor ev N mo) on the board'] : every > MAX_AMAZON_MONTHS ? ['Repeats Every ' + every + ' is more than Amazon offers (' + MAX_AMAZON_MONTHS + ' months at most)'] : []),
         ...(dm ? [] : ['no Autoship date']),
       ],
     });

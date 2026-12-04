@@ -22,7 +22,7 @@ const items = [
   it('placed', 'oP', { autoship_link: 'https://www.amazon.com/dp/B000000001/' }),
   it('noLink', 'oA', { autoship_link: null }),
   it('noQty', 'oA', { order_qty_bottles: 0, autoship_link: 'https://www.amazon.com/dp/B000000002/' }),
-  it('other', 'oA', { autoship_link: 'https://www.amazon.com/dp/B000000003/', autoship_every: 12, autoship_next_date: '2027-01-05' }),
+  it('other', 'oA', { autoship_link: 'https://www.amazon.com/dp/B000000003/', autoship_every: 18, autoship_next_date: '2027-01-05' }),
   it('loose', null),
 ];
 let m = buildManifest({ orders, items });
@@ -31,7 +31,7 @@ const real = m.find((e) => e.itemId === 'real');
 check('An item asks for its quantity, its Repeats Every (falling back to ev N mo), and the month of its Autoship date (its order\'s when it has none)', real.asin === 'B00GK618MM' && real.qty === 2 && real.everyMonths === 6 && real.nextDelivery.year === 2026 && real.nextDelivery.month === 12, JSON.stringify(real));
 check('The Autoship date of the order wins over a stale date on the item itself', m.find((e) => e.itemId === 'other').nextDelivery.month === 12 && m.find((e) => e.itemId === 'other').nextDelivery.year === 2026, JSON.stringify(m.find((e) => e.itemId === 'other').nextDelivery));
 check('The same product in a later month is noted, not asked for', real.later.length === 1 && real.later[0].itemId === 'later', JSON.stringify(real.later));
-check('Repeats Every above what Amazon allows is flagged, not silently changed', m.find((e) => e.itemId === 'other').problems.some((p) => /more than Amazon allows/.test(p)) && real.problems.length === 0, JSON.stringify(m.map((e) => e.problems)));
+check('Repeats Every above what Amazon allows is flagged, not silently changed', m.find((e) => e.itemId === 'other').problems.some((p) => /more than Amazon offers/.test(p)) && real.problems.length === 0, JSON.stringify(m.map((e) => e.problems)));
 // ── "on Amazon but not on the board" ──
 const board = boardAmazonItems({ orders, items });
 check('The board feed lists every item of a Staged Amazon order, a projected copy under the ASIN of its source, none from other merchants / placed orders', board.length === 6 && board.filter((b) => b.a === 'B00GK618MM').length === 3 && !board.some((b) => b.n === 'wrongMerchant' || b.n === 'placed'), JSON.stringify(board));
@@ -49,6 +49,6 @@ const text = lines.join('\n');
 check('Items on Amazon that are not on the board are listed under their delivery month (the one on the board is not)', /Dec 2026 delivery: 2 on Amazon/.test(text) && /Some Protein Powder/.test(text) && !/D-Ribose/.test(text), text);
 check('...with quantity and interval', /Some Protein Powder.*\(1 every 6 weeks\)/.test(text) && /noLink Supplement 90 caps.*\(1 every 1 month\)/.test(text), text);
 check('...an unlinked board item that looks like it is offered as the likely match', /noLink Supplement 90 caps.*looks like the board's "noLink"/.test(text), text);
-check('...a month with no Amazon order on the board is only counted', /months with no Amazon order on the board: 1 items \(Mar 2027: 1\)/.test(text) && !/Far away/.test(text), text);
-check('...and a clean board says so', amazonExtras([tiles[0]], grouped, '2026-12-03')[0].startsWith('Every item'), amazonExtras([tiles[0]], grouped, '2026-12-03').join('|'));
+check('...only the soonest delivery month is reported (not the later ones)', !/Far away/.test(text) && !/Mar 2027/.test(text) && !/Also on Amazon/.test(text) && lines.filter((l) => /delivery:/.test(l)).length === 1, text);
+check('...and a clean board says so', amazonExtras([tiles[0]], grouped, '2026-12-03')[0] === 'Every item on Amazon for the Dec 2026 delivery is on the board.', amazonExtras([tiles[0]], grouped, '2026-12-03').join('|'));
 console.log('\n' + pass + '/' + (pass + fail) + ' passed'); process.exit(fail ? 1 : 0);

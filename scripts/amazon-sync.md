@@ -10,7 +10,7 @@ and every run ends with the "on Amazon but not on the board" list (step 5).
 
 ## 1. What Amazon should look like (board half, read-only)
 `node scripts/amazon-sync.mjs` → `{ items: [{ asin, name, qty, everyMonths, nextDelivery: {year, month}, boardDate, problems, later }] }`.
-Items with `problems` (no Repeats Every, no date, or more than 6 months — Amazon's maximum) are reported and skipped.
+Items with `problems` (no Repeats Every, no date, or more than 12 months — Amazon's maximum (a subscription's own panel offers 2–8 weeks, 1–6 and 12 months; if the wanted value isn't in the dropdown, report it and skip)) are reported and skipped.
 
 | Board | Amazon field ("Change your delivery schedule") |
 |---|---|
@@ -32,7 +32,7 @@ Set only the fields that differ (the selects are Amazon's own dropdowns: click o
 Close the dialog with × without Apply when only reading.
 
 ## 5. Print what is on Amazon but not on the board (every run)
-For the delivery months in which the board has an Amazon order, list the Amazon subscriptions whose ASIN is not on the board for that month, so the user can add them to the board (and link them). Months with no Amazon order on the board are only counted.
+For the SOONEST delivery month on Amazon only (the one about to go out; not later months), list the Amazon subscriptions whose ASIN is not on the board for that month, so the user can add them to the board (and link them).
 1. `node scripts/amazon-sync.mjs --board` → the board's Amazon items by month (`[{y, m, a: [ASINs], n: [names without a link]}]`).
 2. On the Amazon page (after scrolling down so all 47-odd tiles are rendered — the grid fills lazily, check `document.querySelectorAll('div[data-edit-url]').length`), run one JS call that pastes the function from `scripts/amazon-extras.js`, builds `tiles` (`asin` from the tile's `data-edit-url`, `title` = first text line, `next` = "Next delivery: …" text, `qty`/`every`/`unit` from "N units every M months|weeks"), calls `amazonExtras(tiles, BOARD, 'YYYY-MM-DD today')` and stores the lines on `window.__report`; read it back in slices (the tool cuts a result at ~800 characters).
 3. Show the user the list (grouped by delivery month; "~" hints name the board's unlinked item that looks like the product).
