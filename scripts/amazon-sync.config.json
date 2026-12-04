@@ -1,0 +1,4 @@
+{
+  "_": "ASINs the Amazon sync may touch (the ASIN is in the item's Autoship Link: amazon.com/dp/<ASIN>/). Empty list = every linked item.",
+  "allow": ["B00GK618MM"]
+}

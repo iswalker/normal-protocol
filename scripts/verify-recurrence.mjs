@@ -305,6 +305,16 @@ try {
     let items = await menuItems();
     const ai = items.indexOf('Add Autoship');
     check('End Date: a recurring item\'s menu has "Add End Date" right above "Add Autoship"', ai > 0 && items[ai - 1] === 'Add End Date', JSON.stringify(items));
+    {
+      // adding an Autoship to an item that recurs on the board starts Repeats Every at the item's own "ev N mo"
+      const evN = await page.evaluate(() => document.querySelector('.card[data-id="oi_root"]').dataset.recur);
+      await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add Autoship' }).click();
+      await page.waitForSelector('#autoship-overlay', { state: 'visible' });
+      const evDef = await page.inputValue('#autoship-every');
+      check('Autoship: Repeats Every starts at ev N mo of the item (and can be changed)', evN && evDef === evN, evN + ' vs ' + evDef);
+      await page.click('#autoship-cancel-btn'); await page.waitForTimeout(200);
+      await page.evaluate(() => { document.querySelectorAll('.ship-ctx-menu').forEach((m) => m.remove()); });
+    }
     check('End Date: ...and a ghost (projection) has no such entry', await (async () => { await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await page.waitForTimeout(200); await page.evaluate((id) => document.querySelector('.card[data-id="' + id + '"] [data-act="open-card-menu"]').click(), s[1].id); await page.waitForSelector('.ship-ctx-menu'); const it = await page.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim())); await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await page.waitForTimeout(200); return !it.includes('Add End Date') && !it.includes('Edit End Date'); })());
     await menuItems();
     await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add End Date' }).click();

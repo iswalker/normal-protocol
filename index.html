@@ -11427,7 +11427,7 @@
             link: cData.autoshipLink || '',
             nextDate: cData.autoshipNextDate || '',
             dateLocked: shipAutoshipDateOf(cardEl),
-            every: cData.autoshipEvery || '',
+            every: cData.autoshipEvery || (cData.recur ? Number(cData.recur) : ''), // (no interval entered yet: the item's own "ev N mo" is the starting point)
             approved: isAutoshipApproved(cData),
           })
         ));
