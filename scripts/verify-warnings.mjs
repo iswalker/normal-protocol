@@ -198,6 +198,67 @@ const browser = await chromium.launch();
 // assume items stay where the fixture put them, so their pages start with the setting ON; the sort tests below switch it off.
 { const nc = browser.newContext.bind(browser); browser.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); if (localStorage.getItem('np_clear_empty') === null) localStorage.setItem('np_clear_empty', '0'); } catch {} }); return c; }; }
 smartWaits(browser); // (page.waitForTimeout(ms) = up to ms; see test-idle.mjs)
+
+// ── Shards ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// node scripts/verify-warnings.mjs --shard 2/4   (or SHARD=2/4) runs only the 2nd of 4 shards; with no argument everything runs.
+// The suite is a chain on one shared board page ('main', always shard 1) followed by independent blocks, each `if (mine('id')) { ... }`
+// with its own page and mock data. The blocks are dealt out so every shard takes about the same time: SEG_SECONDS says how long each
+// takes (SEG_TIMES=1 node scripts/verify-warnings.mjs prints the current figures). A NEW block: give it an id, wrap it in
+// if (mine('id')) { ... }, and add the id here (a block missing from the table runs in shard 1 and is reported).
+const SHARD = (() => {
+  const a = process.argv.indexOf('--shard'), m = /^(\d+)\/(\d+)$/.exec(process.env.SHARD || (a >= 0 ? process.argv[a + 1] : '') || '');
+  return m && +m[2] >= 1 && +m[1] >= 1 && +m[1] <= +m[2] ? { i: +m[1], n: +m[2] } : { i: 1, n: 1 };
+})();
+const SEG_SECONDS = {
+  'main': 77,
+  'a-brand-new-order-glides': 3,
+  'receive-a-quantity-mode-decrement': 1,
+  'a-month-that-has-just': 1,
+  'merge-an-order-into-another': 6,
+  'right-clicking-an-open-context': 5,
+  'the-month-strip-0-months': 5,
+  'clicking-a-month-s-title': 6,
+  'settings-clear-empty-orders-on': 9,
+  'two-cards-of-one-supplement': 1,
+  'punt-on-one-recurring-item': 2,
+  'black-friday-prime-day-spent': 4,
+  'black-friday-orders-cover-december': 1,
+  'preemptive-on-a-black-friday': 2,
+  'ynab-matching-ordered-approved-orders': 2,
+  'inventory-track-via-separate-budget': 10,
+  'carry-forward-the-next-month': 2,
+  'projections-stuck-in-a-completed': 1,
+  'settings-sort-items-manually-off': 3,
+  'settings-notes-a-free-text': 4,
+  'multi-select-drag-a-rectangle': 12,
+  'saving-writes-only-what-changed': 18,
+  'placing-an-order-ordered-entered': 1,
+  'settings-configure-merchants-shorthand-abbreviations': 4,
+  'a-big-board-1-000': 5,
+  'touch-screens-taps-leave-nothing': 7,
+  'phone-inventory-stays-pinned-to': 2,
+  'mobile-panel-renders-and-approve': 2,
+  'a-lapsed-cloudflare-access-sign': 4,
+};
+const SEG_PLAN = (() => {
+  const loads = Array(SHARD.n).fill(0), plan = {};
+  loads[0] = SEG_SECONDS.main; plan.main = 1;
+  Object.keys(SEG_SECONDS).filter((k) => k !== 'main').sort((a, b) => SEG_SECONDS[b] - SEG_SECONDS[a] || (a < b ? -1 : 1)).forEach((k) => {
+    const s = loads.indexOf(Math.min(...loads)); loads[s] += SEG_SECONDS[k]; plan[k] = s + 1;
+  });
+  return plan;
+})();
+const SEG_LOG = [];
+const mine = (id) => {
+  if (!(id in SEG_PLAN) && SHARD.i === 1) console.log('NOTE  block "' + id + '" is not in SEG_SECONDS: it runs in shard 1');
+  if (process.env.SEG_TIMES) SEG_LOG.push([id, Date.now()]);
+  return (SEG_PLAN[id] || 1) === SHARD.i;
+};
+process.on('exit', () => {
+  if (!process.env.SEG_TIMES || !SEG_LOG.length) return;
+  const out = {}; SEG_LOG.forEach(([id, at], k) => { out[id] = Math.round(((SEG_LOG[k + 1] ? SEG_LOG[k + 1][1] : Date.now()) - at) / 1000); });
+  console.log('SEGTIMES ' + JSON.stringify(out));
+});
 const errors = [];
 
 async function openBoard(viewport, setup) {
@@ -222,6 +283,7 @@ const rowFor = (page, name) => panel(page).locator('.warn-row', { has: page.loca
 const clearOfHead = (page, sel) => page.evaluate((q) => { const el = document.querySelector(q); const head = el.closest('.month').querySelector(':scope > .month-head'); const t = el.getBoundingClientRect().top, hb = head.getBoundingClientRect().bottom; return { ok: t >= hb - 1 && t <= hb + 80, t, hb }; }, sel);
 
 try {
+  if (mine('main')) {
   const { ctx, page } = await openBoard({ width: 1700, height: 1000 });
   const names = await rowNames(page);
   // SHOT_DIR=<dir> saves screenshots of the panel for eyeballing
@@ -1517,9 +1579,10 @@ try {
   // ── nothing leaks into past/other structure ──
   check('no JS errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
+  }
 
   // ── Receive: a quantity-mode "decrement" item (blank Price, no Dose/Day) must WITHDRAW -- never preview or log an increase ──
-  {
+  if (mine('receive-a-quantity-mode-decrement')) {
     const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const rp = await rc.newPage();
     const logged = [];
@@ -1558,7 +1621,7 @@ try {
   }
 
   // ── a month that has just ended stays on the board until its Needs Attention rows are closed out ──
-  {
+  if (mine('a-month-that-has-just')) {
     const P = monthAt(-1);
     const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const pm = String(MON.indexOf(P.month) + 1).padStart(2, '0');
@@ -1593,7 +1656,7 @@ try {
   }
 
   // ── Merge an order into another: from the order menu ("Merge into") and by dropping an order on top of another ──
-  {
+  if (mine('merge-an-order-into-another')) {
     const mc = await browser.newContext({ viewport: { width: 1500, height: 1500 } });
     await mc.addInitScript(() => { try { localStorage.setItem('np_clear_empty', '0'); } catch {} });
     const mp = await mc.newPage();
@@ -1725,7 +1788,7 @@ try {
   }
 
   // ── right-clicking an open context menu pins it until a click outside ──
-  {
+  if (mine('right-clicking-an-open-context')) {
     const pc = await browser.newContext({ viewport: { width: 1500, height: 900 } });
     const pp = await pc.newPage();
     const errs = [];
@@ -1801,7 +1864,7 @@ try {
   }
 
   // ── the month strip: $0 months are greyed; a month with no column (hidden by a filter) cannot be jumped to; the unfiltered-totals button ──
-  {
+  if (mine('the-month-strip-0-months')) {
     const sc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
     const sp2 = await sc.newPage();
     const errs = [];
@@ -1933,7 +1996,7 @@ try {
   }
 
   // ── clicking a month's title while filtered: filters clear, and that month stays exactly where it is ──
-  {
+  if (mine('clicking-a-month-s-title')) {
     const kc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
     const kp = await kc.newPage();
     const errs = [];
@@ -2027,7 +2090,7 @@ try {
   }
 
   // ── Settings > "Clear Empty Orders on Reload" (default ON): an order with no items is never saved and is gone after a reload ──
-  {
+  if (mine('settings-clear-empty-orders-on')) {
     const ec = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await ec.addInitScript(() => { try { if (!sessionStorage.getItem('ce_init')) { sessionStorage.setItem('ce_init', '1'); localStorage.removeItem('np_clear_empty'); } } catch {} }); // (the shipped default -- nothing stored -- on the first load only)
     const ep = await ec.newPage();
@@ -2107,7 +2170,7 @@ try {
   }
 
   // ── two cards of one supplement in an order: the one that sorts BELOW (a toggled-OFF one) runs on from the one above it ──
-  {
+  if (mine('two-cards-of-one-supplement')) {
     const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await rc.addInitScript(() => { try { localStorage.setItem('np_sort_manual', '0'); } catch {} }); // (items sort themselves)
     const rp = await rc.newPage();
@@ -2143,7 +2206,7 @@ try {
   }
 
   // ── "Punt" on one recurring item: its series moves on to the next occurrence, Inventory is untouched ──
-  {
+  if (mine('punt-on-one-recurring-item')) {
     const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const rp = await rc.newPage();
     const logged = [], patched = [], errs = [];
@@ -2190,7 +2253,7 @@ try {
   }
 
   // ── Black Friday / Prime Day: Spent comes from YNAB memo tags, and the settings dialog controls them ──
-  {
+  if (mine('black-friday-prime-day-spent')) {
     const Y = now.getMonth() <= 10 ? now.getFullYear() : now.getFullYear() + 1; // year of the next Nov
     const MON3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const yc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -2279,7 +2342,7 @@ try {
   }
 
   // ── Black Friday orders cover December run-outs, Prime Day orders cover July's (clock fixed at Nov 12, 2026) ──
-  {
+  if (mine('black-friday-orders-cover-december')) {
     const fixed = new Date(2026, 10, 12, 12, 0, 0);
     const day0 = new Date(2026, 10, 12);
     const dTo = (y, m, d) => Math.round((new Date(y, m, d) - day0) / 86400000);
@@ -2311,7 +2374,7 @@ try {
   }
 
   // ── Preemptive on a Black Friday / Prime Day order: just "pin it to the top of the column, in its own section" ──
-  {
+  if (mine('preemptive-on-a-black-friday')) {
     const pc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await pc.clock.setFixedTime(new Date(2026, 10, 12, 12, 0, 0));
     const pp = await pc.newPage();
@@ -2352,7 +2415,7 @@ try {
   }
 
   // ── YNAB matching: Ordered / Approved orders move to Entered when a recent Health transaction pays for them ──
-  {
+  if (mine('ynab-matching-ordered-approved-orders')) {
     const mc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await mc.clock.setFixedTime(new Date(2026, 10, 12, 12, 0, 0)); // Nov 12, 2026
     await mc.addInitScript(() => { localStorage.setItem('np_ynab_token', 'tok'); localStorage.setItem('np_ynab_budget_id', 'b1'); });
@@ -2432,7 +2495,7 @@ try {
   }
 
   // ── Inventory "Track via Separate Budget": out of Planned / Spent, still in Max ──
-  {
+  if (mine('inventory-track-via-separate-budget')) {
     const sc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await sc.clock.setFixedTime(new Date(2026, 10, 12, 12, 0, 0));
     // a stand-in visualViewport the test can shrink, like a phone's keyboard coming up
@@ -2566,7 +2629,7 @@ try {
   }
 
   // ── carry-forward: the next month starts after a completed order's bottle -- logged or not ──
-  {
+  if (mine('carry-forward-the-next-month')) {
     const cc = await browser.newContext({ viewport: { width: 1500, height: 800 } });
     await cc.clock.setFixedTime(new Date(2026, 10, 19, 12, 0, 0)); // Nov 19, 2026
     const cp = await cc.newPage();
@@ -2604,7 +2667,7 @@ try {
   }
 
   // ── projections stuck in a completed order (never ordered, no inventory row, earlier than their root) are removed ──
-  {
+  if (mine('projections-stuck-in-a-completed')) {
     const gc = await browser.newContext({ viewport: { width: 1500, height: 800 } });
     await gc.clock.setFixedTime(new Date(2026, 10, 19, 12, 0, 0));
     const gp = await gc.newPage();
@@ -2643,7 +2706,7 @@ try {
   }
 
   // ── Settings > "Sort Items Manually" (off by default): items inside an order sort themselves ──
-  {
+  if (mine('settings-sort-items-manually-off')) {
     const qc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await qc.addInitScript(() => { try { localStorage.setItem('np_sort_manual', '0'); } catch {} }); // (the default: off)
     const qp = await qc.newPage();
@@ -2695,7 +2758,7 @@ try {
   }
 
   // ── Settings > Notes: a free-text box for the whole board, first in the menu, saved to the database ──
-  {
+  if (mine('settings-notes-a-free-text')) {
     const nc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const np = await nc.newPage();
     np.on('pageerror', (e) => errors.push('notes test: ' + String(e)));
@@ -2755,7 +2818,7 @@ try {
   }
 
   // ── multi-select: drag a rectangle (mouse) / press-hold-drag (touch) / Ctrl-click; handles then act on all of them ──
-  {
+  if (mine('multi-select-drag-a-rectangle')) {
     const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
     const crow = (id, name, oid, pos, ip) => ({ order_item_id: id, order_id: oid, month: 'Nov', year: 2026, block_position: pos, item_position: ip, supplement: name, price_per_bottle: 10, order_qty_bottles: 1, include_in_total: 1 });
     const mkModel = () => ({
@@ -2920,7 +2983,7 @@ try {
   }
 
   // ── saving writes only what changed; a stale tab can't undo another device ──
-  {
+  if (mine('saving-writes-only-what-changed')) {
     const wc = await browser.newContext({ viewport: { width: 1400, height: 900 }, realClock: true }); // (this one compares timestamps with the live clock)
     const wp = await wc.newPage();
     const ten = Array.from({ length: 10 }, (_, i) => monthAt(i));
@@ -3055,7 +3118,7 @@ try {
   }
 
   // ── placing an order (Ordered/Entered) in a FUTURE month flags it Preemptive ──
-  {
+  if (mine('placing-an-order-ordered-entered')) {
     const pc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const pp = await pc.newPage();
     const pPuts = [];
@@ -3103,7 +3166,7 @@ try {
   }
 
   // ── Settings > Configure Merchants Shorthand: abbreviations below 1250px, full names kept underneath ──
-  {
+  if (mine('settings-configure-merchants-shorthand-abbreviations')) {
     const sc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const sp = await sc.newPage();
     let shList = [];
@@ -3218,7 +3281,7 @@ try {
   }
 
   // ── a big board (~1,000 cards): filter buttons stay snappy, and jumping to a deep order still lands right ──
-  {
+  if (mine('a-big-board-1-000')) {
     const bc = await browser.newContext({ viewport: { width: 1700, height: 1000 } });
     const bp = await bc.newPage();
     const bMonths = [], bOrders = [], bItems = [], bInv = [], bLog = [];
@@ -3283,7 +3346,7 @@ try {
   }
 
   // ── touch screens: taps leave nothing "hot"; Inventory rides up as a sheet and eases back down ──
-  {
+  if (mine('touch-screens-taps-leave-nothing')) {
     const openTouch = async (viewport, extra = {}) => {
       const c = await browser.newContext({ viewport, hasTouch: true, ...extra });
       const p = await c.newPage();
@@ -3366,6 +3429,7 @@ try {
   }
 
   // ── a brand-new order glides into view (it lands below the panels at the top of the month, maybe off screen) ──
+  if (mine('a-brand-new-order-glides')) {
   for (const [label, vp] of [['desktop', { width: 1700, height: 700 }], ['mobile', { width: 390, height: 700 }]]) {
     const c = await openBoard(vp), p = c.page, mid = `${M0.month}_${M0.year}`;
     await p.evaluate((mid) => { document.querySelector(`.month[data-id="${mid}"]`).scrollTop = 1e6; document.getElementById('tab-board').scrollTop = 1e6; }, mid);
@@ -3382,9 +3446,10 @@ try {
     check(`${label}: a new order scrolls into view, just below the month header`, jump.ok, JSON.stringify(jump));
     await c.ctx.close();
   }
+  }
 
   // ── phone: Inventory stays pinned to the visible part of the screen when the keyboard pans the page ──
-  {
+  if (mine('phone-inventory-stays-pinned-to')) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
     // a stand-in visualViewport the test can pan (headless has no on-screen keyboard)
     await ctx.addInitScript(() => {
@@ -3420,6 +3485,7 @@ try {
   }
 
   // ── mobile: panel renders and Approve is tappable ──
+  if (mine('mobile-panel-renders-and-approve')) {
   const m = await openBoard({ width: 390, height: 800 });
   if (process.env.SHOT_DIR) await m.page.screenshot({ path: join(process.env.SHOT_DIR, 'warn-mobile.png') });
   if (process.env.SHOT_DIR) await m.page.locator('header').screenshot({ path: join(process.env.SHOT_DIR, 'header-mobile.png') });
@@ -3469,9 +3535,11 @@ try {
   await m.page.locator('#inv-modal-close').click();
   await m.page.waitForTimeout(200);
   await m.ctx.close();
+  }
 
   // ── a lapsed Cloudflare Access sign-in must not look like "server down" ──
   // (localhost has no Access in front, so use a fake non-local hostname mapped to this server)
+  if (mine('a-lapsed-cloudflare-access-sign')) {
   const b2 = await chromium.launch({ args: ['--host-resolver-rules=MAP np.test 127.0.0.1'] });
   { const nc = b2.newContext.bind(b2); b2.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); if (localStorage.getItem('np_clear_empty') === null) localStorage.setItem('np_clear_empty', '0'); } catch {} }); return c; }; } // (same as the main browser: items stay where the fixture put them)
   try {
@@ -3544,6 +3612,7 @@ try {
     await c3.close();
   } finally {
     await b2.close();
+  }
   }
 } catch (e) {
   checks.push({ name: 'test run completed', ok: false, detail: String(e && e.stack || e) });
