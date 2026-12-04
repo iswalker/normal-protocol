@@ -10982,17 +10982,29 @@
   // HOVER_CAPABLE wiring, further down). e only needs clientX/clientY --
   // a synthetic tap/hover "event" is just a plain object with coordinates,
   // same contract buildCtxMenu already uses.
-  // The column "Next/Previous Month" means: from a real month the next REAL month
-  // (Black Friday / Prime Day are only reachable through the month pickers); from a
-  // pseudo-month its immediate neighbour.
+  // "Next/Previous Month" is the CALENDAR neighbour, whether or not the board has a column for it yet (a column
+  // is made when the item actually moves -- see realizeMonth): from a real month the next REAL month (Black Friday /
+  // Prime Day are only reachable through the month pickers); from a pseudo-month the real month it follows
+  // (previous) or the one after that (next). Still none (disabled) at either end of the board.
   function stepMonthEl(allMonths, idx, dir) {
     const here = allMonths[idx];
-    const fromPseudo = !!here && here.classList.contains('month--pseudo');
+    if (!here) return null;
+    const fromPseudo = here.classList.contains('month--pseudo');
+    let any = false;
     for (let j = idx + dir; j >= 0 && j < allMonths.length; j += dir) {
-      if (fromPseudo || !allMonths[j].classList.contains('month--pseudo')) return allMonths[j];
+      if (fromPseudo || !allMonths[j].classList.contains('month--pseudo')) { any = true; break; }
     }
-    return null;
+    if (!any) return null;
+    const name = here.querySelector('.mname')?.textContent.trim(), year = parseInt(here.querySelector('.msub')?.textContent.trim(), 10);
+    if (!year) return null;
+    let ord; // year*12 + month of the target
+    if (isPseudoName(name)) ord = year * 12 + PSEUDO_MONTHS[name].after + (dir > 0 ? 1 : 0);
+    else { const m = MONTH_NAMES.indexOf(name); if (m < 0) return null; ord = year * 12 + m + dir; }
+    const tYear = Math.floor(ord / 12), tIdx = ord - tYear * 12;
+    return board.querySelector('.month[data-id="' + MONTH_NAMES[tIdx] + '_' + tYear + '"]') || { pendingMonth: { year: tYear, mIdx: tIdx } };
   }
+  // the column for a stepMonthEl answer (made now if it was only a calendar neighbour)
+  const realizeMonth = (m) => (m && m.pendingMonth ? ensureMonthEl(m.pendingMonth.year, m.pendingMonth.mIdx) : m);
   // ── multi-select ───────────────────────────────────────────────────────────────
   // Items (cards -- not dividers, not projections) are picked by dragging a rectangle over them (mouse: drag on
   // empty space; touch: press and hold, then drag), or one at a time with Ctrl/Cmd-click. Selected items are
@@ -11129,13 +11141,13 @@
         recalcAll(); persist();
       }));
       menu.appendChild(ctxDivider());
-      menu.appendChild(ctxItem('Move to Next Month', !nextMonthEl, () => moveAllToMonth(nextMonthEl)));
-      menu.appendChild(ctxItem('Move to Previous Month', !prevMonthEl, () => moveAllToMonth(prevMonthEl)));
+      menu.appendChild(ctxItem('Move to Next Month', !nextMonthEl, () => moveAllToMonth(realizeMonth(nextMonthEl))));
+      menu.appendChild(ctxItem('Move to Previous Month', !prevMonthEl, () => moveAllToMonth(realizeMonth(prevMonthEl))));
       menu.appendChild(ctxMonthPick('Move to', monthEl, moveAllToMonth));
       menu.appendChild(orderPickRow('Move to', moveAllToOrder));
       menu.appendChild(ctxDivider());
-      menu.appendChild(ctxItem('Copy to Next Month', !nextMonthEl, () => copyAllToMonth(nextMonthEl)));
-      menu.appendChild(ctxItem('Copy to Previous Month', !prevMonthEl, () => copyAllToMonth(prevMonthEl)));
+      menu.appendChild(ctxItem('Copy to Next Month', !nextMonthEl, () => copyAllToMonth(realizeMonth(nextMonthEl))));
+      menu.appendChild(ctxItem('Copy to Previous Month', !prevMonthEl, () => copyAllToMonth(realizeMonth(prevMonthEl))));
       menu.appendChild(ctxMonthPick('Copy to', monthEl, copyAllToMonth));
       menu.appendChild(orderPickRow('Copy to', copyAllToOrder));
       menu.appendChild(ctxItem('Duplicate', false, () => {
@@ -11428,7 +11440,7 @@
             link: cData.autoshipLink || '',
             nextDate: cData.autoshipNextDate || '',
             dateLocked: shipAutoshipDateOf(cardEl),
-            every: cData.autoshipEvery || (cData.recur ? Number(cData.recur) : ''), // (no interval entered yet: the item's own "ev N mo" is the starting point)
+            every: cData.autoshipEvery || (cData.recur ? Math.min(6, Number(cData.recur)) : ''), // (no interval entered yet: the item's own "ev N mo" is the starting point, 6 at most -- e.g. ev 12 starts at 6)
             approved: isAutoshipApproved(cData),
           })
         ));
@@ -11436,13 +11448,13 @@
         menu.appendChild(ctxItem('Move to Top', isFirst, () => { container.prepend(cardEl); recalcAll(); persist(); }));
         menu.appendChild(ctxItem('Move to End', isLast, () => { container.append(cardEl); recalcAll(); persist(); }));
         menu.appendChild(ctxDivider());
-        menu.appendChild(ctxItem('Move to Next Month', !hasNext, () => moveCardToMonth(nextMonthEl)));
-        menu.appendChild(ctxItem('Move to Previous Month', !hasPrev, () => moveCardToMonth(prevMonthEl)));
+        menu.appendChild(ctxItem('Move to Next Month', !hasNext, () => moveCardToMonth(realizeMonth(nextMonthEl))));
+        menu.appendChild(ctxItem('Move to Previous Month', !hasPrev, () => moveCardToMonth(realizeMonth(prevMonthEl))));
         menu.appendChild(ctxMonthPick('Move to', monthEl, moveCardToMonth));
         menu.appendChild(ctxOrderPickRow());
         menu.appendChild(ctxDivider());
-        menu.appendChild(ctxItem('Copy to Next Month', !hasNext, () => copyCardToMonth(nextMonthEl)));
-        menu.appendChild(ctxItem('Copy to Previous Month', !hasPrev, () => copyCardToMonth(prevMonthEl)));
+        menu.appendChild(ctxItem('Copy to Next Month', !hasNext, () => copyCardToMonth(realizeMonth(nextMonthEl))));
+        menu.appendChild(ctxItem('Copy to Previous Month', !hasPrev, () => copyCardToMonth(realizeMonth(prevMonthEl))));
         menu.appendChild(ctxMonthPick('Copy to', monthEl, copyCardToMonth));
         menu.appendChild(ctxOrderPickRow('Copy to', copyCardToOrder));
         menu.appendChild(ctxItem('Duplicate', false, () => {
@@ -11584,13 +11596,13 @@
         recalcAll(); persist();
       }));
       menu.appendChild(ctxDivider());
-      menu.appendChild(ctxItem('Move to Next Month', !hasNext, () => moveShipToMonth(nextMonthEl)));
-      menu.appendChild(ctxItem('Move to Previous Month', !hasPrev, () => moveShipToMonth(prevMonthEl)));
+      menu.appendChild(ctxItem('Move to Next Month', !hasNext, () => moveShipToMonth(realizeMonth(nextMonthEl))));
+      menu.appendChild(ctxItem('Move to Previous Month', !hasPrev, () => moveShipToMonth(realizeMonth(prevMonthEl))));
       menu.appendChild(ctxMonthPick('Move to', monthEl, moveShipToMonth));
       menu.appendChild(mergePickRow());
       menu.appendChild(ctxDivider());
-      menu.appendChild(ctxItem('Copy to Next Month', !hasNext, () => copyShipToMonth(nextMonthEl)));
-      menu.appendChild(ctxItem('Copy to Previous Month', !hasPrev, () => copyShipToMonth(prevMonthEl)));
+      menu.appendChild(ctxItem('Copy to Next Month', !hasNext, () => copyShipToMonth(realizeMonth(nextMonthEl))));
+      menu.appendChild(ctxItem('Copy to Previous Month', !hasPrev, () => copyShipToMonth(realizeMonth(prevMonthEl))));
       menu.appendChild(ctxMonthPick('Copy to', monthEl, copyShipToMonth));
       menu.appendChild(ctxItem('Duplicate', false, () => {
         const sid = uid('s_');

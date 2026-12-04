@@ -560,6 +560,54 @@ try {
     check('…every copy reads "ev ' + N + ' mo"', evs.length > 0 && evs.every((v) => v === String(N)), JSON.stringify(evs));
     await ctx.close();
   }
+  // ── "Move to Next / Previous Month" is the calendar neighbour even where the board has no column for it yet ──
+  {
+    const Y = now.getFullYear() + 2; // (far past the months the board pads, so Oct / Nov Y really are absent)
+    const months = [];
+    for (let k = 0; k < 28; k++) { // Aug Y .. Nov Y+2, except October and November of Y (Black Friday Y is there)
+      const d = new Date(Y, 7 + k, 1);
+      if (d.getFullYear() === Y && (d.getMonth() === 9 || d.getMonth() === 10)) { if (d.getMonth() === 10) months.push({ month: 'Black Friday', year: Y }); continue; }
+      months.push({ month: MON[d.getMonth()], year: d.getFullYear() });
+    }
+    serverBoard = {
+      months: months.map((m, p) => ({ ...m, position: p + 1, notes: '' })), orders: [],
+      items: [
+        card('oi_bf', null, { month: 'Black Friday', year: Y }, 1, 1, 'Betaine', { recur: 12 }),
+        card('oi_sep', null, { month: 'Sep', year: Y }, 1, 1, 'Sepcard', { recur: 12 }),
+      ],
+    };
+    patches.length = 0;
+    const { ctx, page } = await openBoard();
+    await settle(page);
+    const hasCol = (id) => page.evaluate((i) => !!document.querySelector('.month[data-id="' + i + '"]'), id);
+    const monthOf = (id) => page.evaluate((i) => { const c = document.querySelector('.card[data-id="' + i + '"]'); return c ? c.closest('.month').dataset.id : null; }, id);
+    const pick = async (id, label) => {
+      await page.evaluate((i) => { const b = document.querySelector('.card[data-id="' + i + '"] [data-act="open-card-menu"]'); b.scrollIntoView({ block: 'center', inline: 'center' }); b.click(); }, id);
+      await page.waitForSelector('.ship-ctx-menu');
+      await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: label }).first().click();
+      await settle(page);
+    };
+    check('(setup) the board has no October / November column that year', !(await hasCol('Oct_' + Y)) && !(await hasCol('Nov_' + Y)));
+    // the default for a new Autoship: the item's ev N mo, 6 at most (ev 12 starts at 6)
+    await page.evaluate((i) => { const b = document.querySelector('.card[data-id="' + i + '"] [data-act="open-card-menu"]'); b.scrollIntoView({ block: 'center', inline: 'center' }); b.click(); }, 'oi_bf');
+    await page.waitForSelector('.ship-ctx-menu');
+    await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add Autoship' }).click();
+    await page.waitForSelector('#autoship-overlay', { state: 'visible' });
+    check('Autoship: an item that recurs every 12 months starts Repeats Every at 6', (await page.inputValue('#autoship-every')) === '6', await page.inputValue('#autoship-every'));
+    await page.click('#autoship-cancel-btn'); await page.waitForTimeout(200);
+    await pick('oi_bf', 'Move to Previous Month');
+    check('From Black Friday, Previous Month is November that year (made, though the board had no column for it)', (await monthOf('oi_bf')) === 'Nov_' + Y, await monthOf('oi_bf'));
+    check('...and nothing in between (no October) was made', !(await hasCol('Oct_' + Y)));
+    await pick('oi_sep', 'Move to Next Month');
+    check('From September, Next Month is October (made), not the next column that exists', (await monthOf('oi_sep')) === 'Oct_' + Y, await monthOf('oi_sep'));
+    await pick('oi_sep', 'Move to Next Month');
+    check('...and then November, in sequence', (await monthOf('oi_sep')) === 'Nov_' + Y, await monthOf('oi_sep'));
+    await pick('oi_sep', 'Move to Next Month');
+    check('...then December', (await monthOf('oi_sep')) === 'Dec_' + Y, await monthOf('oi_sep'));
+    await pick('oi_bf', 'Move to Next Month');
+    check('From November, Next Month is December', (await monthOf('oi_bf')) === 'Dec_' + Y, await monthOf('oi_bf'));
+    await ctx.close();
+  }
 } catch (e) {
   errors.push('TEST CRASH: ' + (e && e.stack || e));
 }
