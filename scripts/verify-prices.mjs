@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { smartWaits } from './test-idle.mjs';
 import { startFakeTurso } from './fake-turso.mjs';
 import * as priceRecords from '../functions/api/price-records.js';
 import * as inventoryItems from '../functions/api/inventory-items.js';
@@ -219,6 +220,7 @@ await call(inventoryItems, 'Post', '', { name: 'Omega 3', bottle_size: 100, dail
 const itemId = (await call(inventoryItems, 'Get')).body[0].id;
 
 const browser = await chromium.launch();
+smartWaits(browser); // (page.waitForTimeout(ms) = up to ms; see test-idle.mjs)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   const page = await ctx.newPage();
@@ -252,6 +254,8 @@ try {
   await page.waitForSelector('#price-overlay', { state: 'visible' });
   await row.locator('[data-f="merchant"]').fill('iHerb'); await row.locator('[data-f="merchant"]').press('Enter');
   await page.waitForFunction(() => !document.querySelector('#pr-body tr').dataset.draft);
+  // (the row stops being a draft when the record is created; the merchant itself is saved right after -- wait for it to be in the database)
+  for (let i = 0; i < 100 && !(dbRecs().length === 1 && dbRecs()[0].merchant === 'iHerb'); i++) await page.waitForTimeout(50);
   check('The first thing typed creates the record', dbRecs().length === 1 && dbRecs()[0].merchant === 'iHerb' && dbRecs()[0].bottle_size === 100, JSON.stringify(dbRecs()));
   await row.locator('[data-f="price"]').fill('100'); await row.locator('[data-f="price"]').press('Enter');
   check('Price is formatted as money', (await row.locator('[data-f="price"]').inputValue()) === '100.00');
@@ -990,7 +994,7 @@ try {
     await tr.locator('.pr-merchant').fill(merchant); await tr.locator('.pr-merchant').press('Enter');
     await tr.locator('[data-f="price"]').fill(String(price)); await tr.locator('[data-f="price"]').press('Enter');
     await page.waitForTimeout(250);
-    if (typeWord) { await tr.locator('.pr-type-btn').focus(); await page.keyboard.type(typeWord); await page.waitForTimeout(300); }
+    if (typeWord) { await tr.locator('.pr-type-btn').focus(); await page.keyboard.type(typeWord); await page.waitForTimeout(950); /* (the picker's type-ahead buffer empties after 900 ms: the next word must not be added to this one) */ }
   };
   await addRec('Zz Cheap', 5, '');
   await addRec('Zz Mid', 12, 'Any');

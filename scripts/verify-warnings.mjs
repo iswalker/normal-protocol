@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { smartWaits } from './test-idle.mjs';
 import { applyPatch, clone } from './board-model.mjs';
 
 const ROOT = normalize(join(fileURLToPath(import.meta.url), '..', '..'));
@@ -196,6 +197,7 @@ const browser = await chromium.launch();
 // Items inside an order now sort themselves by default (Settings > "Sort Items Manually" off). Most of these checks
 // assume items stay where the fixture put them, so their pages start with the setting ON; the sort tests below switch it off.
 { const nc = browser.newContext.bind(browser); browser.newContext = async (o) => { const { realClock, ...opts } = o || {}; const c = await nc(opts); if (!realClock) await c.clock.setFixedTime(PAGE_TIME); await c.addInitScript(() => { try { if (localStorage.getItem('np_sort_manual') === null) localStorage.setItem('np_sort_manual', '1'); if (localStorage.getItem('np_clear_empty') === null) localStorage.setItem('np_clear_empty', '0'); } catch {} }); return c; }; }
+smartWaits(browser); // (page.waitForTimeout(ms) = up to ms; see test-idle.mjs)
 const errors = [];
 
 async function openBoard(viewport, setup) {
@@ -2807,11 +2809,9 @@ try {
     await pg.waitForSelector('.ship-ctx-menu', { timeout: 5000 });
     const items = await pg.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()));
     check('Bulk menu: the item menu of a selected item says how many it acts on (Delete N items ...), without the single-item actions', items[0] === '2 items selected' && items.includes('Delete 2 items') && !items.some((x) => /Autoship|Divider/.test(x)), JSON.stringify(items));
-    await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'Order' }) }).last().locator('select').selectOption({ label: 'Beta Co (2) - $20.00' }).catch(async () => {
-      // (the label carries the order's live summary: pick whichever option names Beta Co)
-      const val = await pg.evaluate(() => { const row = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => [...r.querySelectorAll('option')].some((o) => o.textContent === 'New Order') && /Move to/.test(r.textContent)); const o = [...row.querySelectorAll('option')].find((x) => /Beta Co/.test(x.textContent)); return o && o.value; });
-      await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption(val);
-    });
+    // (the option's label carries the order's live summary -- name, count, total, first items: pick whichever option names Beta Co)
+    const val = await pg.evaluate(() => { const row = [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-pick')].find((r) => [...r.querySelectorAll('option')].some((o) => o.textContent === 'New Order') && /Move to/.test(r.textContent)); const o = [...row.querySelectorAll('option')].find((x) => /Beta Co/.test(x.textContent)); return o && o.value; });
+    await pg.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'Move to' }).filter({ has: pg.locator('option', { hasText: 'New Order' }) }).locator('select').selectOption(val);
     await pg.waitForTimeout(600);
     check('Bulk menu: "Move to [Order]" moves ALL the selected items into that order', (await parentOf(pg, 'ms_a1')) === 'ms_o2' && (await parentOf(pg, 'ms_a2')) === 'ms_o2' && (await parentOf(pg, 'ms_a3')) === 'ms_o1' && (await parentOf(pg, 'ms_b1')) === 'ms_o2', JSON.stringify([await parentOf(pg, 'ms_a1'), await parentOf(pg, 'ms_a2'), await parentOf(pg, 'ms_a3')]));
     check('…and it is saved (the moved items belong to the new order in the database)', ['ms_a1', 'ms_a2'].every((id) => model.items.find((x) => x.order_item_id === id).order_id === 'ms_o2'));

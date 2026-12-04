@@ -12,6 +12,7 @@
     "verify": "node scripts/verify-board.mjs",
     "verify:orders": "node scripts/verify-orders-integration.mjs",
     "verify:warnings": "node scripts/verify-warnings.mjs",
+    "verify:all": "node scripts/verify-all.mjs",
     "verify:amazon": "node scripts/verify-amazon-manifest.mjs",
     "verify:access": "node scripts/verify-access-middleware.mjs",
     "verify:sync": "node --no-warnings scripts/verify-orders-sync.mjs",

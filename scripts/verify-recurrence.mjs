@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { smartWaits } from './test-idle.mjs';
 import { applyPatch, clone } from './board-model.mjs';
 
 const ROOT = normalize(join(fileURLToPath(import.meta.url), '..', '..'));
@@ -79,6 +80,7 @@ const check = (name, cond, detail = '') => checks.push({ name, ok: !!cond, detai
 await new Promise((r) => server.listen(0, r));
 const base = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
+smartWaits(browser); // (page.waitForTimeout(ms) = up to ms; see test-idle.mjs)
 const errors = [];
 
 async function openBoard() {

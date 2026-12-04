@@ -10,6 +10,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 - **Never write to the live Turso DB** (`dev:local` hits the real one). Tests use `scripts/fake-turso.mjs` (in-memory SQLite) or mock routes.
 - Shell: prefix `export PATH="/c/Program Files/nodejs:$PATH"`. Files use CRLF — the Edit tool is fine; for multi-edit patches write a small `.cjs` that normalises `\r\n` → `\n`, edits with exact-once string replaces, then restores CRLF.
 - UI preferences (see memory): avoid horizontal scrollbars (size to content up to the viewport, % column widths, inner box scrolls with `scrollbar-gutter`); right-click pins any open dropdown/popover (`el._pinned`).
+- **`npm run verify:all`** runs every suite at once (~3.5 min instead of ~8.5; a failed suite is re-run once and reported FLAKY if it then passes; `--serial`, `--jobs N`, `--no-retry`, or suite names to narrow). In the browser suites `page.waitForTimeout(ms)` means "up to ms" (`scripts/test-idle.mjs`: returns when no timer / request / animation / scroll is going on) -- if a check depends on real elapsed time, wait for the actual condition (or `SLOW_WAITS=1` to get fixed pauses back). Wait for the DB / DOM state you assert on rather than sleeping.
 - Tests: `npm run verify:amazon` (Amazon sync manifest + not-on-the-board list, 14), `node scripts/verify-warnings.mjs` (board + most UI, ~600 checks), `npm run verify:prices` (Inventory pricing, ~175), `verify:recurrence`, `verify:sync`, `verify:access`. Run all five before pushing.
 
 ## Repo map
