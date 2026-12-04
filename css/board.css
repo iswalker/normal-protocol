@@ -1,0 +1,1573 @@
+    #tab-board {
+      --accent: #70c4bb;
+      --accent-deep: #3f8f87;
+      --accent-tint: #eaf6f4;
+      --b-ink: #1c2426;
+      --ink-2: #51606a;
+      --ink-3: #8a979e;
+      --line: #e4e9ea;
+      --line-soft: #eef2f2;
+      --b-bg: #eef1f2;
+      --paper: #ffffff;
+      --soon: #e08a3c;
+      --soon-tint: #fdf3e8;
+      --out: #d6504a;
+      --out-tint: #fbecea;
+      --shadow-card: 0 1px 2px rgba(28, 36, 38, .06), 0 1px 1px rgba(28, 36, 38, .04);
+      --shadow-pop: 0 10px 28px rgba(28, 36, 38, .16);
+      --font-ui: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+      --font-num: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
+      background: var(--cream);
+      color: var(--b-ink);
+      font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
+      /* own scroll pane filling the viewport below the header, so the horizontal
+         scrollbar is pinned to the bottom of the screen rather than mid-page */
+      height: calc(100vh - 48px);
+      overflow: auto;
+    }
+
+    @keyframes sb-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(112, 196, 187, .5); }
+      70% { box-shadow: 0 0 0 7px rgba(112, 196, 187, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(112, 196, 187, 0); }
+    }
+
+    /* ── board scroller ── */
+    #tab-board .board {
+      display: flex; gap: 16px; align-items: flex-start;
+      padding: 16px;
+      min-height: 100%;
+    }
+    /* Shown until the first render() call overwrites #board's innerHTML --
+       replaces what used to be a blank page while /api/orders loads. */
+    #tab-board .board-loading {
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+      width: 100%; padding: 80px 0; color: var(--ink-3); font-size: 13px;
+    }
+    #tab-board .board-spinner {
+      width: 30px; height: 30px; border-radius: 50%;
+      border: 3px solid var(--line); border-top-color: var(--accent);
+      animation: board-spin .5s linear infinite;
+    }
+    @keyframes board-spin { to { transform: rotate(360deg); } }
+
+    /* ── month column ── */
+    #tab-board .month {
+      width: 1200px;
+      display: flex; flex-direction: column;
+      background: #fff; border: 1px solid #dde3e4; border-radius: 14px;
+    }
+    #tab-board .month-head {
+      padding: 7px 11px 7px 11px; display: flex; align-items: center; gap: 10px;
+      position: sticky; top: 0; z-index: 20;
+      background: #fff; border-radius: 14px 14px 0 0;
+      box-shadow: 0 1px 0 transparent;
+      transition: box-shadow .15s;
+    }
+    #tab-board .month-head.is-stuck { box-shadow: 0 1px 0 #dde3e4; }
+    .month-sentinel { height: 0; }
+    #tab-board .month-title { display: flex; align-items: baseline; gap: 7px; flex: none; }
+    #tab-board .month-title .mname { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+    #tab-board .month--pseudo .month-title .mname { white-space: nowrap; } /* "Black Friday" is longer than a month name; keep it on one line */
+    /* Hidden by default (mobile) -- shown again on desktop, see the
+       min-width:681px block below. Either way .msub still carries the year
+       text that several places (jump-to-month, month sort/lookup) read via
+       textContent, so it's display:none here, not removed. */
+    #tab-board .month-title .msub {
+      display: none; font-family: var(--font-num); font-size: 11px; color: var(--ink-3);
+    }
+    #tab-board .month-title .mcount {
+      font-family: var(--font-num); font-size: 10px; cursor: pointer;
+      color: var(--ink-2); background: #dbe2e3; padding: 1px 7px; border-radius: 20px;
+    }
+    #tab-board .month-metrics { margin-left: auto; margin-right: -9px; display: flex; align-items: center; }
+    #tab-board .metric {
+      display: flex; flex-direction: column; align-items: flex-end;
+      padding: 0 9px; border-left: 1px solid #d7dedf; line-height: 1.15;
+    }
+    #tab-board .metric:first-child { border-left: 0; }
+    #tab-board .metric:last-child { padding-right: 0; }
+    #tab-board .metric .mk {
+      font-size: 8.5px; font-weight: 600; letter-spacing: .06em;
+      text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
+    }
+    #tab-board .metric .mv {
+      font-family: var(--font-num); font-size: 14.5px; font-weight: 500;
+      margin-top: 2px; letter-spacing: -.01em;
+    }
+    #tab-board .metric.is-total .mv { color: var(--ink-2); font-weight: 600; transition: color .15s; }
+    #tab-board .metric.is-max .mv { color: var(--ink-2); }
+    #tab-board .metric.spent .mv { color: var(--b-ink); transition: color .15s; }
+    /* Spent and Planned both jump-navigate (see jumpToMonthSection) and
+       share one teal "you are here" indicator between them, mutually
+       exclusive -- Planned lit while scrolled above the completed/locked
+       section, Spent lit once scroll-spy finds it in view, kept in sync on
+       scroll the same way the month-strip's own is-current highlight is
+       (see updateCurrentMonthFromScroll). */
+    #tab-board .metric.spent, #tab-board .metric.is-total { cursor: pointer; }
+    #tab-board .metric.spent.is-current-section .mv,
+    #tab-board .metric.is-total.is-current-section .mv { color: var(--accent-deep); }
+    #tab-board .field label .lbl-sub { color: var(--ink-3); font-weight: 500; }
+
+    #tab-board .month-list {
+      min-height: 40px; padding: 4px 11px 11px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    #tab-board .month-list > * { flex: 0 0 auto; }
+
+    /* ── Needs-attention panel: sits between the month header and its order
+       list (a sibling of .month-list, never inside it -- the list's children
+       are assumed to be only cards/shipments all over this file). Same
+       orange/red vocabulary as the SOON/OUT badges. ── */
+    #tab-board .month-warn, #tab-board .month-warn-tail { padding: 0; } /* a child of .month-list now, which supplies the side padding */
+    /* Same chrome as a shipment block (teal tint, border, radius, shadow),
+       with the header/count dressed like .ship-name/.scount. */
+    #tab-board .warn-box {
+      background: var(--accent-tint); border: 1px solid #cfe6e2; border-radius: 11px;
+      box-shadow: var(--shadow-card); padding: 5px 9px 6px 12px;
+    }
+    /* The title sits OUTSIDE the box, as a section label like "Preemptive Orders"
+       (it's a .month-sec-head); the "n completed" chip sits at the far right of
+       the rule. */
+    #tab-board .warn-head { align-items: center; }
+    #tab-board .warn-head::after { order: 1; }
+    #tab-board .warn-box > .warn-row:first-child { border-top: 0; }
+    #tab-board .warn-row {
+      display: flex; align-items: center; gap: 8px; min-width: 0;
+      padding: 4px 0; border-top: 1px solid #d6e6e2;
+    }
+    #tab-board .warn-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+    #tab-board .warn-name {
+      font-size: 12.5px; font-weight: 600; color: var(--b-ink); letter-spacing: -.01em;
+      min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #tab-board .warn-name[data-act] { cursor: pointer; }
+    @media (hover: hover) { #tab-board .warn-name[data-act]:hover { text-decoration: underline; } }
+    /* "<item> autoships <date> · …" -- plain prefix text, no label chrome */
+    #tab-board .warn-detail { font-size: 12px; color: var(--ink-3); min-width: 0; }
+    #tab-board .warn-overdue { color: var(--out); }
+    /* the item's run-out next to an autoship date: red when it runs out first */
+    #tab-board .warn-ro.is-gap { color: var(--out); }
+    /* order month -> jumps to that order; the item name above opens Inventory */
+    #tab-board .warn-month { color: var(--accent-deep); font-weight: 500; cursor: pointer; }
+    @media (hover: hover) { #tab-board .warn-month:hover { text-decoration: underline; } }
+    /* "runs out 12/3 · 23d" -> opens the item in Inventory */
+    #tab-board .warn-ro-link { color: var(--accent-deep); font-weight: 500; cursor: pointer; }
+    @media (hover: hover) { #tab-board .warn-ro-link:hover { text-decoration: underline; } }
+    /* Clickable ship date (opens the Autoship link, same as the date on the card) -- orange like the card's own pending date */
+    #tab-board .warn-date { color: var(--soon); font-weight: 700; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    @media (hover: hover) { #tab-board .warn-date.has-link:hover { text-decoration: underline; } }
+    #tab-board .warn-btn {
+      flex: none; height: 22px; padding: 0 9px; border: 1px solid #c4cdd0; border-radius: 8px;
+      background: #fff; font: 500 11.5px/1 var(--font-ui); color: var(--ink-2); cursor: pointer;
+    }
+    @media (hover: hover) { #tab-board .warn-btn:hover { border-color: var(--accent); color: var(--accent-deep); } }
+    #tab-board .warn-btn.is-approve { border-color: var(--accent); background: #fff; color: var(--accent-deep); }
+    @media (hover: hover) { #tab-board .warn-btn.is-approve:hover { background: var(--accent); color: #fff; } }
+    /* "n completed" chip, top-right of the panel's header (approved autoships + ignored run-outs): hover (or tap) lists them with restore buttons */
+    #tab-board .warn-ign {
+      order: 2; flex: none; border: none; border-radius: 20px;
+      background: rgba(255, 255, 255, .7); padding: 1px 9px 2px 9px; font: 500 11px/1.5 var(--font-ui);
+      letter-spacing: 0; text-transform: none; color: var(--ink-3); cursor: pointer;
+    }
+    #tab-board .warn-ign.is-open { color: var(--accent-deep); background: #fff; }
+    @media (hover: hover) { #tab-board .warn-ign:hover { color: var(--accent-deep); background: #fff; } }
+    /* Ignored-items popover (lives on <body>, so no #tab-board variables here) */
+    .warn-ign-pop {
+      position: fixed; z-index: 9000; display: none; box-sizing: border-box;
+      width: min(430px, calc(100vw - 16px)); max-height: 60vh; overflow-y: auto;
+      background: #fff; border: 1.5px solid var(--ink-12); border-radius: 10px;
+      box-shadow: 0 6px 20px rgba(23,26,28,0.14); padding: 6px 10px 8px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+    }
+    .wip-head { display: flex; align-items: center; gap: 8px; padding: 2px 0 6px; }
+    .wip-title { flex: 1 1 auto; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-60); }
+    /* same height as a Needs Attention row (.warn-row): 4px padding around a 22px button */
+    .wip-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid #eef0ef; }
+    /* one line per item: name, then the detail, each ellipsised rather than wrapping */
+    .wip-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+    .wip-name { flex: 0 1 auto; max-width: 50%; min-width: 0; font-size: 12.5px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wip-detail { flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--ink-60); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wip-btn {
+      flex: none; height: 22px; padding: 0 9px; border: 1px solid #3f8f87; border-radius: 8px;
+      background: #fff; color: #3f8f87; font: 500 11.5px/1 inherit; font-family: inherit; cursor: pointer;
+    }
+    @media (hover: hover) { .wip-btn:hover { background: #3f8f87; color: #fff; } }
+    /* ── Preemptive mirrors: a next-month order flagged Launch Preemptively,
+       shown (fully expanded, standard colours, fully editable -- edits apply
+       to the real order) at the bottom of THIS month's open orders. A block
+       inside .month-list that is neither .shipment nor .card, whose contents
+       live in shadow DOM, so every total/save/sort/query that walks the
+       board skips it. ── */
+    #tab-board .month-preempt { display: flex; flex-direction: column; gap: 6px; }
+    /* each mirror is a shadow-DOM host -- see renderPreemptMirrors */
+    #tab-board .pre-host { display: block; }
+    @keyframes warn-flash { from { box-shadow: 0 0 0 3px rgba(112, 196, 187, .8); } to { box-shadow: 0 0 0 3px rgba(112, 196, 187, 0); } }
+    #tab-board .warn-flash { animation: warn-flash 1.4s ease-out; }
+
+    /* add buttons that live inline in the month / shipment header rows */
+    #tab-board .month-head .add-btn, #tab-board .ship-head .add-btn {
+      flex: 0 0 auto; height: 22px; padding: 0 7px 1px; gap: 5px;
+      border: 1px solid #c4cdd0; border-radius: 8px; background: rgba(255, 255, 255, .7);
+      font-size: 11.5px; color: var(--ink-2);
+    }
+    /* Inline in the header's natural flex order (see shipmentHTML): sits right
+       after "+ Item", so it moves with the row instead of needing a pixel
+       offset that only lined up for one particular header width. Desktop
+       repositions this pixel-precisely instead -- see the min-width:681px
+       block below. */
+    #tab-board .ship-min-date {
+      font-family: var(--font-num); font-size: 12px; color: var(--accent-deep);
+      white-space: nowrap; flex: 0 0 auto;
+    }
+    /* Forces a flex line-break right after the stage buttons on narrow
+       screens (see the max-width:680px block below) — a no-op on desktop,
+       where .ship-head never wraps. */
+    #tab-board .ship-row-break { display: none; }
+    /* "Launch Preemptively" toggle -- outlined while off, teal once on (the
+       same on-state the header filter buttons use). */
+    #tab-board .ship-preempt {
+      display: inline-flex; align-items: center; gap: 3px;
+      flex: 0 0 auto; height: 20px; padding: 0 8px 0 5px; border: 1px solid #c4cdd0; border-radius: 8px;
+      background: rgba(255, 255, 255, .7); font: 500 10px/1 var(--font-ui); color: var(--ink-3);
+      cursor: pointer; white-space: nowrap;
+    }
+    #tab-board .ship-preempt svg { width: 11px; height: 11px; flex: none; }
+    @media (hover: hover) { #tab-board .ship-preempt:hover { border-color: var(--accent); color: var(--accent-deep); background: #fff; } }
+    #tab-board .ship-preempt.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    @media (hover: hover) { #tab-board .ship-preempt.is-on:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; } }
+    @media (hover: hover) { #tab-board .month-head .add-btn:hover, #tab-board .ship-head .add-btn:hover {
+      border-color: var(--accent); color: var(--accent-deep); background: #fff;
+    } }
+    /* Desktop keeps the original placement -- a plain-text field (same
+       treatment as item/shipment notes, no box/border of its own) sitting
+       right after "+ Order", taking the room a per-month search box used to
+       occupy (the header's global search box now covers that, filtering
+       every month at once). #tab-board .month-notes-row (mobile's
+       own separate row, below) is desktop-hidden entirely; only mobile
+       relocates the field out of .month-head, since only mobile ever
+       complained about an editable field being glued to a position:sticky
+       header while the list under it scrolls -- a sticky ancestor drags
+       every descendant along as it pins. Padding matches .month-list's own
+       left/right inset (11px) so the field lines up with the shipments
+       below it instead of hugging the container's bare edge. */
+    #tab-board .month-notes-row { display: none; padding: 2px 11px 8px; }
+    #tab-board .month-notes {
+      display: block; font-size: 12px; color: #222;
+      outline: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: text;
+    }
+    #tab-board .month-notes:empty::before { content: attr(placeholder); opacity: .35; pointer-events: none; }
+    #tab-board .month-notes:focus { color: var(--fg); overflow: visible; text-overflow: clip; white-space: normal; }
+    #tab-board .month-notes--desktop { flex: 1 1 0; min-width: 0; }
+    /* Cards/shipments hidden by an active month search -- a whole .month
+       column too, once none of its own content matches (see
+       applyMonthSearch), so a search doesn't leave the board cluttered with
+       empty columns the way an unmatched shipment/card would otherwise be
+       left visible-but-empty. The month-strip's own $ summary at the top
+       is a separate element (not a .month) and stays put either way. */
+    #tab-board .month-list > .search-hide,
+    #tab-board .ship-body > .search-hide,
+    #tab-board .board > .month.search-hide { display: none !important; }
+
+    /* ── shipment block ── */
+    #tab-board .shipment {
+      background: var(--accent-tint); border: 1px solid #cfe6e2; border-radius: 11px;
+      box-shadow: var(--shadow-card); overflow: hidden;
+    }
+    #tab-board .ship-head {
+      display: flex; align-items: center; gap: 8px; padding: 5px 9px 5px 6px;
+      background: transparent; position: relative;
+    }
+    #tab-board .ship-id { min-width: 0; flex: 0 1 auto; display: flex; align-items: baseline; gap: 7px; margin-right: 0; }
+    #tab-board .ship-name {
+      font-size: 13px; font-weight: 600; letter-spacing: -.01em; outline: none;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+    }
+    #tab-board .ship-name:focus { text-overflow: clip; overflow: visible; }
+    /* (renamed with a right-click -- see startShipRename; while a filter is on a click goes to the order, like a month's title) */
+    #tab-board .ship-name:not([contenteditable]) { cursor: default; user-select: none; -webkit-user-select: none; }
+    #tab-board.is-filtered .ship-name:not([contenteditable]) { cursor: pointer; }
+    @media (hover: hover) { #tab-board.is-filtered .ship-name:not([contenteditable]):hover { color: var(--teal); } }
+    #tab-board .ship-id .scount {
+      flex: none; font-family: var(--font-num); font-size: 10px; color: var(--ink-2);
+      background: #d6e6e2; padding: 1px 7px; border-radius: 20px;
+    }
+    #tab-board .ship-id .scount .scount-q { color: var(--ink-3); }
+    #tab-board .ship-total {
+      font-family: var(--font-num); font-size: 14px; font-weight: 600;
+      color: var(--accent-deep); text-align: right;
+    }
+    /* Same idea as the month header's own Planned/Max split (.metric.is-max
+       .mv) -- the shipment's own "of all items, included or not" ceiling,
+       just inline as "$X / $Y" instead of a separate labeled metric since
+       there's no room for a header here. */
+    #tab-board .ship-total .ship-max { color: var(--ink-3); font-weight: 500; }
+    #tab-board .ship-body { padding: 9px; display: flex; flex-direction: column; gap: 9px; min-height: 30px; }
+    #tab-board .ship-body > * { flex: 0 0 auto; }
+    #tab-board .ship-body:empty::after {
+      content: 'Drop a card here'; display: block; text-align: center; padding: 10px 0;
+      font-size: 11px; color: var(--ink-3); font-family: var(--font-num);
+      border: 1px dashed #bcd8d2; border-radius: 8px;
+    }
+
+    /* ── card ── */
+    #tab-board .card {
+      position: relative; background: var(--paper); border: 1px solid var(--line);
+      border-radius: 10px; box-shadow: var(--shadow-card); padding: 10px 11px 11px;
+    }
+    #tab-board .month-list > .card { border-color: #cdd6d8; }
+    #tab-board .card               { border-left: 3px solid #d2d9da; }
+    #tab-board .card.tier-reorder  { border-left-color: var(--accent); }
+    #tab-board .card.tier-soon     { border-left-color: var(--soon); }
+    #tab-board .card.tier-out      { border-left-color: var(--out); }
+    #tab-board .card:not(.counted) { border-style: dashed; }
+    #tab-board .card-top { display: flex; align-items: flex-start; gap: 7px; }
+    /* drag handles: a circular menu-glyph button, shared look on cards
+       (.card-grip) and shipments (.ship-grip, replacing the old truck
+       icon). Also the sole way to open the card/shipment context menu --
+       tap on touch (see initGripTapContextMenu), hover-dwell on
+       hover-capable devices (see the HOVER_CAPABLE wiring near
+       openCardCtxMenu/openShipCtxMenu) -- no callout/selection UI stealing
+       the mobile tap. */
+    #tab-board .card-grip, #tab-board .ship-grip {
+      cursor: grab; flex: none; -webkit-touch-callout: none; user-select: none;
+      width: 20px; height: 20px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      appearance: none; padding: 0; border: 1.5px solid var(--ink-12);
+      background: var(--paper, #fff); color: var(--ink-3);
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    #tab-board .card-grip svg, #tab-board .ship-grip svg { width: 11px; height: 11px; display: block; margin-top: -1px; }
+    @media (hover: hover) { #tab-board .card-grip:hover, #tab-board .ship-grip:hover { background: var(--accent-tint); color: var(--accent-deep); border-color: var(--accent); } }
+    #tab-board .grip:active, #tab-board .card-grip:active, #tab-board .ship-grip:active { cursor: grabbing; }
+    #tab-board .card-name {
+      flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600;
+      letter-spacing: -.01em; line-height: 1.25; outline: none;
+    }
+    #tab-board .card-name:empty::before { content: 'Name'; color: var(--ink-3); }
+    #tab-board .badge {
+      flex: none; font-family: var(--font-num); font-size: 9.5px; font-weight: 600;
+      letter-spacing: .04em; text-transform: uppercase; padding: 3px 6px;
+      border-radius: 20px; line-height: 1; color: var(--ink-3); background: var(--line-soft);
+    }
+    #tab-board .tier-soon .badge { color: var(--soon); background: var(--soon-tint); }
+    #tab-board .tier-out .badge { color: var(--out); background: var(--out-tint); }
+    #tab-board .proj { display: grid; gap: 8px; margin-top: 10px; }
+    #tab-board .proj .cell { min-width: 0; }
+    #tab-board .proj .pk {
+      font-size: 9px; font-weight: 600; letter-spacing: .07em;
+      text-transform: uppercase; color: var(--ink-3); text-align: center;
+    }
+    /* proj: "16d · Jun 24 → 49d · Jul 27" combined layout */
+    #tab-board .proj .pv { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; justify-content: center; }
+    #tab-board .proj .cur, #tab-board .proj .nxt { display: flex; align-items: baseline; gap: 4px; }
+    #tab-board .proj .dl {
+      font-family: var(--font-num); font-weight: 500; color: var(--b-ink);
+      font-size: 19px; line-height: 1; letter-spacing: -.02em;
+    }
+    #tab-board .proj .dl .u { font-size: 11px; color: var(--ink-3); margin-left: 1px; }
+    #tab-board .proj .ro { font-family: var(--font-num); font-size: 15px; color: var(--b-ink); }
+    #tab-board .proj .sep { font-size: 11px; color: var(--ink-3); margin-left: -4px; }
+    /* Dose/day prefix -- greyed out (var(--ink-3)) the same as the rest of
+       the projection's secondary/auxiliary text (.sep, the arrow), not the
+       bold --b-ink the day-count/date figures get, since it's meant as a
+       quiet sanity-check rather than a primary number. Always visible
+       (unlike .arrow/.nxt below, which only show once .card.has-order) --
+       dose is relevant with or without a placed order. */
+    #tab-board .proj .dose-tag { font-family: var(--font-num); font-weight: normal; color: var(--ink-3); font-size: 12px; }
+    #tab-board .proj .dose-arrow { color: var(--ink-3); font-size: 12px; }
+    #tab-board .tier-soon .proj .cur .dl { color: var(--soon); }
+    #tab-board .tier-out .proj .cur .dl { color: var(--out); }
+    #tab-board .proj .arrow { color: var(--ink-3); font-size: 12px; opacity: 0; width: 0; transition: opacity .15s; }
+    /* Item's Autoship next-ship date, shown between the current and new
+       run-out dates when set (see updateCard) -- same orange as the
+       Inventory popover's "Soon" tag (--soon / #e08a3c), bold so it reads
+       as a distinct marker slotted into the middle of the arrow chain. */
+    /* cursor:pointer unconditional now (not just .has-link) -- hovering
+       always offers the date picker (see initAutoshipDateHover), even on
+       an item with a date but no link yet; the underline stays link-only
+       so it still reads as "click to navigate" specifically. */
+    #tab-board .proj .autoship-date { color: var(--soon); font-weight: 700; font-size: 12px; white-space: nowrap; cursor: pointer; }
+    /* Holding either one on touch opens the calendar picker (see
+       initAutoshipHoldToOpen) instead of the browser's own text-selection
+       callout -- suppress that callout so the hold gesture reads cleanly. */
+    #tab-board .autoship-date, #tab-board .autoship-date-badge, #tab-board .ship-autoship-date {
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    }
+    @media (hover: hover) { #tab-board .proj .autoship-date.has-link:hover { text-decoration: underline; } }
+    /* Approved ship date -- shifts from the pending orange to the same teal
+       the "+4m" duration note uses (--accent-deep). Higher specificity than
+       each base rule above/below so it wins regardless of source order. */
+    #tab-board .proj .autoship-date.is-approved,
+    #tab-board .card-top .autoship-date-badge.is-approved,
+    #tab-board .ship-autoship-date.is-approved { color: var(--accent-deep); }
+    /* Same date, same styling, for a card with no run-out projection to
+       embed it in (.proj is display:none there -- see .no-proj .proj
+       below) -- e.g. an untracked/free-text item, which can still carry an
+       Autoship link with no Inventory dependency at all. Sits next to the
+       name/status badges instead. */
+    #tab-board .card-top .autoship-date-badge {
+      color: var(--soon); font-weight: 700; font-size: 11px; white-space: nowrap; flex: none;
+      cursor: pointer; padding-right: 21px;
+    }
+    @media (hover: hover) { #tab-board .card-top .autoship-date-badge.has-link:hover { text-decoration: underline; } }
+    #tab-board .proj .nxt { opacity: 0; width: 0; overflow: hidden; color: var(--accent-deep); }
+    #tab-board .proj .nxt .dl { font-size: 19px; line-height: 1; letter-spacing: -.02em; color: var(--accent-deep); }
+    #tab-board .proj .nxt .dl .u { font-size: 11px; color: var(--accent); }
+    #tab-board .proj .nxt .ro { font-size: 15px; color: var(--accent-deep); }
+    #tab-board .card.has-order .proj .cur .dl { color: var(--ink-3); font-size: 13px; }
+    #tab-board .card.has-order .proj .cur .ro { font-size: 11px; color: var(--ink-3); }
+    #tab-board .card.has-order .proj .arrow { opacity: 1; width: auto; }
+    #tab-board .card.has-order .proj .nxt { opacity: 1; width: auto; overflow: visible; }
+    #tab-board .order {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      margin-top: 11px; padding-top: 10px; border-top: 1px dashed var(--line);
+    }
+    #tab-board .field { display: flex; flex-direction: column; gap: 3px; }
+    #tab-board .field label {
+      font-size: 9px; font-weight: 600; letter-spacing: .06em;
+      text-transform: uppercase; color: var(--ink-3);
+    }
+    #tab-board .field-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    /* Price-only: flip the amount negative (a credit/discount/coupon
+       line), same idea and same on/active teal as .incl-toggle below --
+       "-" typed directly into the field also drives this, see the
+       keydown handler on input[data-field="price"]. */
+    #tab-board .price-sign-toggle {
+      flex: none; width: 18px; height: 18px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      appearance: none; padding: 0; border: 1.5px solid var(--line);
+      background: #fff; color: var(--ink-3); cursor: pointer;
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    #tab-board .price-sign-toggle svg { width: 9px; height: 9px; display: block; }
+    @media (hover: hover) { #tab-board .price-sign-toggle:hover { border-color: var(--accent); color: var(--accent-deep); } }
+    #tab-board .price-sign-toggle.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    @media (hover: hover) { #tab-board .price-sign-toggle.is-active:hover { background: var(--accent-deep); border-color: var(--accent-deep); } }
+    #tab-board .price-sign-toggle:disabled { opacity: .45; cursor: default; }
+    #tab-board .field-row .input-wrap { flex: 1 1 auto; min-width: 0; }
+    #tab-board .input-wrap {
+      display: flex; align-items: center; gap: 2px;
+      background: #f7f9f9; border: 1px solid var(--line); border-radius: 7px;
+      padding: 0 8px; height: 30px; transition: border-color .12s, background .12s;
+    }
+    #tab-board .input-wrap:focus-within { border-color: var(--accent); background: #fff; }
+    #tab-board .input-wrap .pfx, #tab-board .input-wrap .sfx {
+      font-family: var(--font-num); font-size: 11px; color: var(--ink-3); flex: none;
+    }
+    #tab-board .input-wrap input {
+      width: 100%; min-width: 0; border: 0; background: transparent; outline: none;
+      font-family: var(--font-num); font-size: 13px; color: var(--b-ink);
+      -moz-appearance: textfield; text-align: right;
+    }
+    #tab-board .input-wrap input::-webkit-inner-spin-button,
+    #tab-board .input-wrap input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    #tab-board .card-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+    #tab-board .meta { font-family: var(--font-num); font-size: 10.5px; color: var(--ink-3); }
+    #tab-board .meta b { color: var(--ink-2); font-weight: 500; }
+    #tab-board .card-foot .ototal { margin-left: auto; font-family: var(--font-num); font-size: 14px; font-weight: 500; }
+    #tab-board .card-foot .ototal small {
+      font-size: 9px; color: var(--ink-3); letter-spacing: .05em;
+      font-weight: 600; text-transform: uppercase; margin-right: 5px;
+    }
+    #tab-board .incl-toggle {
+      flex: none; border: 0; background: transparent; padding: 0; cursor: pointer;
+      display: inline-flex; align-items: center; margin-left: 2px;
+    }
+    #tab-board .incl-toggle .sw {
+      width: 30px; height: 17px; border-radius: 20px; background: #d2d9da;
+      position: relative; transition: background .15s;
+    }
+    #tab-board .incl-toggle .sw i {
+      position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2);
+      transition: transform .15s;
+    }
+    @media (hover: hover) { #tab-board .incl-toggle:hover .sw { background: #c3ccce; } }
+    #tab-board .card.counted .incl-toggle .sw { background: var(--accent); }
+    /* a Separate Budget item's toggle (when on) is grey, not the accent: it is not in Planned / Spent */
+    #tab-board .card.counted.separate-budget .incl-toggle .sw { background: #999; }
+    @media (hover: hover) { #tab-board .card.counted.separate-budget .incl-toggle:hover .sw { background: #888; } }
+    @media (hover: hover) { #tab-board .card.counted .incl-toggle:hover .sw { background: var(--accent-deep); } }
+    #tab-board .card.counted .incl-toggle .sw i { transform: translateX(13px); }
+    #tab-board .month-list > .card .badge.loose-tag { display: inline-block; }
+    #tab-board .badge.loose-tag { display: none; background: #eef2f2; color: var(--ink-3); }
+    /* card-end groups incl-toggle/recur/notes; in non-compact it floats top-right */
+    #tab-board .card-end {
+      position: absolute; top: 6px; right: 8px;
+      display: flex; align-items: center; gap: 5px;
+    }
+    #tab-board .add-btn {
+      flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+      height: 34px; border: 1px dashed #c4cdd0; border-radius: 9px;
+      background: transparent; color: var(--ink-2); font-family: var(--font-ui);
+      font-size: 12px; font-weight: 500; cursor: pointer; transition: all .12s;
+    }
+    @media (hover: hover) { #tab-board .add-btn:hover { border-color: var(--accent); color: var(--accent-deep); background: #fff; } }
+    #tab-board .add-btn svg { width: 12px; height: 12px; }
+
+    /* ── Inventory item picker dropdown ── */
+    .inv-picker {
+      /* position:fixed + coordinates set by JS (body portal avoids overflow:hidden clipping) */
+      z-index: 9999;
+      background: #fff; border: 1px solid #c4cdd0; border-radius: 10px;
+      box-shadow: var(--shadow-pop); overflow: hidden; text-align: left;
+      /* local copies of board tokens (picker lives outside #tab-board) */
+      --ip-soon: #e08a3c; --ip-soon-tint: #fdf3e8;
+      --ip-out: #d6504a;  --ip-out-tint: #fbecea;
+      --ip-reorder: #3f8f87; --ip-reorder-tint: #eaf6f4;
+      --ip-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+    .inv-picker { max-width: calc(100vw - 16px); } /* (never wider than the screen -- the JS sizes it from the width below) */
+    .inv-picker:not(.scan-item-picker) { width: 360px; } /* (the picker's JS sizes it from this, see positionPortalPopover) */
+    .inv-picker-search {
+      width: 100%; border: 0; border-bottom: 1px solid var(--line); outline: none;
+      padding: 9px 12px; font-family: var(--font-ui); font-size: 13px; color: var(--b-ink);
+      background: #f7f9f9; border-radius: 10px 10px 0 0;
+    }
+    /* Capped and internally scrollable so the popover itself never grows
+       into a wall spanning the whole page -- up to 50 matches render here
+       (see showItemPicker/showMerchantPicker), typing narrows that down to
+       a handful anyway, so there's no need to show them all at once. */
+    .inv-picker-list { list-style: none; margin: 0; padding: 4px 0; max-height: 280px; overflow-y: auto; }
+    .inv-picker-opt {
+      padding: 5px 8px; font-size: 13px; cursor: pointer; color: #1c2426;
+      transition: background .1s, color .12s; outline: none;
+      border-radius: 6px; margin: 0 4px;
+      display: grid; grid-template-columns: 145px 95px 1fr; align-items: center; gap: 8px;
+    }
+    .inv-picker-opt:focus { background: #f0f2f3; color: #3f8f87; }
+    @media (hover: hover) { .inv-picker-opt:hover { background: #f0f2f3; color: #3f8f87; } }
+    .inv-picker-opt .ipm-left { min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; }
+    .inv-picker-opt .ipm-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .inv-picker-opt .ipm-inlist { flex: none; font-size: 11px; color: #8a979e; white-space: nowrap; font-style: italic; }
+    .inv-picker-opt .ipm-meta { font-family: var(--ip-mono); font-size: 11px; color: #8a979e; white-space: nowrap; text-align: right; }
+    .inv-picker-opt.inv-picker-free { display: block; }
+    .inv-picker-opt .ipm-bars { display: flex; gap: 1px; align-items: center; }
+    .ipm-bar { display: block; flex-shrink: 0; width: 10px; height: 5px; border-radius: 1px; background: #3f8f87; opacity: 0.5; }
+    .inv-picker-opt.is-soon    { background: var(--ip-soon-tint); }
+    .inv-picker-opt.is-soon    .ipm-meta { color: var(--ip-soon); }
+    .inv-picker-opt.is-out     { background: var(--ip-out-tint); }
+    .inv-picker-opt.is-out     .ipm-meta { color: var(--ip-out); }
+    .inv-picker-opt.is-reorder { background: var(--ip-reorder-tint); }
+    .inv-picker-opt.is-reorder .ipm-meta { color: var(--ip-reorder); }
+    .inv-picker-opt.is-soon:focus { background: #fdecd8; }
+    @media (hover: hover) { .inv-picker-opt.is-soon:hover { background: #fdecd8; } }
+    .inv-picker-opt.is-out:focus { background: #f8dcda; }
+    @media (hover: hover) { .inv-picker-opt.is-out:hover { background: #f8dcda; } }
+    .inv-picker-opt.is-reorder:focus { background: #d4f0ed; }
+    @media (hover: hover) { .inv-picker-opt.is-reorder:hover { background: #d4f0ed; } }
+    .inv-picker-opt.is-inlist { opacity: 0.45; }
+    .inv-picker-opt.is-inlist:focus { opacity: 1; }
+    @media (hover: hover) { .inv-picker-opt.is-inlist:hover { opacity: 1; } }
+    .inv-picker-free { color: #3f8f87; font-style: italic; }
+    .inv-picker-empty { padding: 7px 13px; font-size: 12px; color: #8a979e; font-style: italic; }
+
+    /* sortable helpers */
+    #tab-board .sb-ghost { opacity: .4; }
+    /* an order dragged over another order's items is about to be merged into it: the target lights up, and the stand-in for the
+       dragged order shrinks to a thin strip so the target does not balloon while it is held there */
+    #tab-board .shipment.merge-target { outline: 2px solid var(--teal); outline-offset: -2px; background: rgba(121,189,177,0.10); }
+    #tab-board .ship-body > .shipment.sb-ghost { max-height: 34px; overflow: hidden; }
+    #tab-board .sb-chosen { box-shadow: var(--shadow-pop); }
+    #tab-board .sb-drag { transform: none; }
+    #tab-board .month-list.sb-over, #tab-board .ship-body.sb-over { outline: 2px dashed var(--accent); outline-offset: -3px; border-radius: 10px; }
+    /* allow drag clone to escape overflow:hidden on .shipment */
+    .sb-dragging #tab-board .shipment { overflow: visible; }
+    /* Performance: only shipments near the screen are laid out and painted. A
+       board holds hundreds of cards, and every filter / search / Autoship click
+       re-shows or hides most of them -- rendering all of that was most of the
+       lag. content-visibility:auto skips the off-screen ones (the browser
+       remembers each one's real height once it has been drawn; 200px is the
+       guess until then). It is switched off where exact geometry matters: while
+       dragging, inside the Preemptive previews, and (via .no-cv) in a month the
+       board is jumping into. */
+    #tab-board .shipment { content-visibility: auto; contain-intrinsic-size: auto 200px; }
+    /* Orders / items a filter just brought back fade in instead of popping in
+       (see playBoardTransition); the month columns themselves glide to their
+       new places. */
+    @keyframes sb-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    #tab-board .sb-fresh { animation: sb-fade-in .24s ease-out; }
+    @media (prefers-reduced-motion: reduce) { #tab-board .sb-fresh { animation: none; } }
+    .sb-dragging #tab-board .shipment, #tab-board.pre-root .shipment, #tab-board .month.no-cv .shipment { content-visibility: visible; }
+    /* closed-hand cursor while dragging */
+    .sb-dragging, .sb-dragging * { cursor: grabbing !important; }
+
+    /* ── Column alignment in compact mode ─────────────────────────────────
+       Metric order: SPENT | PLANNED | MAX  (MAX rightmost, original)
+
+       Strategy: give MAX a min-width:88px so PLANNED's right edge is predictable
+       for typical amounts (< $1000 → MAX ≤ 7 chars = ~79px fits in 88px):
+         MAX right edge      ≈ 14px (month-head right padding, flush with content right)
+         PLANNED right edge  ≈ 14 + 88 = 102px from .month inner right ← alignment column
+
+       Loose cards lack ship-border(1)+ship-body-padding(6)=7px per side;
+       margin:0 7px gives them the same card content width and alignment.             */
+    /* ship-min-date, ship-stage, ship-total and ship-notes used to be pixel-
+       positioned to line up with a card column below — that broke (floated,
+       sometimes overlapping the stage buttons) whenever the header's actual
+       content width didn't match the one width this math was tuned for.
+       They sit in the header's normal flex order here (mobile always, and
+       desktop as the base this cascades from); desktop then repositions
+       ship-min-date/ship-total/ship-notes pixel-precisely instead, this time
+       with .ship-id's width actually capped so growing the name can't
+       reproduce that old overlap -- see the min-width:681px block below. */
+    /* Desktop: always visible, right of the $ total -- the original
+       placement/behavior, same treatment as item/month notes. Mobile hides
+       it by default instead (own row below the header, revealed by the
+       "Add Notes" context-menu action) -- see the max-width:680px block. */
+    #tab-board .ship-notes {
+      display: block; font-size: 12px; color: #222; flex: 1 1 0; min-width: 0;
+      outline: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: text;
+    }
+    #tab-board .ship-notes:empty::before { content: attr(placeholder); opacity: .4; pointer-events: none; }
+    #tab-board .ship-notes:focus { color: var(--fg); overflow: visible; text-overflow: clip; }
+    /* Desktop only: pin ship-min-date/ship-total/ship-notes to the exact
+       pixel positions an item's own run-out date / $ total / notes field
+       sit at in .card-body below, so the two rows actually line up as
+       columns instead of each just flowing independently. All three
+       targets were measured empirically off a real rendered card (not
+       derived from the grid math alone, since .card-end's toggle/recur-ctl
+       children shift .card-notes well past where its grid column starts)
+       and are relative to .ship-head's own left edge, which is what
+       position:absolute's left:0 resolves to here (.ship-head is the
+       positioned ancestor, see the base rule above). .ship-id gets a
+       max-width so a long name ellipsis-truncates instead of growing into
+       these -- see the ship-notes comment above for why that's the fix
+       that was missing the last time pixel-positioning this was tried. */
+    @media (min-width: 681px) {
+      /* Fixed-width box (not max), with .scount pushed to its right edge
+         via margin-left:auto -- same pairing as .month-title/.mcount below,
+         so .scount lands at the same x for every shipment regardless of
+         actual name length (a short name like "iHerb" no longer leaves the
+         count hugging it while a long one pushes its count out near the
+         ellipsis cutoff). .month-title's matching fixed width is what
+         aligns .mcount with this. */
+      #tab-board .ship-id { width: 134px; margin-left: 9px; }
+      #tab-board .ship-id .scount { margin-left: auto; }
+      /* .mname stays flush left at its natural position (unlike .ship-name,
+         which shifts as a unit with its badge) -- only .mcount moves,
+         pushed via margin-left:auto to the fixed-width box's right edge so
+         it lands under .scount regardless of the (always-short, "Sep"/"Oct"
+         style) month name's actual width. Width tuned empirically so that
+         edge matches .scount's x. */
+      #tab-board .month-title { width: 149px; min-width: 0; }
+      #tab-board .month-title .mname {
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+      }
+      #tab-board .month-title .mcount { margin-left: auto; }
+      #tab-board .month-title .msub { display: inline; }
+      /* "Black Friday 2026" is longer than the fixed box a month name fits -- let it grow */
+      #tab-board .month--pseudo .month-title { width: auto; }
+      /* "+ Order" aligned with "+ Item" -- tuned empirically like the rest
+         of this block. */
+      #tab-board .month-head .add-btn { margin-left: -2px; margin-bottom: -2px; }
+      /* SPENT|PLANNED|MAX -- pixel-positioned individually (like
+         .ship-min-date/.ship-total above), left-anchored from .month-head's
+         own left edge rather than right-flush against the group/row's own
+         right edge. Two things made every earlier attempt at this
+         (transform, JS-computed transform, fixed-width-but-still-right-
+         flush) drift on some months: (1) .month itself is NOT a fixed
+         1200px despite that base rule -- it's actually variable-width per
+         month in practice, so anything anchored off the row's own right
+         edge lands at a different spot depending on that month's width;
+         (2) PLANNED's position also isn't just "wherever it naturally
+         flows" -- that depends on SPENT's own rendered digit count too.
+         Absolute + left + a fixed width + text-align:right (same trick as
+         .ship-total/.ototal) sidesteps both: the target column lives
+         within .card-body's fixed-px grid columns, which don't move
+         regardless of the month's overall (variable) width, so anchoring
+         from the left instead of the right is what actually holds up
+         across every month. !important beats body.cents-off's own
+         auto-width override (see below) -- specificity there already
+         ties with a plain override here, and these need to win regardless
+         of cents state. */
+      #tab-board .metric.spent {
+        position: absolute !important; top: 50%; transform: translateY(-50%);
+        left: 362px; width: 66px !important; text-align: right; border-left: 0 !important;
+      }
+      #tab-board .metric.is-total {
+        position: absolute !important; top: 50%; transform: translateY(-50%);
+        left: 436px; width: 66px !important; text-align: right;
+        border-left: 1px solid #d7dedf !important; padding-left: 8px !important;
+      }
+      #tab-board .metric.is-max {
+        position: absolute !important; top: 50%; transform: translateY(-50%);
+        left: 510px; width: 66px !important; text-align: right;
+        border-left: 1px solid #d7dedf !important; padding-left: 8px !important;
+      }
+      /* Swapped from its old spot right after "+ Order" to the right side,
+         left-aligned with an item's own notes field (.card-notes) below --
+         same target-measurement approach as .ship-notes. */
+      #tab-board .month-notes--desktop {
+        position: absolute; top: 55%; transform: translateY(-50%);
+        left: 607px; right: 14px;
+      }
+      /* pointer-events:none -- this box's left edge starts at 0, the same
+         as the row itself, so it sits directly on top of "+ Item"/Status
+         (only its right-aligned text renders further right, out of their
+         way) and would otherwise swallow clicks/hover meant for them. It's
+         plain display text, nothing here is ever itself clickable. */
+      #tab-board .ship-min-date {
+        position: absolute; top: 50%; transform: translateY(-38%);
+        left: 0; width: 339px; text-align: right; pointer-events: none;
+      }
+      /* Just right of the max run-out date above */
+      #tab-board .ship-preempt { position: absolute; top: 50%; transform: translateY(-50%); left: 347px; }
+      /* Same overlap/pointer-events issue as .ship-min-date above -- this
+         box also starts at left:0, covering "+ Item"/Status. */
+      #tab-board .ship-total {
+        position: absolute; top: 58%; transform: translateY(-50%);
+        left: 0; width: 545px; pointer-events: none;
+      }
+      /* Desktop only: grip moved from the row's right edge to sit right
+         where notes used to start (596px), with notes shifted to start
+         just past it instead -- "...notes, grip" reads as "grip, notes..."
+         now. right:9px on notes matches the row's other trailing edges
+         instead of the wider 32px clearance it used to reserve for the
+         grip sitting past its own end. Mobile is unaffected (its own
+         .ship-grip position comes from the max-width:680px block below,
+         untouched). */
+      #tab-board .ship-notes {
+        position: absolute; top: 58%; transform: translateY(-50%);
+        left: 622px; right: 9px;
+      }
+      #tab-board .ship-grip { position: absolute; top: 58%; left: 596px; transform: translateY(-50%); }
+    }
+    /* month metrics: fixed-width columns so the alignment column is stable.
+       PLANNED right edge = 14px (month-head pad) + 96px (MAX box) = 110px from month inner right.
+       SPENT gets min-width only (auto-size for short values, grow for large). */
+    #tab-board .board.layout-compact .metric { width: 96px; }
+    #tab-board .board.layout-compact .metric:last-child { padding-right: 9px; }
+    /* Cents-off amounts ($1,291 vs $1,291.00) don't need the fixed 96px this
+       column reserves for the longest cents-on case (see the alignment math
+       above) -- shrink to content instead of leaving that space empty.
+       Higher specificity than both the base rule and the mobile override
+       below (same width value there already) so this wins at any width. */
+    body.cents-off #tab-board .board.layout-compact .metric { width: auto; min-width: 0; }
+    /* loose cards: add 7px margin each side so they align with shipment cards */
+    #tab-board .board.layout-compact .month-list > .card { margin: 0 7px; }
+
+    /* ── Untracked (free-text) cards: no proj column, name is editable ── */
+    #tab-board .card.card--untracked .status { display: none; }
+    #tab-board .card.card--divider { background: none; border: none; box-shadow: none; padding: 2px 0; margin: 2px 0; min-height: 0; }
+    #tab-board .card.card--divider .div-inner { display: flex; align-items: center; gap: 4px; padding: 0 2px; }
+    #tab-board .card.card--divider .div-line { flex: 1; border: 0; border-top: 1px solid var(--ink-12); margin: 0; }
+    #tab-board .card.card--divider .card-grip { width: 18px; height: 18px; }
+    #tab-board .card.card--divider .card-grip svg { width: 10px; height: 10px; }
+    /* Divider rows only -- a self-contained position:absolute (a regular
+       item's own grip no longer carries this at all -- see the
+       .board.layout-compact .card-grip comment below -- so this can't rely
+       on inheriting it anymore). Right edge, same side every other grip
+       (card and shipment) now sits on -- .div-line (flex:1) fills the rest
+       of the row regardless of which end the absolutely-positioned grip
+       anchors to. */
+    #tab-board .board.layout-compact .card.card--divider .card-grip {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    }
+    /* .no-proj is set dynamically in updateCard() (not tied to the static
+       card--untracked class) so it also covers a recurring ghost whose
+       source item has no Inventory match -- ghosts never carry
+       card--untracked themselves, only their root does, so that class alone
+       missed exactly this case (the "—, —" placeholder report). */
+    #tab-board .board.layout-compact .card.no-proj .proj { display: none; }
+    #tab-board .board.layout-compact .card.no-proj .card-body {
+      /* Last column is 1fr, same as the proj layout below, so .card-notes
+         (which lives in "del") stretches to fill the row instead of getting
+         stuck at a fixed width and ellipsis-truncating with visible space
+         still to its right. */
+      grid-template-columns: 324px 89px 39px 1fr;
+      grid-template-areas: "top order foot del";
+    }
+    /* lock tracked card names (cursor only; actual editing is blocked by no contenteditable) */
+    #tab-board .card-name:not([contenteditable]) { cursor: default; user-select: none; }
+    /* Linked-to-Inventory names send the item to the Search bar; the run-out
+       metrics (Supply: "12x → 37d, 11/29") open it in Inventory. */
+    #tab-board .card-name[data-act="search-item"] { cursor: pointer; }
+    @media (hover: hover) { #tab-board .card-name[data-act="search-item"]:hover { text-decoration: underline; text-underline-offset: 2px; } }
+    #tab-board .proj .pv[data-act="open-inv-item"] { cursor: pointer; }
+    @media (hover: hover) { #tab-board .proj .pv[data-act="open-inv-item"]:hover :is(.dose-tag, .dose-arrow, .cur, .nxt) { text-decoration: underline; text-underline-offset: 2px; } }
+
+    /* ── COMPACT layout — one dense grid row per card ── */
+    #tab-board .board.layout-compact .month-list { gap: 5px; }
+    #tab-board .board.layout-compact .ship-body { gap: 5px; padding: 1px 6px 6px 6px; }
+    /* Desktop: grip is a real DOM child of .card-end now (see cardHTML),
+       sitting between .recur-ctl ("ev N mo") and .notes-toggle/.card-notes
+       -- flows naturally in that row's own flex layout (gap:4px, see
+       .card-end below) instead of being absolutely positioned at a
+       computed pixel offset. That pixel-offset approach (tried first) only
+       accounted for the grid's FIXED-width columns and broke the instant a
+       card had wider variable content (e.g. a longer Price value) shift
+       its actual column boundaries -- interlacing it into the real flow
+       sidesteps that entirely, matching wherever "ev N mo" actually ends
+       on any given card. .card's own padding no longer needs the old
+       lopsided 28px reserved on one side for a floating grip -- it's a
+       plain small padding now, and the grid gets slightly more width as a
+       result. Mobile keeps its own separate treatment (see the
+       max-width:680px block) since .card-end unwraps via display:contents
+       there and the grip needs an explicit order to land back where it
+       used to (top-right, by the name) instead of between recur/notes. */
+    /* overflow:clip, not just hidden: a hidden box can still be scrolled sideways by the
+       browser (caret-into-view while typing a long note), a clipped one never moves */
+    #tab-board .board.layout-compact .card { position: relative; padding: 3px 6px; overflow: hidden; overflow: clip; }
+    #tab-board .board.layout-compact .card-body {
+      display: grid;
+      grid-template-columns: 155px 155px 94px 39px 1fr;
+      grid-template-areas: "top proj order foot del";
+      align-items: center; column-gap: 9px;
+    }
+    /* Desktop: notes stays inline inside card-end (the "del" cell) next to
+       the toggle/recur/delete controls, always visible -- this is the
+       original placement/behavior. Only mobile moves it out to its own
+       full-width row with a tap-to-reveal icon -- see the max-width:680px
+       block, where .card-end itself switches to display:contents so its
+       children (including this field) become direct flex items of
+       card-body instead of being confined to card-end's own narrow
+       column. .notes-toggle is hidden here (mobile-only, see below). */
+    #tab-board .board.layout-compact .badge,
+    #tab-board .board.layout-compact .proj .pk,
+    #tab-board .board.layout-compact .meta,
+    #tab-board .board.layout-compact .input-wrap .sfx { display: none; }
+    /* Forces a flex line-break right after the run-out projection on narrow
+       screens (see the max-width:680px block below) — a no-op on desktop,
+       where .card-body stays a single-row grid. */
+    #tab-board .card-row-break { display: none; }
+    #tab-board .board.layout-compact .month-list > .card .badge.loose-tag { display: none; }
+    #tab-board .board.layout-compact .card-top { grid-area: top; min-width: 0; gap: 5px; align-items: center; }
+    #tab-board .board.layout-compact .card-name {
+      font-size: 13px; line-height: 1.2; min-width: 0;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #tab-board .board.layout-compact .proj {
+      grid-area: proj; margin: 0;
+      align-items: baseline; white-space: nowrap; justify-content: flex-end;
+    }
+    #tab-board .board.layout-compact .proj .pv { margin: 0; gap: 4px; justify-content: flex-end; padding-right: 16px; }
+    #tab-board .board.layout-compact .proj .dl { font-size: 13px; }
+    #tab-board .board.layout-compact .proj .ro { font-size: 12px; }
+    #tab-board .board.layout-compact .card.has-order .proj .cur .dl { font-size: 10px; }
+    #tab-board .board.layout-compact .card.has-order .proj .cur .ro { font-size: 10px; }
+    #tab-board .board.layout-compact .order {
+      grid-area: order; margin: 0; padding: 0; border: 0;
+      display: flex; gap: 4px; align-items: center; justify-content: flex-end;
+    }
+    #tab-board .board.layout-compact .order .field { flex-direction: row; align-items: center; gap: 4px; }
+    #tab-board .board.layout-compact .order .field label { margin: 0; }
+    #tab-board .board.layout-compact .order .field:nth-child(1) label { display: none; }
+    #tab-board .board.layout-compact .order .field:nth-child(2) label { font-size: 0; }
+    #tab-board .board.layout-compact .order .field:nth-child(2) label::before {
+      content: '×'; font-size: 13px; font-weight: 500; color: var(--ink-3);
+    }
+    #tab-board .board.layout-compact .order .field label .lbl-sub { display: none; }
+    #tab-board .board.layout-compact .input-wrap { height: 18px; padding: 0 6px; }
+    #tab-board .board.layout-compact .input-wrap input { font-size: 12px; }
+    #tab-board .board.layout-compact .input-wrap input[data-field="price"] { width: 3.2ch; }
+    /* the popover over a locked Price: same chrome as the Autoship calendar */
+    .price-tip {
+      position: fixed; z-index: 9999; box-sizing: border-box; width: max-content; min-width: 230px; max-width: 320px;
+      background: #fff; border: 1.5px solid var(--ink-12); border-radius: 9px; box-shadow: 0 6px 20px rgba(23,26,28,0.14);
+      padding: 11px 13px 10px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13.5px; line-height: 1.4; color: var(--ink);
+    }
+    .price-tip .pt-head { display: flex; align-items: baseline; gap: 8px; }
+    .price-tip .pt-merchant { font-weight: 600; font-size: 14.5px; }
+    .price-tip .pt-type { font-size: 12px; font-weight: 500; color: #3f8f87; background: rgba(121,189,177,0.16); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+    .price-tip .pt-brand { color: var(--ink-60); margin-top: 1px; }
+    .price-tip .pt-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0 0; }
+    .price-tip .pt-rows dt { color: var(--ink-60); }
+    .price-tip .pt-rows dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .price-tip .pt-foot { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-60); }
+    /* a Price taken from a Price Record: locked, looks like a button until clicked */
+    #tab-board .input-wrap.is-linked, #tab-board .input-wrap.is-linked input { cursor: pointer; }
+    #tab-board .input-wrap.is-linked input { caret-color: transparent; user-select: none; }
+    #tab-board .input-wrap.is-linked { background: #eef5f4; border-color: #b9d6d2; }
+    @media (hover: hover) { #tab-board .input-wrap.is-linked:hover { background: #e2efed; border-color: var(--teal); } }
+    #tab-board .board.layout-compact .input-wrap input[data-field="qty"]   { width: 2ch; text-align: center; }
+    #tab-board .board.layout-compact .card-foot {
+      grid-area: foot; justify-self: stretch; justify-content: flex-end;
+      align-items: center; gap: 7px; margin: 0;
+    }
+    #tab-board .board.layout-compact .incl-toggle .sw { width: 26px; height: 15px; }
+    #tab-board .board.layout-compact .incl-toggle .sw i { width: 11px; height: 11px; }
+    #tab-board .board.layout-compact .card.counted .incl-toggle .sw i { transform: translateX(11px); }
+    #tab-board .board.layout-compact .card-foot .ototal small { display: none; }
+    #tab-board .board.layout-compact .card-foot .ototal .amt { font-size: 13px; }
+    #tab-board .board.layout-compact .card-end {
+      position: static; grid-area: del;
+      display: flex; align-items: center; justify-content: flex-start; gap: 4px;
+    }
+    /* ── Ghost (recurring) cards ── */
+    #tab-board .card--ghost { background: #edf0f0; border-left-color: #bdc5c7; }
+    /* The item actually carrying the recurrence (ev N mo). Tint of --accent
+       (#70c4bb) so it stands out from the grey projections it generates.
+       Background only — the left edge still carries the run-out status colour. */
+    #tab-board .card[data-recur]:not([data-recur=""]):not(.card--ghost) {
+      background: #dbf0ee;
+    }
+    /* Still draggable (see makeShipSortable/openCardCtxMenu's slimmed-down
+       ghost menu) -- just dimmed to match the rest of a ghost card, not
+       disabled the way it used to be. */
+    #tab-board .card--ghost .card-grip { opacity: 0.55; }
+    #tab-board .board.layout-compact .card--ghost .card-grip { opacity: 0.55; }
+    /* Recur control  ev [N] mo */
+    #tab-board .recur-ctl {
+      display: inline-flex; align-items: center; gap: 2px;
+      flex-shrink: 0; font-size: 10px; color: var(--ink-60); cursor: default; white-space: nowrap;
+    }
+    #tab-board .recur-ctl-n {
+      width: 22px; border: 1px solid var(--ink-12); border-radius: 3px;
+      padding: 0 2px; font-size: 10px; text-align: center; line-height: 1.6;
+      background: var(--cream, #f5f3ee); font-family: inherit; color: var(--ink);
+      appearance: textfield; -moz-appearance: textfield; cursor: text;
+    }
+    #tab-board .recur-ctl-n::-webkit-inner-spin-button,
+    #tab-board .recur-ctl-n::-webkit-outer-spin-button { display: none; }
+    #tab-board .recur-ctl-n:focus { outline: 1px solid var(--accent); border-color: transparent; outline-offset: 0; }
+    /* the * after "ev N mo": this series has an end date (hover for the month, click to change / clear it) */
+    #tab-board .recur-end { display: none; border: 0; background: none; padding: 0 1px; margin: 0; font: inherit; font-weight: 700; color: var(--teal); cursor: pointer; line-height: 1; }
+    #tab-board .recur-end.is-on { display: inline; }
+    #tab-board .card--ghost .recur-end { cursor: default; }
+    /* card notes field — sits after the toggle, at card-end's trailing edge */
+    #tab-board .card-notes {
+      flex: 1 1 0; min-width: 80px; font-size: 12px; color: #222; padding-left: 10px;
+      outline: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: text;
+    }
+    /* ── multi-select: items picked with the drag rectangle / Ctrl-click are darkened and outlined ── */
+    #tab-board .card.is-selected { box-shadow: inset 0 0 0 9999px rgba(23, 26, 28, .12), 0 1px 2px rgba(28, 36, 38, .06); outline: 2px solid var(--teal); outline-offset: -2px; }
+    #tab-board .card { -webkit-touch-callout: none; }
+    body.sb-selecting, body.sb-selecting * { -webkit-user-select: none !important; user-select: none !important; cursor: crosshair !important; }
+    #sel-rect { position: fixed; z-index: 260; pointer-events: none; display: none; border: 1.5px solid var(--teal); background: rgba(121, 189, 177, .18); border-radius: 3px; }
+    #sel-chip { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 150; display: none; align-items: center; gap: 8px;
+      background: var(--ink, #171a1c); color: #fff; font: 500 12.5px/1 var(--font-ui, system-ui); padding: 8px 8px 8px 14px; border-radius: 20px; box-shadow: 0 4px 16px rgba(23,26,28,.28); }
+    #sel-chip button { appearance: none; border: 0; background: rgba(255,255,255,.18); color: #fff; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; padding: 0; }
+    /* while several items are dragged together the dragged copy says how many */
+    #tab-board .card[data-multi]::after { content: attr(data-multi) ' items'; position: absolute; right: 8px; top: -9px; z-index: 5; background: var(--teal); color: #fff; font: 600 10.5px/1 var(--font-ui, system-ui); padding: 4px 8px; border-radius: 10px; pointer-events: none; }
+    /* an item whose run-out numbers are being recalculated: its Supply metrics give way to a spinner */
+    #tab-board .card.proj-loading .proj { position: relative; min-height: 18px; }
+    #tab-board .card.proj-loading .proj > * { visibility: hidden; }
+    #tab-board .card.proj-loading .proj::after {
+      content: ''; position: absolute; left: 6px; top: 50%; width: 13px; height: 13px; margin-top: -8px;
+      border: 2px solid #d3dcde; border-top-color: var(--accent); border-radius: 50%;
+      animation: board-spin .7s linear infinite;
+    }
+    #tab-board .card-notes:empty::before { content: attr(placeholder); opacity: .35; pointer-events: none; }
+    /* Desktop: field stays inline and always visible, same as before -- the
+       toggle icon is a mobile-only affordance. See max-width:680px block. */
+    #tab-board .notes-toggle { display: none; }
+    /* Focused: stays overflow:hidden so a long single-line note scrolls INSIDE its own
+       field. (overflow:visible here let the text run out past the card, and the
+       browser then scrolled the card itself sideways to follow the caret -- pushing
+       the item name off the left edge.) */
+    #tab-board .card-notes:focus { color: var(--fg); text-overflow: clip; }
+
+    /* ── shipment stage toggle ──
+       The 3-way button row this used to be is gone -- one control (this
+       dropdown) instead of two ways to do the same thing. .ship-stage and
+       .stage-btn below still exist and still drive the actual set-stage
+       logic (openStageMenu just clicks the equivalent hidden button), just
+       never shown anymore; see openStageMenu's own comment. */
+    #tab-board .ship-stage { display: none; }
+    /* Same size/formatting as the "+ Item" button next to it (.ship-head
+       .add-btn) so the two read as a matched pair in the header. Opens on
+       click (all pointers) or hover (mouse/trackpad only, see
+       HOVER_CAPABLE) -- see openStageMenu. */
+    #tab-board .ship-stage-select {
+      display: flex; align-items: center; gap: 5px; flex: none;
+      height: 22px; padding: 0 7px 1px; max-width: 100px; box-sizing: border-box;
+      font-size: 11.5px; font-family: var(--font-ui); font-weight: 500;
+      color: var(--ink-2); background: rgba(255, 255, 255, .7); border: 1px solid #c4cdd0;
+      border-radius: 8px; cursor: pointer;
+      /* field-sizing:content (Chrome/Edge 123+) shrinks the box to the
+         current label's actual text -- "Status" no longer reserves
+         "Received"-width space it doesn't need. max-width above is just
+         the fallback cap for browsers that don't support the property. */
+      field-sizing: content;
+    }
+    @media (hover: hover) { #tab-board .ship-stage-select:hover {
+      border-color: var(--accent); color: var(--accent-deep); background: #fff;
+    } }
+    /* the link beside the Status: this order was moved to Entered by a matching YNAB transaction (hover for it) */
+    #tab-board .ship-ynab { flex: none; display: inline-flex; align-items: center; color: var(--accent-deep); cursor: help; margin-left: -2px; }
+    #tab-board .ship-ynab svg { width: 14px; height: 14px; display: block; }
+    #tab-board .ship-stage-select::after {
+      content: '▾'; font-size: 17px; color: var(--ink-3); margin: 0px -3px -2px -4px;
+    }
+    /* Shipment-level Autoship date -- same look/interactivity as a card's
+       own .autoship-date-badge (click follows the link, hover/hold edits
+       it -- see openAutoshipCalFor), sitting right of the Status dropdown
+       in .ship-head's own flex row (gap:8px there already spaces it out,
+       see .ship-head above). */
+    #tab-board .ship-autoship-date {
+      color: var(--soon); font-weight: 700; font-size: 11px; white-space: nowrap;
+      flex: none; cursor: pointer;
+    }
+    @media (hover: hover) { #tab-board .ship-autoship-date.has-link:hover { text-decoration: underline; } }
+    #tab-board .stage-btn {
+      font: 500 10.5px/1 var(--font-ui); padding: 4px 8px;
+      background: var(--paper); color: var(--ink-3);
+      border: none; border-left: 1px solid var(--line);
+      cursor: pointer; transition: background .1s, color .1s; white-space: nowrap;
+    }
+    #tab-board .stage-btn:first-child { border-left: none; }
+    @media (hover: hover) { #tab-board .stage-btn:hover:not(.active) { background: var(--accent-tint); color: var(--ink-2); } }
+    #tab-board .stage-btn.active { background: var(--b-ink); color: #fff; }
+
+    /* ── locked shipment (any non-null stage) ── */
+    #tab-board .shipment.is-locked {
+      background: #f3f4f4; border-color: #d4d8d8;
+    }
+    #tab-board .shipment.is-locked > .ship-head {
+      background: transparent;
+    }
+    /* An order that contains an Autoship item reads grey (same neutral as a
+       completed order); everything else stays the standard teal. See
+       shipHasAutoship. Applies to preemptive previews too -- they're copies. */
+    #tab-board .shipment.is-autoship { background: #f3f4f4; border-color: #d4d8d8; }
+    #tab-board .shipment.is-locked .ship-add { display: none; }
+    /* Clicking an order's item-count pill (scount) expands/collapses the items underneath, for any
+       order. Completed orders start collapsed (applyShipmentStage / commitStageChange); every other
+       order starts expanded. */
+    #tab-board .shipment .ship-id .scount { cursor: pointer; }
+    #tab-board .shipment.is-collapsed > .ship-body { display: none; }
+    /* A collapsed completed order also lists its item names, comma-separated, under the header
+       (not the full item detail); clicking the list opens the order, like the count pill does,
+       and opening it hides the list */
+    #tab-board .ship-names { display: none; }
+    /* In the header, to the right of the Status: as much room as there is before the $ total (the
+       exact limit is measured in updateShipNames; 300px until then), cut off with an ellipsis */
+    #tab-board .shipment.is-collapsed > .ship-head > .ship-names:not(:empty) {
+      display: block; flex: 0 1 auto; min-width: 0; max-width: 300px; margin-left: 8px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: 12px; color: #222; cursor: pointer;
+    }
+    @media (hover: hover) { #tab-board .shipment.is-collapsed > .ship-head > .ship-names:hover { text-decoration: underline; text-underline-offset: 2px; } }
+    /* A completed order's Preemptive flag stays stored (it comes back if the status is cleared) but isn't shown */
+    #tab-board .shipment.is-locked > .ship-head > .ship-preempt { display: none; }
+    /* "Approved" (every item an approved autoship): tucked away like a completed
+       order -- header row only until the count pill is clicked -- but NOT
+       locked, so nothing else about the order changes. */
+    #tab-board .shipment.is-approved.is-collapsed > .ship-body { display: none; }
+    #tab-board .shipment.is-approved .ship-id .scount { cursor: pointer; }
+
+    /* Small section labels inside a month's list -- Preemptive Orders / In-Month
+       Orders / Preemptive Orders · <next month> / Completed Orders -- so it's
+       clear why orders cluster the way they do (see layoutMonthLists) */
+    #tab-board .month-sec-head {
+      display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 4px 4px 0;
+      font: 600 10.5px/1 var(--font-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3);
+    }
+    /* only ever the first thing actually in the list: the title and box of the
+       Needs Attention panel are separate children, removed when empty */
+    #tab-board .month-sec-head:first-child { margin-top: -4px; }
+    #tab-board .month-sec-head::after { content: ''; flex: 1 1 auto; height: 1px; background: #dde3e4; order: 1; }
+    /* Planned / Max across the orders in the section (see renderSectionTotals) -- real text, so it can be selected and copied */
+    #tab-board .month-sec-head .sec-total {
+      order: 2; font-weight: 500; letter-spacing: .04em; white-space: nowrap;
+      -webkit-user-select: text; user-select: text; cursor: text;
+    }
+
+    /* Divider above the first locked shipment */
+    #tab-board .month-list > *:not(.shipment.is-locked):not(.month-done-head) + .shipment.is-locked {
+      margin-top: 14px;
+      border-top-width: 2px;
+      border-top-color: #b8bfbf;
+    }
+
+    /* compact mode: hide notes/min-date on locked ships so the toggle fits */
+    #tab-board .board.layout-compact .shipment.is-locked .ship-min-date { display: none; }
+    /* in compact, unlocked ships: stage toggle sits between add-btn and del */
+    #tab-board .board.layout-compact .ship-stage { font-size: 9.5px; }
+    #tab-board .board.layout-compact .stage-btn { padding: 3px 5px; font-size: 9.5px; }
+
+    /* ── YNAB not-connected warning banner ── */
+    .ynab-warning {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: #fff8e6;
+      border-bottom: 1.5px solid #f0d080;
+      color: #7a5700;
+      font-size: 13px;
+    }
+    .ynab-warning svg { flex-shrink: 0; color: #d4880a; }
+    .ynab-warning-link {
+      background: none; border: none; padding: 0;
+      color: #7a5700; font-size: 13px; font-weight: 600;
+      text-decoration: underline; cursor: pointer;
+    }
+    @media (hover: hover) { .ynab-warning-link:hover { color: #5a3f00; } }
+
+    /* Cross-device "data changed elsewhere" notice — fixed so it stays on top
+       of the Inventory modal (z-index 300) instead of being covered by it. */
+    .sync-banner {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 600;
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 20px;
+      background: #eaf4fb; border-bottom: 1.5px solid #a9d3ec;
+      color: #1f5f85; font-size: 13px;
+    }
+    .sync-banner svg { flex-shrink: 0; color: #2f7fb0; }
+    .sync-banner-msg { flex: 1 1 auto; }
+    .sync-banner-refresh {
+      appearance: none; border: none; background: #2f7fb0; color: #fff;
+      padding: 6px 14px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+      font-family: inherit; cursor: pointer; white-space: nowrap;
+    }
+    @media (hover: hover) { .sync-banner-refresh:hover { background: #24597e; } }
+    .sync-banner-dismiss {
+      appearance: none; border: none; background: none; color: #1f5f85;
+      font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; flex: none;
+    }
+    @media (hover: hover) { .sync-banner-dismiss:hover { color: #0f3350; } }
+
+    /* ── Mobile layout (≤ 680px) ── */
+    @media (max-width: 680px) {
+      /* Nested scrollers, one axis each: #tab-board only scrolls sideways
+         (month to month -- the swipe-release script settles it on a month;
+         no CSS snapping, see there), and each .month card only scrolls up/
+         down inside itself (see .month below). With a single scroller doing
+         both, any diagonal drag moved both axes at once; with perpendicular
+         nested scrollers the browser itself hands each drag to exactly one
+         of them based on its starting direction -- the same native behavior
+         as a horizontal pager of vertical lists in any iOS/Android app -- so
+         there's no skew and nothing to correct afterward.
+         The page itself becomes a fixed-height shell: header on top,
+         #tab-board filling exactly the rest of the screen (dvh tracks iOS's
+         collapsing toolbar), and the document never scrolls at all. */
+      html, body { height: 100%; overflow: hidden; }
+      body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; }
+      header { flex: none; }
+      #tab-board.tab-panel.active {
+        display: flex; flex-direction: column;
+        flex: 1 1 auto; min-height: 0; height: auto;
+        overflow-x: auto; overflow-y: hidden;
+      }
+      /* Sticky left so the banner stays put instead of scrolling away with
+         the months, leaving a blank band above them. */
+      #tab-board .ynab-warning { flex: none; position: sticky; left: 0; }
+
+      /* Two scrollable surfaces existed on mobile: the intentional one
+         (content within a tab, scrolling normally) and the whole document
+         itself, which iOS/Android let rubber-band/bounce past its own top
+         and bottom. That bounce is what let the sticky header get dragged
+         down below its pinned position -- overscroll-behavior blocks the
+         bounce (and the pull-to-refresh/scroll-chaining it can trigger)
+         without touching how content scrolls normally. */
+      html, body { overscroll-behavior-y: none; }
+
+      /* The header is a sibling of #tab-board (the real scroll pane), not
+         inside it, so a vertical drag that starts on the header scrolled the
+         DOCUMENT instead -- shifting the board without ever scrolling
+         #tab-board itself, which is what the month's sticky head keys off.
+         pan-x keeps its own horizontally-scrolling bits (pinned chips, month
+         strip) working while vertical drags starting here do nothing, and
+         contain stops a board drag that hits its end from chaining out to
+         the document the same way. */
+      header { touch-action: pan-x; }
+      #tab-board { overscroll-behavior: none; }
+
+      /* iOS Safari auto-zooms the whole page in whenever a focused text
+         field's font-size is under 16px -- true of nearly every input/
+         notes field in this app's compact mobile UI (12-14px). Bumping to
+         16px only while focused avoids the zoom without permanently
+         widening any field's normal resting size. !important since this
+         needs to win over every field's own more specific font-size rule
+         (e.g. .global-search-input), not just the ones written after it in
+         the file. */
+      input:focus, textarea:focus, [contenteditable="true"]:focus { font-size: 16px !important; }
+
+      /* Board tab: months stay in a row (as on desktop), each one the
+         scroller's width less the board's 12px side padding. 100vw rather
+         than 100% since percentages here would resolve against #board, which
+         is only as wide as the scroller, not its overflowing content.
+         width:max-content makes #board itself as wide as its months, so its
+         trailing 12px padding is real scrollable room and the last month can
+         center like the rest. Rows stretch so every month card fills the
+         board's full height and scrolls within it. */
+      #tab-board #board {
+        padding: 12px !important;
+        gap: 12px !important;
+        flex: 1 1 auto; min-height: 0 !important;
+        width: max-content; min-width: 100%; box-sizing: border-box;
+        align-items: stretch;
+      }
+      /* Each month card is its own vertical scroller (its .month-head is
+         position:sticky inside it, same as before). overscroll-behavior-y
+         contain: the card keeps the platform's own stretchy bounce at its
+         top/bottom (iOS rubber-banding, Android's stretch) but never chains
+         a vertical drag out to the board or the page, which stay put. y
+         only -- the x axis has to keep chaining, since that's how a
+         sideways drag that starts on a month reaches #tab-board. Children keep their natural
+         height (flex-shrink:0) -- .month is a flex column, which would
+         otherwise squash them to fit instead of letting the card scroll. */
+      #tab-board .month {
+        overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+        -webkit-overflow-scrolling: touch; min-height: 0;
+      }
+      #tab-board .month > * { flex-shrink: 0; }
+      .month {
+        flex: none;
+        min-width: unset !important; width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+      }
+
+      /* Month header: same clipping problem — 4 fixed-96px metric boxes don't
+         fit next to the title/buttons on a phone. Wrap them onto their own
+         full-width row instead of letting them run off the right edge. */
+      #tab-board .month-head { flex-wrap: wrap; row-gap: 4px; }
+      #tab-board .month-metrics { flex: 1 1 100%; margin-left: 0; margin-right: 0; justify-content: flex-end; }
+      #tab-board .board.layout-compact .metric { width: auto; min-width: 0; }
+      /* Cents-off metrics ($1,291 vs $1,291.00) are short enough to share
+         the title row instead of needing their own -- keep the header to
+         one row and let the (already width:auto) metrics sit right-aligned
+         at its end. Desktop is untouched (see the non-media cents-off rule
+         above, which only shrinks the metric column, not the row layout). */
+      body.cents-off #tab-board .month-head { flex-wrap: nowrap; }
+      body.cents-off #tab-board .month-metrics { flex: 0 0 auto; margin-left: auto; }
+      /* Notes: icon replaces the always-visible inline field from desktop --
+         tapping it reveals the actual field in .month-notes-row, below the
+         header (outside month-head's position:sticky box, so the field
+         itself scrolls away with the list instead of staying pinned).
+         Auto-open already if there's a saved value (.notes-open, set at
+         render time by monthHTML). */
+      #tab-board .month-notes-toggle {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 20px; height: 20px; flex: none; padding: 0; border: 0;
+        background: transparent; color: var(--ink-3); cursor: pointer;
+        margin: 0 -8px 0px -4px;
+      }
+      #tab-board .metric { padding: 0px 4px; }
+      #tab-board .month-notes-toggle svg { width: 13px; height: 13px; }
+      /* Desktop's in-search-box notes field hidden here; mobile uses its
+         own separate below-header row instead (see .month-notes-row). */
+      #tab-board .month-notes--desktop { display: none; }
+      #tab-board .month-notes-row { display: none; }
+      #tab-board .month-notes-row.notes-open { display: block; }
+      /* Same reasoning as the card notes-toggle above: hide the icon once
+         there's actual saved text (the row is already auto-open showing
+         it), keep it while open-but-blank so it can still collapse back. */
+      #tab-board .month-head:has(+ .month-notes-row .month-notes:not(:empty)) .month-notes-toggle { display: none; }
+
+      /* Shipment header: wrap instead of clipping the total/notes/grip off
+         the right edge -- the fixed-width flex row was tuned for desktop
+         and never shrinks. Explicit order on every child instead of
+         relying on wrap+DOM order to land them right: row 1 is just the
+         name (grows to fill up to the reserved corner clearance), row 2 is
+         Total, + Item, Status, Notes in that order, row 3 (conditional) is
+         the notes field itself. The grip stays pinned to the header's own
+         top-right corner regardless of how the rest wraps -- it's now the
+         only thing there (Delete lives in its menu; there's no more ×). */
+      #tab-board .ship-head { flex-wrap: wrap; row-gap: 6px; position: relative; padding-right: 39px; }
+      #tab-board .ship-id { flex: 1 1 0; order: 1; }
+      #tab-board .ship-head .ship-total { order: 2; margin-right: 0; }
+      #tab-board .ship-add { order: 3; }
+      #tab-board .ship-stage-select { order: 4; }
+      #tab-board .ship-ynab { order: 4; }
+      /* phones: the item names take a row of their own under the header's controls */
+      #tab-board .shipment.is-collapsed > .ship-head > .ship-names:not(:empty) { order: 7; flex: 1 1 100%; max-width: none !important; margin-left: 0; }
+      #tab-board .ship-autoship-date { order: 4; }
+      #tab-board .ship-preempt { order: 4; }
+      #tab-board .ship-head .notes-toggle {
+        display: inline-flex; align-items: center; justify-content: center;
+        order: 5; width: 20px; height: 20px; flex: none; padding: 0; border: 0;
+        background: transparent; color: var(--ink-3); cursor: pointer;
+      }
+      #tab-board .ship-head .notes-toggle svg { width: 13px; height: 13px; }
+      /* Same reasoning as the card notes-toggle: redundant once there's
+         actual saved text (the field is already open showing it), stays
+         visible while open-but-blank so tapping can still collapse it. */
+      #tab-board .shipment:has(.ship-notes:not(:empty)) .ship-head .notes-toggle { display: none; }
+      /* Hidden by default on mobile (unlike desktop, which always shows it
+         -- see the base .ship-notes rule) unless it already has a saved
+         value (.notes-open, set at render time) or the notes-toggle icon
+         opens it. flex-basis:100% needs to match .shipment.notes-open
+         .ship-notes's own specificity (3 classes) to win the cascade here. */
+      #tab-board .ship-notes { display: none; order: 6; }
+      #tab-board .shipment.notes-open .ship-notes { display: block; flex-basis: 100%; }
+      /* Desktop keeps notes single-line (nowrap + ellipsis at rest, clipped
+         visible-overflow while focused/typing -- see the base .ship-notes
+         rules) since there's room on either side to just keep going.
+         Mobile already dedicates this field its own full-width row once
+         open, so there's no reason to keep it single-line there too --
+         wrap normally instead of running text off the edge of the screen
+         while editing. */
+      #tab-board .ship-notes, #tab-board .ship-notes:focus {
+        white-space: normal; overflow: visible; text-overflow: clip; word-break: break-word;
+      }
+      #tab-board .ship-grip { position: absolute; top: 5px; right: 11px; margin: 0; }
+      /* One more thing to save space on: the shipment's own min-order-date
+         isn't as load-bearing as the per-item run-out dates below it. */
+      #tab-board .ship-min-date { display: none; }
+
+      /* Card row: same problem — the compact grid's fixed pixel columns
+         (143/155/94/81px) add up to more than a phone screen and everything
+         past the run-out dates gets clipped. Switch to a 2-row flex wrap:
+         name+run-out on row 1, price/qty/$/notes/× on row 2. */
+      #tab-board .board.layout-compact .card-body {
+        display: flex; flex-wrap: wrap; align-items: center;
+        column-gap: 8px; row-gap: 1px; padding-top: 2px;
+      }
+      /* Clearance for the grip, pinned to the card's own top-right corner
+         below (same treatment .ship-grip already gets) -- without this,
+         .proj's right-aligned run-out text on row 1 runs underneath it.
+         Excludes dividers: their own grip stays left-anchored (see the
+         card--divider .card-grip rule) and their padding is already
+         collapsed down to near nothing for the thin rule-line look. */
+      #tab-board .board.layout-compact .card:not(.card--divider) { padding-right: 34px; }
+      /* grid-area (set unconditionally above) does nothing once card-body
+         switches to flex here -- flex-wrap needs its own basis:100% to push
+         a wrap-eligible child onto a new line the same way. */
+      #tab-board .board.layout-compact .card-notes { flex-basis: 100%; }
+      /* flex:0 (no grow) on card-top + margin-left:auto on proj is the classic
+         "one side left, one side right, same line" pairing -- card-top no
+         longer claims the whole row via flex-grow before proj is even
+         considered, which is what was forcing proj onto its own line 2
+         despite plenty of room (name left-aligned + ellipsis if it's long,
+         run-out right-aligned, saving the row it used to take).
+         flex-basis is 0, not auto: flex-wrap's line-fitting decision uses
+         each item's hypothetical (basis) size BEFORE shrink is applied, so
+         basis:auto still measured card-top at its full unshrunk content
+         width there and wrapped proj to line 2 the moment name+proj's RAW
+         widths (ignoring that card-top *could* shrink) added up to more
+         than the row -- which a long item name or a run-out string with a
+         year suffix ("1/19/27") hits easily. basis:0 makes only proj's
+         width count toward that decision; card-top then gets whatever's
+         left over via shrink, ellipsis-ing instead of pushing a wrap. */
+      /* min-width is a floor flex-wrap's line-fit check still respects even
+         with basis:0 (an item's automatic minimum clamps to min-width when
+         one's set). proj doesn't shrink at all (flex:0 0 auto below), so
+         ANY card whose run-out text runs even moderately wide squeezes the
+         name down to exactly this floor -- pushed as low as 14px earlier to
+         guarantee a same-line fit for one particularly long name+date
+         combo, but that meant nearly every card in practice showed one
+         truncated letter, which is worse than useful. 45px (~7-8 chars) is
+         the actual floor now; a genuinely extreme name+run-out combination
+         will fall back to wrapping onto its own row again rather than
+         becoming unreadable to stay on one. */
+      #tab-board .board.layout-compact .card-top { flex: 0 1 0; min-width: 90px; }
+      #tab-board .board.layout-compact .proj { flex: 0 0 auto; margin-left: auto; }
+      /* Pinned to the card's own top-right corner, out of the row1/row2
+         flex flow entirely -- same treatment .ship-grip already gets on
+         mobile (see its own comment above), so a card's grip reads the
+         same place a shipment's does: right-aligned, after the Notes
+         icon, not left-aligned next to the name the way order:-1 used to
+         put it (sorted before .card-top/.proj to land on row 1, but at
+         the row's own start rather than end). */
+      #tab-board .board.layout-compact .card-grip { position: absolute; top: 8px; right: 8px; margin: 0; }
+      /* The run-out projection's desktop-tuned type (13/12px, roomy gaps) is
+         wide enough on its own to force the wrap this whole rule set exists
+         to avoid -- shrink it further so it reliably fits next to a name on
+         one line instead of just being repositioned onto an empty one. */
+      #tab-board .board.layout-compact .proj .pv { gap: 2px; }
+      #tab-board .board.layout-compact .proj .cur,
+      #tab-board .board.layout-compact .proj .nxt { gap: 1px; }
+      #tab-board .board.layout-compact .proj .dl { font-size: 11px; }
+      #tab-board .board.layout-compact .proj .dl .u { font-size: 9px; }
+      #tab-board .board.layout-compact .proj .ro { font-size: 10px; }
+      #tab-board .board.layout-compact .proj .arrow { font-size: 10px; }
+      #tab-board .board.layout-compact .proj .autoship-date { font-size: 10px; }
+      #tab-board .board.layout-compact .proj .dose-tag { font-size: 9px; }
+      #tab-board .board.layout-compact .proj .dose-arrow { font-size: 9px; }
+      #tab-board .card-row-break { display: block; flex-basis: 100%; height: 0; }
+      #tab-board .board.layout-compact .order { flex: 0 0 auto; }
+      #tab-board .board.layout-compact .card-foot { flex: 0 0 auto; }
+      /* Desktop keeps card-end as a real flex box holding toggle/recur/
+         notes together inline (the original design). Mobile instead
+         dissolves it with display:contents -- its children become direct
+         flex items of .card-body itself, joining order/foot's own row (and
+         letting .card-notes's flex-basis:100% below actually wrap across
+         the FULL card width instead of just card-end's own narrow slice). */
+      #tab-board .board.layout-compact .card-end { display: contents; }
+      /* Notes: hidden unless it already has a saved value (.notes-open, set
+         at render time by cardHTML) or the notes-toggle icon opens it --
+         collapses back if left blank on blur. Desktop keeps it inline and
+         always visible instead (see the shared .card-notes/.notes-toggle
+         rules above) -- this tap-to-reveal treatment is mobile-only. */
+      #tab-board .board.layout-compact .card-notes { display: none; margin-top: 2px; padding-left: 0; padding-right: 0; }
+      #tab-board .board.layout-compact .card.notes-open .card-notes { display: block; }
+      /* Same reasoning as .ship-notes above: mobile already gives this its
+         own full-width row once open, so wrap instead of running text off
+         the edge of the screen while editing (desktop stays single-line
+         via the shared base rules). */
+      #tab-board .board.layout-compact .card-notes, #tab-board .board.layout-compact .card-notes:focus {
+        white-space: normal; overflow: visible; text-overflow: clip; word-break: break-word;
+      }
+      /* Left-aligned, sitting right after the "ev N mo" control (its DOM
+         order, card-end is display:contents here so it's really a direct
+         flex item of card-body's row 2) -- no margin-left:auto pushing it
+         to the row's far right anymore. */
+      #tab-board .board.layout-compact .card-end .notes-toggle {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 20px; height: 20px; flex: none; padding: 0; border: 0;
+        background: transparent; color: var(--ink-3); cursor: pointer;
+      }
+      #tab-board .board.layout-compact .card-end .notes-toggle svg { width: 13px; height: 13px; }
+      /* Icon only earns its keep while the field is blank -- once there's
+         actual saved text the field is already showing (auto-open above),
+         so the icon would be a redundant control. It stays visible while
+         open-but-blank (mid-edit, nothing typed yet) so tapping it can
+         still collapse back rather than being stuck permanently open. */
+      #tab-board .board.layout-compact .card:has(.card-notes:not(:empty)) .notes-toggle { display: none; }
+
+      /* Inventory tab: hide table, show cards */
+      #tab-inventory .table-wrap { display: none; }
+      /* Header bar (title/count/search/No Order/Soon/close) is a fixed-width
+         flex row tuned for desktop -- on a phone it doesn't fit in one line
+         and the close button (margin-left:auto) gets pushed off the right
+         edge entirely, forcing the whole tab to scroll sideways just to
+         reach it. Wrap onto a second row instead, same fix as the board's
+         month-head/ship-head above. */
+      .inv-modal-head { flex-wrap: wrap; row-gap: 8px; }
+      .inv-cost-metrics { order: 3; flex-basis: 100%; justify-content: center; margin: 0; }
+      .inv-modal-close, .inv-modal-head #inv-scan-btn, .inv-modal-head #inv-stacks-btn { order: 2; }
+      /* The Inventory window never scrolls sideways on a phone -- vertical only. */
+      .inv-modal-ov, .inv-modal, .inv-modal-body { overflow-x: hidden; max-width: 100%; touch-action: pan-y pinch-zoom; }
+      .inv-modal-ov { overflow: hidden; }
+      .inv-modal-body { overflow-y: auto; overscroll-behavior-x: none; }
+      /* Forces the line break itself (flex-basis:100%, zero height) -- row 1
+         ends at Close, row 2 starts here with search + the two filter
+         buttons sharing it, rather than search claiming its own full-width
+         row and pushing the buttons to a third one. */
+      .inv-head-break { flex-basis: 100%; height: 0; order: 2; }
+      .inv-modal-search { flex: 1 1 0; min-width: 80px; order: 3; }
+      .inv-noorder-btn, #inv-soon-btn, #inv-search-clear { order: 3; flex: none; }
+      #inv-cards {
+        display: flex !important;
+        flex-direction: column;
+        gap: 6px;
+        padding: 7px 12px;
+      }
+      .inv-card {
+        background: white;
+        border: 1.5px solid var(--ink-12);
+        border-radius: var(--radius);
+        padding: 7px 12px 5px 12px;
+        font-size: 13px;
+        position: relative;
+      }
+      .inv-card-header {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-bottom: 1px;
+        /* clearance for .inv-card-del-btn, absolutely positioned in this
+           corner -- the suppliers list (this row's trailing, right-aligned
+           item) needs to stop short of it rather than running underneath. */
+        padding-right: 22px;
+      }
+      .inv-card-del-btn {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 20px;
+        height: 20px;
+        border: none;
+        background: transparent;
+        color: var(--ink-60);
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+        border-radius: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .inv-card-del-btn:active { background: rgba(214,80,74,0.14); color: #d6504a; }
+      .inv-card-name-group {
+        flex: 0 1 auto;
+        min-width: 0;
+        line-height: 1.5;
+      }
+      .inv-card-name {
+        font-weight: 600;
+        font-size: 14px;
+        display: inline;
+        margin-right: 5px;
+        cursor: pointer;
+      }
+      .inv-card-name .inv-edit-input { font-size: 14px; font-weight: 600; }
+      .inv-card-runout {
+        font-size: 12px;
+        font-weight: 500;
+        padding: 2px 7px;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        background: var(--cream);
+        white-space: nowrap;
+        vertical-align: middle;
+      }
+      .inv-card-runout.inv-empty  { background: #fde8e8; color: #c0392b; }
+      .inv-card-runout.inv-soon   { background: #fff3cd; color: #7a5700; }
+      .inv-card-pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        border-bottom: 1px solid var(--ink-12);
+        padding: 4px 0px;
+      }
+      .inv-card-pair:last-of-type { border-bottom: none; }
+      .inv-card-half {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+      }
+      .inv-card-half + .inv-card-half {
+        padding-left: 10px;
+        border-left: 1px solid var(--ink-12);
+        margin-left: 4px;
+      }
+      .inv-card-label { color: var(--ink-60); font-size: 12px; flex-shrink: 0; }
+      .inv-card-val { font-weight: 500; text-align: right; }
+      .inv-card-val input {
+        width: 60px;
+        text-align: right;
+        font-size: 13px;
+        border: 1.5px solid var(--ink-12);
+        border-radius: 4px;
+        padding: 2px 6px;
+        background: var(--cream);
+      }
+      .inv-card-val input:focus { outline: none; border-color: var(--teal); }
+      .inv-card-nextorder {
+        font-size: 11px;
+        color: var(--ink-60);
+        flex: none;
+        white-space: nowrap;
+        line-height: 1.5;
+        cursor: pointer;
+        border-radius: 4px;
+      }
+      .inv-card-nextorder:active { background: rgba(112,196,187,0.18); }
+      .inv-card-suppliers {
+        font-size: 11px;
+        color: var(--ink-60);
+        text-align: right;
+        flex: 1 1 0;
+        min-width: 0;
+        line-height: 1.4;
+        /* Was unbounded -- a card with several suppliers could spill on
+           indefinitely. Two lines is enough to show it's a multi-supplier
+           item without letting one card dwarf the rest of the list. */
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+    }
+
+    /* iOS Safari auto-zooms on focusing any input under 16px -- dropped to
+       13px anyway per request; that zoom will come back on iOS specifically
+       (Android/desktop unaffected). */
+    @media (max-width: 680px) {
+      input, select, textarea { font-size: 13px !important; }
+    }
+
+    /* Desktop: hide card view, show table */
+    @media (min-width: 681px) {
+      #inv-cards { display: none; }
+    }

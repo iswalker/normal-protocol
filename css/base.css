@@ -1,0 +1,1277 @@
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --cream:  #F6F4EE;
+      --teal:   #79BDB1;
+      --ink:    #171A1C;
+      --ink-60: rgba(23,26,28,0.6);
+      --ink-12: rgba(23,26,28,0.12);
+      --radius: 10px;
+    }
+
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    :root { --cream-dark: #ECE7DA; }
+
+    header {
+      display: flex;
+      align-items: stretch;
+      gap: 16px;
+      padding: 0 16px;
+      min-height: 46px;
+      background: var(--cream-dark);
+      border-bottom: 1.5px solid var(--ink-12);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    /* flex:0 0 auto (no grow, no shrink) -- sized to its own content
+       (logo/Inventory/Autoship/search/pinned chips) instead of growing to
+       fill the header's leftover space. It used to grow, which is what was
+       actually pushing .month-strip far to the right regardless of the
+       month-strip's own padding-left: with .brand claiming all the slack,
+       .month-strip just started wherever .brand's much-wider-than-its-
+       content box happened to end. .month-strip is the one that grows now
+       instead (see below), so it starts immediately after .brand's real
+       content and packs its own cells flex-start (the default) into that
+       space -- .header-right stays pinned to the row's right edge either
+       way, just via month-strip growing into the gap in front of it
+       instead of .brand doing so.
+       flex-shrink also off (not just grow): .brand used to shrink too, and
+       once pinned-merchant chips joined it, a header with more months than
+       fit at full width squeezed .brand below its own content's real size,
+       clipping the last pin chip behind #pinned-merchants-desktop's own
+       overflow-x:auto scrollbar. .month-strip already has overflow:hidden
+       and can shrink to nothing without breaking anything, so it's the
+       right (only) place for the squeeze to land when space is tight. */
+    .brand { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
+    /* Same border color/weight as #tab-board .month (1px #dde3e4); radius
+       backed off from the month's own 14px to 5px, since 14px on this
+       26px box clamped to a full circle. overflow:hidden clips the square
+       PNG (which already has its own transparent-cornered rounding baked
+       in) to the CSS radius so it reads as one clean edge instead of two
+       mismatched roundings layered on top of each other. */
+    .brand img {
+      width: 26px; height: 26px; box-sizing: border-box; flex: none;
+      border: 1px solid #dde3e4; border-radius: 5px; overflow: hidden;
+    }
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+      white-space: nowrap;
+      margin-right: 10px;
+    }
+    /* Under 1250px the logo mark stands alone -- the text would crowd the controls */
+    @media (max-width: 1249px) { .brand h1 { display: none; } }
+
+
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1.5px solid var(--ink-12);
+      background: white;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    thead th {
+      background: var(--cream);
+      padding: 11px 16px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-60);
+      border-bottom: 1.5px solid var(--ink-12);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.15s;
+    }
+
+    @media (hover: hover) { thead th:hover { color: var(--ink); } }
+    thead th.sorted { color: var(--teal); }
+
+    thead th .sort-icon {
+      display: inline-block;
+      margin-left: 4px;
+      font-size: 10px;
+      opacity: 0.5;
+    }
+
+    thead th.sorted .sort-icon { opacity: 1; }
+
+    tbody tr {
+      border-bottom: 1px solid var(--ink-12);
+      transition: background 0.1s;
+    }
+
+    tbody tr:last-child { border-bottom: none; }
+    @media (hover: hover) { tbody tr:hover { background: var(--cream); } }
+
+    tbody td {
+      padding: 5px 16px;
+      vertical-align: middle;
+    }
+
+    td.item { font-weight: 500; }
+
+    td.qty {
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(121,189,177,0.15);
+      color: var(--teal);
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .empty, .loading, .error {
+      text-align: center;
+      padding: 48px 16px;
+      color: var(--ink-60);
+    }
+
+    .error { color: #c0392b; }
+
+
+    /* ── "Inventory" — desktop header button, opens the inventory as a modal
+       (phones get the round bottom-right button instead, see .mob-inv-fab) ── */
+    .inv-search-link {
+      appearance: none; background: transparent; border: 1.5px solid var(--ink-12);
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 9px 4px 5px; border-radius: 7px; cursor: pointer;
+      /* Matches .inv-scan-btn's font styling exactly (12px, normal weight). */
+      font-family: inherit; font-size: 12px; font-weight: normal;
+      color: var(--ink-60); white-space: nowrap; flex: none;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+    @media (hover: hover) { .inv-search-link:hover { color: var(--teal); border-color: var(--teal); background: rgba(121,189,177,0.10); } }
+    .inv-search-link svg { width: 20px; height: 20px; display: block; }
+
+    /* ── Per-month Planned totals across the middle of the top bar ── */
+    .month-strip {
+      flex: 1 1 auto; display: flex; align-items: center;
+      gap: 0; min-width: 0; overflow: hidden;
+    }
+    /* Desktop: when the months outgrow the bar the strip scrolls sideways (phones
+       have their own rule below). Same scrollbar treatment as Blindspot Suite's tab
+       strip: a 2px bar with no arrows that is only visible while the pointer is over
+       the strip. .strip-hot is set from JS rather than :hover, which sticks after
+       dragging the bar and leaving. Chrome/Safari take the ::-webkit-scrollbar
+       rules (scrollbar-width would override them); Firefox can only go "thin". */
+    @media (min-width: 681px) {
+      .month-strip { overflow-x: auto; overflow-y: hidden; }
+      .month-strip::-webkit-scrollbar { height: 2px; }
+      .month-strip::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+      .month-strip::-webkit-scrollbar-track { background: transparent; }
+      .month-strip::-webkit-scrollbar-thumb { background: transparent; border-radius: 1px; }
+      .month-strip.strip-hot::-webkit-scrollbar-thumb { background: rgba(0,0,0,.35); }
+      @supports (-moz-appearance: none) {
+        .month-strip { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+        .month-strip.strip-hot { scrollbar-color: rgba(0,0,0,.35) transparent; }
+      }
+    }
+    .month-strip-cell {
+      position: relative; display: flex; flex-direction: column; align-items: center;
+      padding: 0px 8px; line-height: 1.15; white-space: nowrap;
+      cursor: pointer; border-radius: 6px; transition: background .12s;
+    }
+    @media (hover: hover) { .month-strip-cell:hover { background: rgba(121,189,177,0.12); } }
+    /* A straight ::before line rather than border-left -- border-left follows
+       the box's own border-radius, which clips it into a curved nub at the
+       top/bottom on desktop (the rounded corners exist for the hover
+       highlight, not meant to apply to the divider). Absolute + inset top/
+       bottom keeps it a plain vertical line regardless of that radius. */
+    .month-strip-cell + .month-strip-cell::before {
+      content: ''; position: absolute; top: 0; bottom: 0; left: 0;
+      width: 1px; background: var(--ink-12);
+    }
+    .month-strip-amt {
+      font-size: 14px; font-weight: 600; color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .month-strip-mon {
+      font-size: 10.5px; font-style: italic; color: var(--ink-60);
+    }
+    .month-strip-cell.is-current .month-strip-amt { color: #3f8f87; }
+    /* a month at $0 reads greyed out; one with no column on the board (hidden by a filter) cannot be jumped to */
+    .month-strip-cell.is-zero .month-strip-amt, .month-strip-cell.is-current.is-zero .month-strip-amt { color: var(--ink-60); }
+    .month-strip-cell.is-nocol { cursor: default; }
+    /* months picked in the strip (drag across them, Ctrl/Cmd-click, Shift-click) -- their Sum / Average shows in a small pill */
+    .month-strip { user-select: none; -webkit-user-select: none; }
+    .month-strip-cell.is-selected, .month-strip-cell.is-selected:hover { background: rgba(121,189,177,0.30); }
+    .strip-sel-pop {
+      position: fixed; z-index: 950; display: none; align-items: center; gap: 12px;
+      padding: 5px 6px 5px 12px; background: #fff; color: var(--ink); border: 1px solid var(--ink-12);
+      border-radius: 9px; box-shadow: 0 8px 22px rgba(23,26,28,.16); font-size: 12.5px; line-height: 1.2;
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .strip-sel-pop.is-open { display: flex; }
+    .strip-sel-pop .ssp-n { font-style: italic; color: var(--ink-60); font-size: 11.5px; }
+    .strip-sel-pop .ssp-k { color: var(--ink-60); margin-right: 4px; }
+    .strip-sel-pop b { font-weight: 600; }
+    .strip-sel-pop .ssp-x {
+      border: 0; background: none; color: var(--ink-60); font-size: 16px; line-height: 1; cursor: pointer;
+      padding: 2px 6px; border-radius: 6px;
+    }
+    @media (hover: hover) { .strip-sel-pop .ssp-x:hover { background: var(--ink-12); color: var(--ink); } }
+    /* while a filter is on, a month's title clears the filters and keeps that month where it is */
+    #tab-board.is-filtered .month-title .mname, #tab-board.is-filtered .month-title .msub { cursor: pointer; }
+    @media (hover: hover) { #tab-board.is-filtered .month-title .mname:hover { color: var(--teal); } }
+    @media (hover: hover) { .month-strip-cell.is-nocol:hover { background: none; } }
+    /* the "unfiltered totals" button left of Settings: only while a search / filter is on; teal while kept on */
+    .settings-btn.unfiltered-btn { display: none; }
+    .settings-btn.unfiltered-btn.is-shown { display: flex; }
+    .settings-btn.unfiltered-btn.is-on { color: var(--teal); border-color: var(--teal); background: rgba(121,189,177,0.14); }
+
+    /* ── Inventory modal ── */
+    .inv-modal-ov {
+      display: none; position: fixed; inset: 0; z-index: 300;
+      background: rgba(23,26,28,0.42);
+      align-items: flex-start; justify-content: center;
+      padding: 40px 24px;
+    }
+    .inv-modal-ov.open { display: flex; }
+    /* Ease-in for the popovers: the backdrop fades up while the window itself
+       rises and settles. They appear whenever display flips from none, so this
+       replays on every open. Closing stays instant. */
+    @keyframes np-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes np-pop-in { from { opacity: 0; transform: translateY(14px) scale(.975); } to { opacity: 1; transform: none; } }
+    @keyframes np-drop-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+    @keyframes np-backdrop-out { to { opacity: 0; } }
+    @keyframes np-pop-out { to { opacity: 0; transform: translateY(10px) scale(.985); } }
+    @keyframes np-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+    @keyframes np-sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+    .inv-modal-ov.open { animation: np-backdrop-in .2s ease-out; }
+    .inv-modal-ov.open .inv-modal { animation: np-pop-in .26s cubic-bezier(.2, .8, .2, 1); }
+    /* Closing (closeInventory adds .closing, then removes .open once this has played) */
+    .inv-modal-ov.open.closing { animation: np-backdrop-out .18s ease-in forwards; }
+    /* while it fades out the window no longer takes the pointer: the board underneath is usable (and hovers) straight away */
+    .inv-modal-ov.open.closing { pointer-events: none; }
+    .inv-modal-ov.open.closing .inv-modal { animation: np-pop-out .18s ease-in forwards; }
+    /* On a phone the window is the whole screen, so it rides up from the bottom like a sheet and drops back down */
+    @media (max-width: 680px) {
+      .inv-modal-ov.open .inv-modal { animation: np-sheet-in .36s cubic-bezier(.22, .9, .28, 1); }
+      .inv-modal-ov.open.closing { animation: np-backdrop-out .26s ease-in forwards; }
+      .inv-modal-ov.open.closing .inv-modal { animation: np-sheet-out .26s cubic-bezier(.5, 0, .9, .5) forwards; }
+    }
+    .scan-overlay { animation: np-backdrop-in .18s ease-out; }
+    .scan-overlay > .scan-modal { animation: np-pop-in .24s cubic-bezier(.2, .8, .2, 1); }
+    .settings-panel.open { animation: np-drop-in .16s ease-out; transform-origin: top right; }
+    /* opacity only: the menu is measured the moment it is created to place it on screen, and a transform would skew that */
+    .ship-ctx-menu { animation: np-backdrop-in .12s ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      .inv-modal-ov.open, .inv-modal-ov.open .inv-modal, .inv-modal-ov.open.closing, .inv-modal-ov.open.closing .inv-modal, .scan-overlay, .scan-overlay > .scan-modal, .settings-panel.open, .ship-ctx-menu { animation: none; }
+    }
+    .inv-modal {
+      background: var(--paper, #fff); border-radius: 12px;
+      box-shadow: 0 12px 40px rgba(23,26,28,0.22);
+      width: min(1500px, 100%); max-height: 100%;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .inv-modal-head {
+      display: flex; align-items: center; gap: 12px;
+      padding: 6px 13px; border-bottom: 1.5px solid var(--ink-12);
+      background: var(--cream-dark); flex-shrink: 0;
+    }
+    .inv-modal-title { font-size: 15px; font-weight: 600; }
+    /* Opacity-based instead of a fixed grey -- a flat #dbe2e3 fill read fine
+       against the modal's own cream-dark header but would go low-contrast
+       (or just look wrong) against a different backdrop, e.g. the board's
+       green shipment tint. A translucent black darkens whatever's behind it
+       by the same relative amount either way, so contrast holds up
+       regardless of context. */
+    .inv-count-badge {
+      font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
+      font-size: 10px; color: rgba(0,0,0,0.62); background: rgba(0,0,0,0.09);
+      padding: 1px 7px; border-radius: 20px;
+    }
+    .inv-modal-close {
+      appearance: none; border: 1.5px solid var(--ink-12); background: transparent;
+      cursor: pointer; width: 30px; height: 30px; border-radius: 7px;
+      font-size: 18px; line-height: 1; color: var(--ink-60);
+      display: flex; align-items: center; justify-content: center;
+      transition: color 0.15s, border-color 0.15s;
+      flex: none;
+      /* Search/Soon sit left-aligned right after the count now (the
+         margin-right:auto used to live on .inv-count-badge above, pushing
+         search+Soon+close all the way to the right as a group) -- only the
+         close button itself floats to the far right now. */
+      margin-left: 0;
+    }
+    @media (hover: hover) { .inv-modal-close:hover { color: var(--teal); border-color: var(--teal); } }
+    /* Scan: top-right of the Inventory window, just left of the close button
+       (it's what floats to the far right; close then follows it). */
+    .inv-modal-head #inv-scan-btn { margin-left: auto; flex: none; }
+    /* Monthly Cost totals, centred in the header (it and Scan each take half of the free space) -- same look as the board's
+       month totals: the amount, with an italic caption under it */
+    .inv-modal-head { position: relative; }
+    .inv-cost-metrics { display: flex; align-items: center; margin-left: auto; flex: none; }
+    /* wide enough that the left-hand controls cannot reach it: dead centre of the window */
+    @media (min-width: 1500px) { .inv-cost-metrics { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; } }
+    .inv-metric { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 14px; line-height: 1.15; white-space: nowrap; }
+    .inv-metric + .inv-metric::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--ink-12); }
+    .inv-metric-amt { font-size: 14px; font-weight: 600; color: #3f8f87; font-variant-numeric: tabular-nums; }
+    .inv-metric-sub { font-size: 10.5px; font-style: italic; color: var(--ink-60); }
+    .inv-metric.is-zero .inv-metric-amt { color: var(--ink-60); }
+    .inv-metric--plain .inv-metric-amt, .inv-metric--plain.is-zero .inv-metric-amt { color: var(--ink); }
+    .inv-modal-body { overflow: auto; flex: 1 1 auto; }
+    /* Loading / error / empty state for the list -- a block of its own, not a
+       row inside the table: the table is display:none on mobile (the cards
+       replace it), so a "Loading..." row in there was invisible and the
+       popover sat blank until the data arrived. */
+    .inv-status {
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 56px 16px; color: var(--ink-60); font-size: 13px; text-align: center;
+    }
+    .inv-modal-body.has-status .inv-status { display: flex; }
+    #tab-inventory .inv-modal-body.has-status .table-wrap { display: none; }
+    .inv-status.is-error { color: #d6504a; }
+    .inv-spinner {
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 3px solid var(--ink-12); border-top-color: var(--teal);
+      animation: inv-spin .6s linear infinite;
+    }
+    @keyframes inv-spin { to { transform: rotate(360deg); } }
+    /* Single search box driving both the desktop table's Item-column filter
+       and the mobile card filter (one shared input, #inv-filter-item -- see
+       applyFilters) -- replaces what used to be two separate "Filter…"
+       boxes in two different places. */
+    /* Same transparent/bordered treatment as .global-search-box (the header's
+       "Search All" box) instead of a filled white/grey pill. */
+    .inv-modal-search {
+      flex: 0 1 220px; min-width: 100px; height: 30px; display: flex; align-items: center; gap: 6px;
+      padding: 0 9px; border: 1.5px solid var(--ink-12); border-radius: 7px; background: transparent;
+      cursor: text; transition: border-color .12s, background .12s;
+    }
+    @media (hover: hover) { .inv-modal-search:hover { border-color: var(--teal); background: rgba(121,189,177,0.10); } }
+    .inv-modal-search:focus-within { border-color: var(--teal); background: rgba(121,189,177,0.10); }
+    .inv-modal-search svg { width: 13px; height: 13px; display: block; flex: none; color: var(--ink-60); }
+    .inv-modal-search input {
+      flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: none; background: transparent;
+      font-family: inherit; font-size: 13px; color: var(--ink); outline: none;
+    }
+    /* The clear "×" is its own button just right of the box, same as the board's
+       (.global-clear-btn) -- never inside the field. */
+
+    /* right side of the top bar — board-only Inventory controls */
+    /* flex:0 (not 1 1 0) -- its content (Scan/settings) is fixed-size and
+       never needed a growing share; it used to get one anyway just by
+       matching .brand's ratio, splitting the header's leftover space evenly
+       between them regardless of whether .brand's own content could use
+       more. That silently capped .brand's real width to whatever was left
+       after .month-strip, which stayed fine while .brand only held the
+       logo/Inventory button/search box, but started overflowing once the
+       Autoship button and pinned-merchant chips joined it there. Leaving
+       .header-right at its natural width now hands ALL the header's slack
+       to .brand instead. */
+    .header-right { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
+    .board-controls { display: flex; align-items: center; gap: 10px; padding-left: 7px; }
+    .inv-controls { display: none; align-items: center; gap: 10px; }
+    .inv-controls.show { display: flex; }
+    .inv-soon-btn { font-family: inherit; font-size: 12px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1.5px solid #e08a3c; color: #e08a3c; background: transparent; cursor: pointer; white-space: nowrap; flex: none; display: inline-flex; align-items: center; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .inv-soon-btn.active { background: #e08a3c; color: #fff; }
+    /* Independent of Soon -- own neutral color so the two read as separate,
+       stackable filters rather than variants of the same "warning" idea. */
+    .inv-noorder-btn { border-color: var(--ink-12); color: var(--ink-60); }
+    .inv-noorder-btn.active { background: var(--ink-60); color: #fff; }
+    /* settings gear popout */
+    .settings-wrap { position: relative; }
+    .settings-btn {
+      appearance: none; border: 1.5px solid var(--ink-12); background: transparent;
+      cursor: pointer; padding: 4px; border-radius: 7px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--ink-60); transition: color 0.15s, border-color 0.15s;
+    }
+    @media (hover: hover) { .settings-btn:hover { color: var(--teal); border-color: var(--teal); } }
+    .settings-btn svg { width: 20px; height: 20px; display: block; fill: currentColor; }
+    .settings-panel {
+      display: none; flex-direction: column; gap: 6px;
+      position: absolute; top: calc(100% + 8px); right: 0; z-index: 200;
+      background: white; border: 1.5px solid var(--ink-12);
+      border-radius: 10px; box-shadow: 0 4px 16px rgba(23,26,28,0.10);
+      padding: 8px; min-width: 240px;
+    }
+    .settings-panel.open { display: flex; }
+    /* the board-wide Notes box at the top of Settings: wraps, grows with what is typed */
+    .settings-notes {
+      display: block; width: 100%; box-sizing: border-box; min-height: 64px; max-height: 40vh; resize: none; overflow-y: auto;
+      border: 1.5px solid var(--ink-12); border-radius: 7px; padding: 6px 8px; margin: 0 0 4px;
+      font: 12.5px/1.4 inherit; font-family: inherit; color: var(--ink); background: #fff; outline: none;
+    }
+    .settings-notes:focus { border-color: var(--teal); }
+    .settings-panel-title {
+      font-size: 10px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--ink-60);
+      padding: 2px 4px 6px; border-bottom: 1px solid var(--ink-12); margin-bottom: 2px;
+    }
+    .settings-action-btn {
+      appearance: none; border: 1.5px solid var(--ink-12); background: white;
+      border-radius: 7px; padding: 7px 10px; font-size: 12.5px; font-family: inherit;
+      color: var(--ink); cursor: pointer; text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    /* Item border color legend -- hex values repeated here rather than the
+       --accent/--soon/--out custom properties since those are declared
+       scoped to #tab-board and this panel lives in <header>, outside it. */
+    .settings-legend { display: flex; flex-direction: column; gap: 5px; padding: 2px 4px; }
+    .settings-legend-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink); }
+    .settings-swatch { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+    .settings-legend-row b { font-weight: 600; }
+    .settings-shortcut-row {
+      display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink);
+      padding: 2px 4px;
+    }
+    .settings-shortcut-row kbd {
+      flex: none; font-family: var(--font-num, monospace); font-size: 11px;
+      border: 1px solid var(--ink-12); border-bottom-width: 2px; border-radius: 4px;
+      background: #f7f9f9; padding: 1px 6px; color: var(--ink);
+    }
+    @media (hover: hover) { .settings-action-btn:hover { border-color: var(--teal); background: rgba(121,189,177,0.06); color: #3f8f87; } }
+    .settings-toggle-row {
+      appearance: none; border: 0; background: transparent; padding: 4px;
+      font-family: inherit; font-size: 12.5px; color: var(--ink); cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-radius: 7px; transition: background 0.15s;
+    }
+    @media (hover: hover) { .settings-toggle-row:hover { background: rgba(121,189,177,0.06); } }
+    .settings-toggle {
+      flex: none; width: 30px; height: 17px; border-radius: 20px; background: #d2d9da;
+      position: relative; transition: background .15s;
+    }
+    .settings-toggle i {
+      position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2);
+      transition: transform .15s;
+    }
+    .settings-toggle-row[aria-pressed="true"] .settings-toggle { background: var(--teal); }
+    .settings-toggle-row[aria-pressed="true"] .settings-toggle i { transform: translateX(13px); }
+
+    /* refresh inventory button */
+    .refresh-inv-btn {
+      appearance: none; border: 1.5px solid var(--ink-12); background: transparent;
+      cursor: pointer; padding: 5px 10px; border-radius: 7px; font-family: inherit;
+      font-size: 12px; color: var(--ink-60); white-space: nowrap;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    @media (hover: hover) { .refresh-inv-btn:hover { color: var(--teal); border-color: var(--teal); } }
+
+    /* card/shipment context menu, opened via the grip button */
+    .ship-ctx-menu {
+      position: fixed; z-index: 9999;
+      background: white; border: 1.5px solid var(--ink-12);
+      border-radius: 9px; box-shadow: 0 6px 20px rgba(23,26,28,0.14);
+      padding: 4px; min-width: 190px;
+      /* Never wider than the screen, whatever is inside it (and in force from
+         the first frame -- a mobile browser can permanently widen its layout
+         viewport for an element that is wider than the device even briefly,
+         see positionPortalPopover). */
+      max-width: calc(100vw - 16px); box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+    }
+    .ship-ctx-item {
+      padding: 5px 11px; border-radius: 6px; cursor: pointer;
+      color: var(--ink); transition: background 0.1s, color 0.1s;
+      overflow-wrap: anywhere; /* a long unbroken name wraps inside the menu instead of spilling out of it */
+    }
+    @media (hover: hover) { .ship-ctx-item:hover { background: var(--cream); color: #3f8f87; } }
+    /* Delete -- the one destructive item, red instead of the usual teal. */
+    @media (hover: hover) { .ship-ctx-item.ctx-danger:hover { background: #fbecea; color: #d6504a; } }
+    .ship-ctx-item.ctx-disabled { color: var(--ink-60); cursor: default; pointer-events: none; }
+    /* Current selection in the mobile Status menu (see openStageMenu). */
+    .ship-ctx-item.ctx-active { color: #3f8f87; font-weight: 600; }
+    .pr-stack-menu .ship-ctx-item.kb-hi { background: var(--cream); color: #3f8f87; }
+    .ship-ctx-divider { height: 1px; background: var(--ink-12); margin: 3px 4px; }
+    /* "Move/Copy to [month]" — the row is a label plus an inline month picker */
+    .ship-ctx-pick {
+      display: flex; align-items: center; gap: 8px;
+      padding: 5px 11px; border-radius: 6px; color: var(--ink);
+    }
+    @media (hover: hover) { .ship-ctx-pick:hover { background: var(--cream); } }
+    .ship-ctx-pick.ctx-disabled { color: var(--ink-60); pointer-events: none; opacity: 0.55; }
+    .ship-ctx-pick > span { white-space: nowrap; }
+    .ship-ctx-pick select {
+      margin-left: auto; appearance: none;
+      /* A fixed width, not the browser's default of "as wide as the longest
+         option": the order pickers list items by name, so that made a single
+         row (and the whole menu with it) wider than a phone. The control only
+         ever shows its placeholder ("Month"/"Order") -- picking an option
+         acts and closes the menu -- and the dropdown list itself is the
+         browser's own, which sizes to its options. */
+      width: 130px; flex: none;
+      background: var(--cream) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 8l3-3.5' fill='none' stroke='%2351606a' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 6px center;
+      background-size: 11px 11px;
+      border: 1.5px solid var(--ink-12); border-radius: 6px;
+      padding: 3px 21px 3px 8px; font-family: inherit; font-size: 12px;
+      color: var(--ink); cursor: pointer; min-width: 74px; max-width: 100%;
+    }
+    @media (hover: hover) { .ship-ctx-pick select:hover { border-color: var(--teal); } }
+    .ship-ctx-pick select:focus { outline: none; border-color: var(--teal); }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* ── Inventory tab ── */
+    #tab-inventory { padding-bottom: 20px; height: calc(100vh - 48px); overflow: auto; }
+    #tab-inventory .table-wrap { overflow: visible; } /* let #tab-inventory scroll both axes so sticky headers work */
+    /* The table is wider than a narrow window (its columns have fixed widths): the card around it grows with it, so its border and
+       background run the whole way instead of stopping where the window did while rows poke out past it. */
+    #tab-inventory .table-wrap { display: table; min-width: calc(100% - 40px); }
+
+    /* ── Inventory column widths (px) — edit these to resize columns ──────
+       Cells clip with ellipsis; headers still wrap freely.
+       Cols map 1-to-1 with <col> elements in <colgroup> below.          */
+    #inv-table col.ci-item     { width: 8.96%; }
+    #inv-table col.ci-sb       { width:  4.05%; }
+    #inv-table col.ci-runout   { width: 9.2%; }
+    #inv-table col.ci-nextorder { width: 5.15%; }
+    #inv-table col.ci-bottles  { width:  7.12%; }
+    #inv-table col.ci-onhand   { width:  4.05%; }
+    #inv-table col.ci-bs       { width:  4.79%; }
+    #inv-table col.ci-dose     { width:  4.54%; }
+    #inv-table col.ci-lasts    { width:  4.05%; }
+    #inv-table col.ci-reset    { width:  4.29%; }
+    #inv-table col.ci-annual   { width: 6.13%; }
+    #inv-table col.ci-offcycle { width: 5.64%; }
+    #inv-table col.ci-anyday   { width: 5.52%; }
+    #inv-table col.ci-monthly  { width:  9.2%; }
+    #inv-table col.ci-max      { width: 6.13%; }
+    #inv-table col.ci-offcost  { width: 9.2%; }
+    #inv-table col.ci-del      { width:  1.96%; }
+    /* ─────────────────────────────────────────────────────────────────── */
+
+    /* (the widths above are shares of the table, not pixels: the table shrinks with the window instead of getting a sideways scrollbar,
+       down to its min-width) */
+    #inv-table { table-layout: fixed; width: 100%; min-width: 1060px; }
+    #inv-table thead { position: sticky; top: 0; z-index: 10; }
+    #inv-table thead th { background: var(--cream); }
+
+    #inv-table td { font-size: 13px; white-space: nowrap; max-width: 0; }
+    /* Only the cells that hold text that can outgrow its column clip it (with an ellipsis): a clip on every one of the 15-odd cells of
+       every row made each hover repaint cost far more than the hover itself. */
+    /* Hovering a row: any style change inside the table repaints its whole display list (hundreds of cells), which made moving the
+       pointer down the list feel laggy. So the table itself carries NO hover styling; a few overlay boxes that merely MOVE (their own
+       compositor layers, no repaint of the table) draw the row highlight, the editable-cell tint and the delete button -- see
+       initInvHover. Touch screens never hover, so they keep the always-visible delete button. */
+    #tab-inventory .inv-modal-body { position: relative; }
+    #inv-hover-row, #inv-hover-cell, #inv-hover-del { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; will-change: transform, opacity; transform-origin: 0 0; }
+    #inv-hover-row { z-index: 1; background: rgba(112,196,187,0.07); }
+    #inv-hover-cell { z-index: 1; width: 100px; height: 100px; background: rgba(112,196,187,0.2); }
+    #inv-hover-del { z-index: 2; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--ink-60); font-size: 14px; line-height: 24px; text-align: center; cursor: pointer; }
+    @media (hover: hover) { #inv-hover-del:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
+    @media (hover: hover) and (pointer: fine) {
+      #inv-table tbody tr, #inv-table tbody tr:hover { background: none; transition: none; }
+      #inv-table .inv-del-btn { opacity: 0 !important; pointer-events: none; transition: none; }
+    }
+    #inv-table td.inv-name, #inv-table td.inv-supplier, #inv-table td.inv-runout, #inv-table td.inv-next-order, #inv-table td.inv-monthly, #inv-table td.inv-add-cell { overflow: hidden; }
+    #inv-table th { white-space: normal; }
+    #inv-table .inv-name { font-weight: 500; }
+    #inv-table .inv-name-edit { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
+    /* "Track via Separate Budget": a small checkbox at the right end of the Item cell / beside the card's name */
+    .inv-sb { float: right; display: inline-flex; align-items: center; margin-left: 8px; cursor: pointer; }
+    /* The Separate Budget checkbox is drawn by hand: the browser's own picks a DARK tick on a light teal fill,
+       and this one wants a white check on teal. */
+    .inv-sb input, .snm-sb input {
+      -webkit-appearance: none; appearance: none; display: inline-block; vertical-align: middle;
+      margin: 0; width: 16px; height: 16px; border: 1.5px solid #b9c2c4; border-radius: 4px;
+      background: #fff; cursor: pointer; flex: none; transition: background-color .12s, border-color .12s;
+    }
+    .inv-sb input:checked, .snm-sb input:checked {
+      background: var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.4 6.3 5 8.9l4.6-5.4' fill='none' stroke='%23fff' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+      border-color: var(--teal);
+    }
+    /* (in the Add Item dialog the generic ".snm-field input" -- width 100%, padding -- would stretch it) */
+    .snm-field .snm-sb input { width: 16px; height: 16px; padding: 0; border-radius: 4px; flex: none; }
+    .inv-sb input:focus-visible, .snm-sb input:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .inv-sb input:disabled { opacity: .6; cursor: default; }
+    #inv-table td.inv-sb-cell, #inv-table th.inv-th-sb { text-align: center; }
+    #inv-table .inv-sb { float: none; margin: 0; }
+    .inv-card-name-group .inv-sb { float: none; margin-left: 8px; vertical-align: middle; }
+    /* the row being re-read after a dose / bottle-size edit: its run-out cell shows a spinner for a moment */
+    #inv-table tr.inv-loading td.inv-runout { position: relative; color: transparent; }
+    #inv-table tr.inv-loading td.inv-runout * { visibility: hidden; }
+    #inv-table tr.inv-loading td.inv-runout::after, .inv-card.inv-loading .inv-card-runout::after {
+      content: ''; position: absolute; left: 10px; top: 50%; width: 13px; height: 13px; margin-top: -7px;
+      border: 2px solid #d3dcde; border-top-color: var(--teal); border-radius: 50%; animation: inv-spin .7s linear infinite;
+    }
+    .inv-card.inv-loading .inv-card-runout { position: relative; color: transparent; min-width: 28px; display: inline-block; }
+    .snm-name-row { display: flex; align-items: center; gap: 10px; }
+    .snm-name-row > input { flex: 1 1 auto; min-width: 0; }
+    .snm-sb { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-60); cursor: pointer; white-space: nowrap; }
+    #inv-table .inv-onhand {
+      font-variant-numeric: tabular-nums; cursor: pointer;
+      border-radius: 4px; transition: background 0.12s;
+    }
+    #inv-table td.inv-bs, #inv-table td.inv-dose { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
+    #inv-table td.inv-supplier-edit { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
+    #inv-table .inv-bottles { font-variant-numeric: tabular-nums; color: var(--ink-60); cursor: pointer; border-radius: 4px; transition: background 0.12s; }
+    #inv-table .inv-num { font-variant-numeric: tabular-nums; color: var(--ink-60); }
+    #inv-table .inv-runout { font-size: 12px; }
+    #inv-table .inv-next-order { font-size: 12px; cursor: default; border-radius: 4px; transition: background 0.12s; text-align: center; }
+    #inv-table .inv-next-order.inv-clickable { cursor: pointer; }
+    .inv-bars { display: inline-flex; gap: 1px; align-items: center; vertical-align: middle; margin-left: 4px; }
+    .inv-bar { display: block; flex-shrink: 0; width: 10px; height: 5px; border-radius: 1px; background: #3f8f87; opacity: 0.5; }
+    @keyframes inv-pulse {
+      0%   { background-color: rgba(112,196,187,0.55); box-shadow: 0 0 0 3px rgba(112,196,187,0.5); }
+      60%  { background-color: rgba(112,196,187,0.2);  box-shadow: 0 0 0 6px rgba(112,196,187,0.1); }
+      100% { background-color: transparent;            box-shadow: 0 0 0 0   rgba(112,196,187,0); }
+    }
+    .inv-highlight { animation: inv-pulse 1.6s ease-out; border-radius: var(--radius, 8px); }
+    #inv-table .inv-runout.inv-empty { color: #d6504a; font-weight: 600; }
+    #inv-table .inv-runout.inv-soon { color: #e08a3c; }
+    #inv-table .inv-no-data { color: var(--ink-60); }
+    #inv-table .inv-supplier { font-size: 12px; color: var(--ink-60); }
+    /* Price (the record the item is costed from; opens the Price Records window) and the Monthly Cost it gives */
+    #inv-table td.inv-monthly { font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; text-align: right; padding-right: 14px; transition: background 0.12s; }
+    #inv-table th.inv-th-r { text-align: right; padding-right: 14px; }
+    #inv-table td.inv-maxcost, #inv-table td.inv-offcost { font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; padding-right: 14px; overflow: hidden; }
+    /* the savings shown inside the cost cells: small, green, to the left of the cost */
+    #inv-table .inv-sv { margin-right: 6px; font-size: 11px; font-style: italic; color: #2f8a5f; }
+    .inv-card-val.inv-monthly { cursor: pointer; }
+    /* as wide as its table needs, up to the window's width -- only then does the table scroll sideways */
+    /* The window never scrolls itself (a scrollbar of its own would take width from content it was sized to fit -- and show a sideways
+       bar, with square corners, along its bottom edge): only the table's own box scrolls, vertically, and reserves room for its bar. */
+    .scan-overlay > .scan-modal.pr-modal { width: fit-content; min-width: min(720px, calc(100vw - 24px)); max-width: calc(100vw - 24px); display: flex; flex-direction: column; overflow: hidden; }
+    .pr-modal .pr-note { width: 0; min-width: 100%; margin: 0 0 10px; padding: 0 2px; box-sizing: border-box; } /* (wraps to the table's width instead of stretching the window) */
+    /* the Payment Stack picker: a button that opens a small menu like the Order Status one (.ship-ctx-menu) */
+    .pr-stack-btn {
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 170px; box-sizing: border-box; text-align: left;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
+      background: #fff; color: var(--ink); cursor: pointer;
+    }
+    .pr-stack-btn .pr-stack-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* the same caret as the Order Status dropdown (.ship-stage-select::after) */
+    .pr-stack-btn::after, .pr-type-btn::after, #inv-stacks-btn::after { content: '\25be'; flex: none; font-size: 17px; line-height: 1; color: #8a979e; margin: 0 -3px -2px -4px; }
+    #inv-stacks-btn { display: inline-flex; align-items: center; gap: 5px; }
+    .pr-stack-btn.is-empty .pr-stack-val { color: var(--ink-60); }
+    .pr-stack-btn.is-new .pr-stack-val { color: #3f8f87; font-weight: 500; }
+    .pr-stack-btn.is-new::after { display: none; }
+    @media (hover: hover) { .pr-stack-btn:not(:disabled):hover { border-color: var(--teal); } }
+    .pr-stack-btn:focus-visible, .pr-stack-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
+    .pr-stack-btn:disabled { color: var(--ink-60); background: var(--cream); cursor: default; }
+    .ship-ctx-menu.pr-stack-menu { width: max-content; } /* (sized in openStackMenu: every line on one row, up to the Inventory window's width) */
+    .pr-sm-item { display: flex; align-items: center; gap: 10px; }
+    .pr-sm-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-sm-edit, .pr-sm-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; background: none; border-radius: 5px; color: var(--ink-60); cursor: pointer; padding: 0; }
+    .pr-sm-edit svg, .pr-sm-copy svg { width: 14px; height: 14px; }
+    @media (hover: hover) { .pr-sm-edit:hover, .pr-sm-copy:hover { background: rgba(112,196,187,0.2); color: #3f8f87; } }
+    .pr-tog { display: flex; align-items: center; gap: 8px; }
+    .pr-tog-box { flex: none; width: 15px; height: 15px; border: 1.5px solid #b9c2c4; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: #fff; }
+    .pr-tog.ctx-active .pr-tog-box { background: var(--teal); border-color: var(--teal); }
+    .pr-sm-tag { flex: none; font-size: 11px; padding: 0 7px; border-radius: 10px; background: rgba(224,138,60,.16); color: #a8631c; line-height: 1.6; white-space: nowrap; }
+    .pr-sm-new { color: #3f8f87; font-weight: 500; border-top: 1px solid var(--ink-12); margin-top: 3px; padding-top: 7px; }
+    .pr-sm-new:first-child { border-top: 0; margin-top: 0; padding-top: 5px; }
+    /* the header's Payment Stacks list: a search box over one line per stack, "Merchant | total%: layers" */
+    .st-picker .inv-picker-list { max-height: min(60vh, 420px); }
+    .inv-picker-opt.st-pick-opt { display: block; white-space: normal; line-height: 1.4; }
+    .st-pick-opt .stp-m { font-weight: 600; }
+    .st-pick-opt .stp-t { color: var(--ink-60); }
+    /* a stack being saved: the Monthly Cost of the items using it shows the same spinner as a board Run-Out after a Dose / Day edit */
+    #inv-table td.inv-monthly.is-calc { position: relative; color: transparent; }
+    #inv-table td.inv-monthly.is-calc::after, .inv-card-val.inv-monthly.is-calc::after {
+      content: ''; position: absolute; right: 14px; top: 50%; width: 13px; height: 13px; margin-top: -7px;
+      border: 2px solid #d3dcde; border-top-color: var(--teal); border-radius: 50%; animation: inv-spin .7s linear infinite;
+    }
+    .inv-card-val.inv-monthly.is-calc { position: relative; color: transparent; display: inline-block; min-width: 40px; }
+    .scan-overlay > .scan-modal.st-modal { width: min(1020px, calc(100vw - 24px)); max-width: none; }
+    .st-list { display: flex; flex-direction: column; gap: 12px; max-height: min(56vh, 480px); overflow: auto; scrollbar-gutter: stable; margin-bottom: 4px; }
+    .st-card { border: 1.5px solid var(--ink-12); border-radius: 9px; padding: 8px 10px 10px; background: #fff; }
+    .st-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .st-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st-delstack { background: none; border: none; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--ink-60); padding: 2px 6px; border-radius: 4px; }
+    @media (hover: hover) { .st-delstack:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
+    .st-row { display: grid; grid-template-columns: 16px 84px 10px minmax(0, 1fr) auto minmax(200px, 1.15fr) 28px; gap: 6px; align-items: center; margin-bottom: 5px; background: #fff; }
+    .st-pctsign { color: var(--ink-60); font-size: 13px; text-align: center; margin: 0 -4px; user-select: none; }
+    .st-excl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; box-sizing: border-box; min-height: 31px; padding: 2px 5px; border: 1.5px solid var(--ink-12); border-radius: 6px; background: #fff; }
+    .st-excl:focus-within { border-color: var(--teal); }
+    .st-excl-in { flex: 1 1 70px; min-width: 70px; border: 0; outline: none; background: transparent; font: inherit; font-size: 12.5px; color: var(--ink); padding: 2px 2px; }
+    .st-chips { display: contents; }
+    .st-chip { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; padding: 1px 3px 1px 7px; border-radius: 12px; background: rgba(112,196,187,0.2); color: #2f6f69; font-size: 12px; line-height: 1.5; white-space: nowrap; }
+    .st-chip-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 3px; border-radius: 50%; }
+    @media (hover: hover) { .st-chip-x:hover { background: rgba(214,80,74,.18); color: #b13b35; } }
+    .st-month-btn { flex: none; border: 1.5px solid var(--ink-12); background: #fff; border-radius: 12px; padding: 1px 10px; font: inherit; font-size: 11.5px; color: #a8631c; cursor: pointer; white-space: nowrap; }
+    .st-month-btn.is-empty { color: var(--ink-60); border-style: dashed; }
+    @media (hover: hover) { .st-month-btn:hover, .st-month-btn[aria-expanded="true"] { border-color: var(--teal); } }
+    .st-grip { cursor: grab; color: var(--ink-60); font-size: 17px; line-height: 1; letter-spacing: -2px; text-align: center; user-select: none; }
+    @media (hover: hover) { .st-grip:hover { color: #3f8f87; } }
+    .st-row[data-draft] .st-grip { visibility: hidden; }
+    .st-ghost { opacity: .35; }
+    .st-dragging { box-shadow: 0 6px 18px rgba(23,26,28,.18); border-radius: 8px; padding: 2px 4px; z-index: 2000; }
+    .st-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-60); white-space: nowrap; cursor: pointer; }
+    .st-chk input { accent-color: var(--teal); width: 15px; height: 15px; margin: 0; cursor: pointer; }
+    .st-addlayer { background: none; border: none; cursor: pointer; font: inherit; font-size: 12px; color: #3f8f87; padding: 2px 2px; }
+    @media (hover: hover) { .st-addlayer:hover { text-decoration: underline; } }
+    .pr-note { font-size: 12px; color: var(--ink-60); margin: 0 2px 10px; line-height: 1.45; }
+    .pr-scroll { overflow: auto; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 0; }
+    .pr-modal > * { flex: none; } .pr-modal > .pr-scroll { flex: 1 1 auto; }
+    .pr-table { width: 1192px; min-width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    .pr-table th:nth-child(1) { width: 104px; } .pr-table th:nth-child(2) { width: 116px; } .pr-table th:nth-child(3) { width: 100px; } .pr-table th:nth-child(4), .pr-table th:nth-child(6) { width: 72px; }
+    .pr-table th:nth-child(5), .pr-table th:nth-child(7) { width: 68px; } .pr-table th:nth-child(8) { width: 64px; } .pr-table th:nth-child(9) { width: 190px; }
+    .pr-table th:nth-child(10) { width: 74px; } .pr-table th:nth-child(11) { width: 60px; } .pr-table th:nth-child(12) { width: 72px; } .pr-table th:nth-child(13) { width: 74px; }
+    .pr-table th:nth-child(14) { width: 58px; }
+    .pr-type-btn {
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 96px; box-sizing: border-box; text-align: left;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 12.5px;
+      background: #fff; color: var(--ink); cursor: pointer;
+    }
+    .pr-type-btn .pr-type-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-type-btn.is-empty .pr-type-val { color: var(--ink-60); }
+    @media (hover: hover) { .pr-type-btn:hover { border-color: var(--teal); } }
+    .pr-type-btn:focus-visible, .pr-type-btn[aria-expanded="true"] { outline: none; border-color: var(--teal); }
+    .pr-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-60); font-weight: 600; text-align: left; padding: 4px 5px; position: sticky; top: 0; background: var(--paper, #fff); z-index: 1; }
+    .pr-table th.pr-th-r { text-align: right; padding-right: 8px; }
+    .pr-table td { padding: 3px 3px; vertical-align: middle; }
+    .pr-table tbody tr.pr-dim td { opacity: .55; transition: opacity .12s; }
+    .pr-table tbody tr.pr-dim:hover td, .pr-table tbody tr.pr-dim:focus-within td { opacity: 1; }
+    .pr-in {
+      width: 100%; box-sizing: border-box; border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 5px 7px;
+      font: inherit; font-size: 13px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums;
+    }
+    .pr-in:focus { outline: none; border-color: var(--teal); }
+    .pr-in.pr-merchant { min-width: 100px; }
+    .pr-in.pr-brand { min-width: 90px; }
+    .pr-in.pr-num { text-align: right; min-width: 52px; }
+    .pr-table .pr-calc { font-variant-numeric: tabular-nums; color: var(--ink-60); text-align: right; white-space: nowrap; padding-right: 8px; }
+    .pr-table .pr-monthly { color: var(--ink); font-weight: 500; }
+    .pr-acts { white-space: nowrap; text-align: right; }
+    .pr-copy { background: none; border: none; cursor: pointer; color: var(--ink-60); padding: 3px 4px; border-radius: 4px; line-height: 1; vertical-align: middle; }
+    .pr-copy svg { width: 14px; height: 14px; display: block; }
+    @media (hover: hover) { .pr-copy:hover { color: #3f8f87; background: rgba(112,196,187,0.2); } }
+    .pr-del { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 14px; padding: 3px 6px; border-radius: 4px; line-height: 1; }
+    @media (hover: hover) { .pr-del:hover { color: #d6504a; background: rgba(214,80,74,.08); } }
+    .pr-empty { text-align: center; color: var(--ink-60); font-size: 12.5px; padding: 18px 0 10px; }
+    #inv-table .inv-del-btn { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 14px; padding: 2px 4px; border-radius: 4px; opacity: 0; transition: opacity 0.1s, color 0.1s; line-height: 1; }
+    /* No hover on a touch screen, so the row's delete button is simply always faintly there */
+    @media (hover: none) { #inv-table .inv-del-btn { opacity: .55; } }
+    /* "+ Add [item]" affordance appended while filtering the Item column, mirroring
+       the "+ Add" option in the board's "+ Item" and scan search pickers. */
+    #inv-table .inv-add-cell {
+      cursor: pointer; color: #3f8f87; font-style: italic; padding: 8px 16px;
+      white-space: nowrap; overflow: visible; max-width: none;
+    }
+    @media (hover: hover) { #inv-table tr.inv-add-row:hover .inv-add-cell { background: var(--cream); } }
+    .inv-card.inv-add-card {
+      cursor: pointer; color: #3f8f87; font-style: italic;
+      display: flex; align-items: center; padding: 12px 14px;
+    }
+
+    .inv-edit-input {
+      width: 72px; padding: 3px 6px; border: 1.5px solid var(--teal);
+      border-radius: 4px; font-size: 13px; font-family: inherit;
+      font-variant-numeric: tabular-nums; outline: none;
+    }
+
+    /* ── Barcode scanner ── */
+    .inv-scan-btn {
+      appearance: none; border: 1.5px solid var(--ink-12); background: transparent;
+      cursor: pointer; padding: 0 10px; height: 30px; border-radius: 7px; font-family: inherit;
+      display: inline-flex; align-items: center;
+      font-size: 12px; color: var(--ink-60); white-space: nowrap;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+    @media (hover: hover) { .inv-scan-btn:hover { color: var(--teal); border-color: var(--teal); } }
+    /* Header "Autoship" filter button while its board-wide filter is on --
+       same on/active treatment as .inv-soon-btn.active, teal instead of
+       orange since it's a board filter, not an Inventory run-out warning. */
+    .inv-scan-btn.active { background: var(--teal); border-color: var(--teal); color: #fff; }
+    /* Phones fold the Autoship and Attention filters into this one button's menu (see the mobile header block) */
+    #filters-btn { display: none; }
+    @media (hover: hover) { .inv-scan-btn.active:hover { color: #fff; } }
+
+    /* Filters every month at once (see the 'global-search-input' input
+       handler) -- lives right after the Inventory button, left-aligned,
+       not among the right-aligned Scan/settings controls. Same transparent/
+       bordered treatment as .inv-search-link and .inv-scan-btn instead of a
+       filled white/grey pill -- those don't visually "stand out" from the
+       header the way a filled box does, so this shouldn't either. */
+    .global-search-box {
+      flex: 0 1 90px; min-width: 90px; height: 30px; display: flex; align-items: center; gap: 6px;
+      padding: 0 9px; border: 1.5px solid var(--ink-12); border-radius: 7px; background: transparent;
+      cursor: text; transition: border-color .12s, background .12s;
+    }
+    @media (hover: hover) { .global-search-box:hover { border-color: var(--teal); background: rgba(121,189,177,0.10); } }
+    .global-search-box:focus-within { border-color: var(--teal); background: rgba(121,189,177,0.10); }
+    .global-search-box svg { width: 13px; height: 13px; display: block; flex: none; color: var(--ink-60); }
+    .global-search-input {
+      flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: none; background: transparent;
+      font-family: inherit; font-size: 13px; color: var(--ink); outline: none;
+    }
+    /* "Clear all filters" -- sits right of the search box (text search, Autoship
+       and a pinned merchant all clear together); greyed out while nothing is filtered. */
+    .global-clear-btn { width: 30px; padding: 0; justify-content: center; font-size: 17px; line-height: 1; flex: none; }
+    .global-clear-btn:disabled { opacity: .4; cursor: default; }
+    @media (hover: hover) { .global-clear-btn:disabled:hover { color: var(--ink-60); border-color: var(--ink-12); } }
+
+    /* "Pin Merchant" (shipment context menu) chips -- a persistent one-click
+       shortcut for "Shipment name = X", stacking (AND) with the text search
+       box rather than replacing it the way the Autoship filter does. Two
+       containers with identical content (see renderPinnedMerchants):
+       #pinned-merchants-desktop sits right after the search box so it reads
+       as an extension of it, #pinned-merchants-mobile is a separate row
+       below the month-strip on narrow screens where the search box itself
+       already claims all of .brand's width -- same "two elements, one CSS
+       switch" pattern as .mob-inv-fab vs the desktop Scan button. */
+    .pinned-merchants { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    /* Desktop specifically: grow wider (pushing the month-strip further
+       right) instead of wrapping chips onto a second line within whatever
+       width it happened to already have -- .brand is sized to its content
+       now (flex:0 1 auto, see above), not fighting anything else for a
+       fixed share of the header, so there's real room for this to expand
+       into. Mobile keeps wrapping (its own row already spans full width,
+       see .pinned-merchants-mobile below, so wrapping there is the space-
+       constrained, correct behavior instead). */
+    #pinned-merchants-desktop { flex-wrap: nowrap; flex: none; }
+    .pinned-merchants.is-empty { display: none; }
+    .pinned-merchants-mobile { display: none; }
+    /* .pin-chip itself reuses .inv-scan-btn/.inv-scan-btn.active as-is (same
+       "same styling as Autoship" look) -- no extra rules needed here. */
+
+    /* Merchants Shorthand: below 1250px a configured shipment name / pinned chip
+       shows its abbreviation instead of the full name. The shipment name stays the
+       real (editable) text -- it is only hidden and swapped for its data-short via
+       ::after, and the full name comes back while it is being edited. */
+    .pin-chip .pc-short { display: none; }
+    /* while the board's own middle-button autoscroll is running */
+    body.mid-scrolling, body.mid-scrolling * { cursor: all-scroll !important; user-select: none !important; }
+    @media (max-width: 1249px) {
+      .pin-chip.has-short .pc-full { display: none; }
+      .pin-chip.has-short .pc-short { display: inline; }
+      #tab-board .ship-name[data-short]:not(:focus) { font-size: 0; }
+      #tab-board .ship-name[data-short]:not(:focus)::after { content: attr(data-short); font-size: 13px; }
+    }
+    .shorthand-modal { width: 460px; }
+    .sh-hint { font-size: 12px; color: var(--ink-60); margin: -6px 0 12px; line-height: 1.4; }
+    .sh-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; margin-bottom: 12px; }
+    .sh-empty { font-size: 12.5px; color: var(--ink-60); font-style: italic; padding: 4px 0; }
+    .sh-row, .sh-add { display: grid; grid-template-columns: minmax(0, 1fr) 96px 26px; gap: 8px; align-items: center; }
+    .sh-name { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sh-row input, .sh-add input {
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px; font-size: 13px;
+      font-family: inherit; background: #fff; color: var(--ink); outline: none; width: 100%; box-sizing: border-box; min-width: 0;
+    }
+    .sh-row input:focus, .sh-add input:focus { border-color: var(--teal); }
+    .sh-del { background: none; border: none; cursor: pointer; color: var(--ink-60); font-size: 18px; line-height: 1; padding: 0; border-radius: 4px; }
+    @media (hover: hover) { .sh-del:hover { color: #d6504a; } }
+    .sh-add { border-top: 1px solid var(--ink-12); padding-top: 12px; grid-template-columns: minmax(0, 1fr) 96px auto; }
+    .scan-overlay {
+      position: fixed; inset: 0; background: rgba(23,26,28,0.55); z-index: 300;
+      display: flex; align-items: center; justify-content: center;
+      /* pinned to the VISIBLE area (see pinDialogsToVisibleArea): above a phone's keyboard the dialog re-centres there */
+      top: var(--vv-top, 0px); bottom: var(--vv-bottom, 0px);
+    }
+    .scan-overlay > .scan-modal { max-height: calc(100% - 16px); overflow-y: auto; }
+    .scan-modal {
+      background: var(--cream); border-radius: 14px; padding: 22px 24px 20px;
+      width: 390px; max-width: 95vw; box-shadow: 0 12px 40px rgba(23,26,28,0.2);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .scan-modal-head {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;
+    }
+    .scan-modal-head span { font-weight: 600; font-size: 14px; color: var(--ink); }
+    .scan-modal-head .scan-close-btn {
+      background: none; border: none; cursor: pointer; font-size: 20px; line-height: 1;
+      color: var(--ink-60); padding: 0 2px; border-radius: 4px;
+    }
+    @media (hover: hover) { .scan-modal-head .scan-close-btn:hover { color: var(--ink); } }
+    .scan-video {
+      width: 100%; border-radius: 8px; background: #111;
+      aspect-ratio: 4/3; object-fit: cover; display: block; margin-bottom: 12px;
+    }
+    .snm-confirm {
+      appearance: none; border: 1.5px solid var(--teal); background: var(--teal);
+      color: #fff; border-radius: 7px; padding: 8px 14px; font-size: 13px;
+      font-family: inherit; cursor: pointer; font-weight: 500; white-space: nowrap;
+    }
+    @media (hover: hover) { .snm-confirm:hover { filter: brightness(0.93); } }
+    .snm-confirm:disabled { opacity: 0.45; cursor: default; filter: none; }
+    .scan-status-msg { font-size: 12px; color: var(--ink-60); margin-top: 8px; min-height: 16px; }
+    /* Item-name search that replaced the old barcode text field — reuses the
+       board's "+ Item" picker classes (.inv-picker / .inv-picker-list / .inv-picker-opt
+       etc, defined further down) so the two look and behave identically, just
+       embedded in the modal's flow instead of floated as a portal popup. */
+    .scan-item-picker { width: 100%; box-sizing: border-box; }
+    .scan-item-picker .inv-picker-search { width: 100%; box-sizing: border-box; }
+    .scan-item-picker .inv-picker-list { max-height: 260px; overflow-y: auto; }
+    .scan-item-picker .ipm-meta.inv-soon  { color: #e08a3c; }
+    .scan-item-picker .ipm-meta.inv-empty { color: #d6504a; }
+
+    /* "Confirm Receive" gate — before/after On Hand, shown before a shipment
+       marked Received is allowed to touch the inventory log. */
+    .recv-confirm-modal { width: 440px; }
+    .recv-confirm-warn {
+      background: #fdf3e8; border: 1px solid #e08a3c; color: #92590f;
+      border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-bottom: 12px;
+      line-height: 1.4;
+    }
+    /* Already-received but the duplicate write is now skipped — informational, not a warning. */
+    .recv-confirm-warn.recv-confirm-info {
+      background: #eaf6f4; border-color: var(--teal); color: #2d6a63;
+    }
+    .recv-confirm-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px; }
+    .recv-confirm-table th {
+      text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em;
+      color: var(--ink-60); font-weight: 600; padding-bottom: 6px; border-bottom: 1px solid var(--ink-12);
+    }
+    .recv-confirm-table td { padding: 7px 0; border-bottom: 1px solid var(--ink-12); font-variant-numeric: tabular-nums; }
+    .recv-confirm-table tr:last-child td { border-bottom: none; }
+    .recv-confirm-table .rc-name { font-weight: 500; color: var(--ink); }
+    .recv-confirm-table .rc-before { text-align: right; color: var(--ink-60); white-space: nowrap; }
+    .recv-confirm-table .rc-arrow { text-align: center; color: var(--ink-60); width: 20px; }
+    .recv-confirm-table .rc-after { text-align: right; font-weight: 600; color: var(--ink); white-space: nowrap; }
+    .recv-confirm-table .rc-delta { font-weight: 400; font-size: 11px; color: #3f8f87; margin-left: 3px; }
+    .recv-confirm-loading { padding: 10px 0; font-size: 13px; color: var(--ink-60); }
+    .recv-confirm-footer { display: flex; justify-content: flex-end; gap: 8px; }
+    .recv-confirm-cancel {
+      appearance: none; border: 1.5px solid var(--ink-12); background: transparent;
+      color: var(--ink-60); border-radius: 7px; padding: 8px 14px; font-size: 13px;
+      font-family: inherit; cursor: pointer;
+    }
+    @media (hover: hover) { .recv-confirm-cancel:hover { border-color: var(--ink-60); color: var(--ink); } }
+
+    /* No-match modal extras */
+    .snm-code {
+      font-size: 12px; font-family: monospace; background: var(--cream-dark);
+      display: inline-block; padding: 2px 8px; border-radius: 4px; margin: 0 0 14px;
+    }
+    .snm-section { margin-bottom: 12px; }
+    .snm-section > label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; cursor: pointer; margin-bottom: 6px; }
+    .snm-select {
+      width: 100%; border: 1.5px solid var(--ink-12); border-radius: 7px;
+      padding: 7px 10px; font-size: 13px; font-family: inherit;
+      background: #fff; color: var(--ink); outline: none; cursor: pointer;
+    }
+    .snm-select:focus { border-color: var(--teal); }
+    .snm-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .snm-fields.snm-fields--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } /* Add Item: name on its own row, then Bottle Size / Daily Dose / On Hand, then the three sale fields */
+    .snm-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .snm-field label { font-size: 11px; color: var(--ink-60); font-weight: 500; letter-spacing: .02em; }
+    .snm-field input {
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px;
+      font-size: 13px; font-family: inherit; background: #fff; color: var(--ink); outline: none;
+      width: 100%; box-sizing: border-box;
+    }
+    .snm-field input:focus { border-color: var(--teal); }
+    .snm-field select {
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px;
+      font-size: 13px; font-family: inherit; background: #fff; color: var(--ink); outline: none;
+      width: 100%; box-sizing: border-box;
+    }
+    .snm-field select:focus { border-color: var(--teal); }
+    /* a dropdown list we place ourselves (a native <select> with a long list picks its own side -- often UP) */
+    .snm-dd { position: relative; }
+    .snm-dd-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; box-sizing: border-box;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px; font-size: 13px; font-family: inherit;
+      background: #fff; color: var(--ink); cursor: pointer; text-align: left;
+    }
+    .snm-dd-btn:focus, .snm-dd.open .snm-dd-btn { outline: none; border-color: var(--teal); }
+    .snm-dd-btn .snm-dd-val.is-empty { color: var(--ink-60); }
+    .snm-dd-btn svg { width: 10px; height: 10px; flex: none; color: var(--ink-60); }
+    .snm-dd-list {
+      display: none; position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 5; max-height: 240px; overflow-y: auto;
+      background: #fff; border: 1.5px solid var(--ink-12); border-radius: 6px; box-shadow: 0 8px 24px rgba(28,36,38,.16); padding: 3px 0;
+    }
+    .snm-dd.open .snm-dd-list { display: block; }
+    .snm-dd.flip .snm-dd-list { top: auto; bottom: calc(100% + 3px); }
+    .snm-dd-opt { padding: 6px 10px; font-size: 13px; cursor: pointer; color: var(--ink); }
+    .snm-dd-opt.is-pseudo { font-style: italic; }
+    .snm-dd-opt.is-active { background: rgba(0, 150, 140, .10); }
+    .snm-dd-opt.is-selected { font-weight: 600; }
+    @media (hover: hover) { .snm-dd-opt:hover { background: rgba(0, 150, 140, .10); } }
+    .snm-field.full { grid-column: 1 / -1; }
+    @media (max-width: 480px) {
+      .snm-fields { grid-template-columns: 1fr; }
+      .snm-fields.snm-fields--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .snm-footer {
+      display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+      padding-top: 14px; border-top: 1px solid var(--ink-12);
+    }
+    .snm-cancel {
+      appearance: none; border: 1.5px solid var(--ink-12); background: transparent;
+      color: var(--ink-60); border-radius: 7px; padding: 7px 14px; font-size: 13px;
+      font-family: inherit; cursor: pointer; transition: color .15s, border-color .15s;
+    }
+    @media (hover: hover) { .snm-cancel:hover { color: var(--ink); border-color: var(--ink-60); } }
+    /* Destructive confirm (mobile inventory-card delete) -- same shape as
+       .snm-confirm, red instead of teal so it reads as irreversible. */
+    .snm-danger {
+      appearance: none; border: 1.5px solid #d6504a; background: #d6504a;
+      color: #fff; border-radius: 7px; padding: 8px 14px; font-size: 13px;
+      font-family: inherit; cursor: pointer; font-weight: 500; white-space: nowrap;
+    }
+    @media (hover: hover) { .snm-danger:hover { filter: brightness(0.93); } }
+    .snm-danger:disabled { opacity: 0.45; cursor: default; filter: none; }
+    /* Bottom-left "Clear Link" in the Autoship modal footer -- margin-right:
+       auto pushes it flush left while Cancel/Save (no special margin) still
+       land at the far right via .snm-footer's own justify-content:flex-end,
+       standard flex trick, works whether or not this button is shown at all. */
+    .autoship-clear-btn {
+      appearance: none; border: 0; background: transparent; margin-right: auto;
+      color: #d6504a; border-radius: 7px; padding: 7px 10px; font-size: 13px;
+      font-family: inherit; cursor: pointer; transition: background .15s;
+    }
+    @media (hover: hover) { .autoship-clear-btn:hover { background: rgba(214,80,74,0.08); } }
+    .autoship-clear-btn:disabled { opacity: 0.5; cursor: default; }
+
+    .autoship-approve-row {
+      grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: var(--ink); cursor: pointer; user-select: none;
+    }
+    .autoship-approve-row input { width: 15px; height: 15px; margin: 0; accent-color: #3f8f87; cursor: pointer; }
+    .autoship-approve-row input:disabled { cursor: default; }
+    .autoship-approve-row.is-disabled { color: var(--ink-60); cursor: default; }
+
+    /* Autoship date field -- a button styled like the modal's other text
+       inputs (not a native <input type="date">, see .autoship-cal below)
+       that opens the shared calendar popover on click. */
+    .autoship-date-input {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; box-sizing: border-box;
+      border: 1.5px solid var(--ink-12); border-radius: 6px; padding: 6px 8px;
+      font-size: 13px; font-family: inherit; background: #fff; color: var(--ink);
+      cursor: pointer; text-align: left; transition: border-color .12s;
+    }
+    .autoship-date-input:focus { border-color: var(--teal); outline: none; }
+    .autoship-date-input:disabled { cursor: default; opacity: .75; background: var(--surface-2, #f4f4f2); }
+    .autoship-date-note { font-size: 11.5px; color: var(--ink-60); margin-top: 3px; }
+    @media (hover: hover) { .autoship-date-input:hover { border-color: var(--teal); outline: none; } }
+    .autoship-date-text.is-placeholder { color: var(--ink-60); }
+    .autoship-date-cal-icon { width: 14px; height: 14px; color: var(--ink-60); flex: none; }
+
+    /* Shared calendar popover -- used by the Autoship modal's date field
+       and by hovering a board card's own Autoship date (see
+       initAutoshipDateHover in the board module). Same chrome as
+       .ship-ctx-menu/.ship-stage-select (white, bordered, teal hover) so it
+       reads as part of the same popover family. */
+    .autoship-cal {
+      position: fixed; z-index: 9999;
+      background: #fff; border: 1.5px solid var(--ink-12);
+      border-radius: 9px; box-shadow: 0 6px 20px rgba(23,26,28,0.14);
+      padding: 8px; width: 224px; max-width: calc(100vw - 16px); box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px; color: var(--ink);
+    }
+    .autoship-cal-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 2px 2px 8px; font-weight: 600;
+    }
+    .autoship-cal-nav {
+      appearance: none; border: 0; background: transparent; cursor: pointer;
+      width: 22px; height: 22px; border-radius: 6px; color: var(--ink);
+      font-family: inherit; font-size: 15px; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      transition: background .1s, color .1s;
+    }
+    @media (hover: hover) { .autoship-cal-nav:hover { background: var(--cream); color: #3f8f87; } }
+    .autoship-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+    .autoship-cal-dow {
+      font-size: 10px; font-weight: 600; color: var(--ink-60);
+      text-align: center; padding: 2px 0 4px;
+    }
+    .autoship-cal-day {
+      appearance: none; border: 0; background: transparent; cursor: pointer;
+      width: 28px; height: 28px; border-radius: 6px;
+      font-family: inherit; font-size: 12.5px;
+      color: var(--ink); transition: background .1s, color .1s;
+    }
+    @media (hover: hover) { .autoship-cal-day:hover { background: var(--cream); color: #3f8f87; } }
+    .autoship-cal-day.is-muted { color: var(--ink-12); cursor: default; }
+    @media (hover: hover) { .autoship-cal-day.is-muted:hover { background: transparent; color: var(--ink-12); } }
+    .autoship-cal-day.is-today { font-weight: 700; }
+    .autoship-cal-day.is-selected { background: var(--teal); color: #fff; }
+    @media (hover: hover) { .autoship-cal-day.is-selected:hover { background: var(--teal); color: #fff; } }
+    .autoship-cal-footer {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding-top: 6px; margin-top: 4px;
+      border-top: 1px solid var(--ink-12);
+    }
+    /* With an Approve button present (board dates only -- see
+       openAutoshipCalFor), Today takes the full-width top row and Approve
+       shares the row below with Clear Autoship. Approve is outlined teal
+       while pending, filled once approved, matching the teal the date itself
+       turns on the board. */
+    .autoship-cal-footer.has-approval .autoship-cal-today-btn { flex: 1 0 100%; }
+    .autoship-cal-approve-btn {
+      appearance: none; flex: 1 1 0; cursor: pointer; font-family: inherit;
+      font-size: 12px; font-weight: 600; padding: 5px 8px; border-radius: 6px;
+      border: 1.5px solid #3f8f87; background: #fff; color: #3f8f87;
+      transition: background .12s, color .12s;
+    }
+    @media (hover: hover) { .autoship-cal-approve-btn:hover { background: rgba(121,189,177,0.14); } }
+    .autoship-cal-approve-btn.is-approved { background: #3f8f87; color: #fff; }
+    @media (hover: hover) { .autoship-cal-approve-btn.is-approved:hover { background: #357a73; } }
+    .autoship-cal-today-btn, .autoship-cal-clear-btn {
+      appearance: none; border: 0; background: transparent; cursor: pointer;
+      font-family: inherit; font-size: 12px; padding: 4px 8px; border-radius: 6px;
+    }
+    .autoship-cal-today-btn { color: #3f8f87; }
+    @media (hover: hover) { .autoship-cal-today-btn:hover { background: rgba(121,189,177,0.12); } }
+    /* Destructive -- same red as .ctx-danger's hover treatment elsewhere,
+       since this wipes the whole saved link+date, not just today's pick. */
+    .autoship-cal-clear-btn { color: var(--ink-3); }
+    @media (hover: hover) { .autoship-cal-clear-btn:hover { background: #fbecea; color: #d6504a; } }
+
+    /* Scan success / error toast */
+    .scan-toast {
+      position: fixed; top: 60px; right: 24px; z-index: 400;
+      background: #fff; border: 1.5px solid var(--ink-12);
+      border-left: 4px solid var(--teal); border-radius: 10px;
+      padding: 12px 16px; min-width: 240px; max-width: 320px;
+      box-shadow: 0 4px 16px rgba(23,26,28,0.12);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      animation: scan-slide-in .2s ease; pointer-events: none;
+    }
+    .scan-toast.scan-toast-err { border-left-color: #d6504a; }
+    .scan-toast-name { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+    .scan-toast-detail { font-size: 12px; color: var(--ink-60); }
+    .scan-toast.scan-toast-err .scan-toast-name { color: #d6504a; }
+    @keyframes scan-slide-in {
+      from { transform: translateX(16px); opacity: 0; }
+      to   { transform: translateX(0);    opacity: 1; }
+    }
+
+    /* ── Mobile header ── */
+    @media (max-width: 680px) {
+      header { padding: 6px 10px 3px; gap: 4px; min-height: 52px; flex-wrap: wrap; row-gap: 6px; }
+
+      /* Logo only — no text */
+      .brand h1 { display: none; }
+      /* Search now lives here (right after Inventory, left-aligned) instead
+         of over in .header-right, so .brand needs to be the one that
+         shrinks now -- logo/Inventory button stay fixed-size (flex:none),
+         the search box is the one flexible item absorbing whatever's left
+         before .header-right's own fixed-size Scan/gear. */
+      .brand { flex: 1 1 0; order: 1; min-width: 0; }
+      .brand img, .brand #inv-autoship-btn, .brand #warn-only-btn, .brand #filters-btn, .brand .global-clear-btn { flex: none; }
+      #inv-autoship-btn, #warn-only-btn { display: none; }
+      #filters-btn { display: inline-flex; }
+      /* While the search box is focused on a phone, the Autoship button
+         steps aside so it gets the whole row (it's squeezed to a stub otherwise) */
+      .brand:has(.global-search-box:focus-within) #filters-btn { display: none; }
+      .header-right { flex: 0 0 auto; order: 2; }
+
+      /* Brought back as its own full-width row under the primary toolbar,
+         instead of hidden outright -- order:3 (after brand/header-right,
+         regardless of its actual DOM position between them) plus
+         flex-basis:100% is what forces it alone onto line 2. Still the same
+         #month-strip element with the same click-to-jump handler, just
+         restyled to fit and scrollable within itself since several months
+         rarely fit a phone's width even at this size. */
+      .month-strip {
+        display: flex; order: 3; flex: 1 1 100%; justify-content: center;
+        overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+        padding-bottom: 6px; margin-bottom: -6px; padding-left: 0;
+      }
+      /* Centering only reads right while every cell actually fits -- once
+         there's more than the viewport width (is-overflowing, see
+         updateStripOverflow), centered content starts mid-way through the
+         row at the natural scrollLeft:0 position, hiding the first cell's
+         start behind the left edge instead of showing it flush. Left-align
+         instead whenever there's something to actually scroll to. */
+      .month-strip.is-overflowing { justify-content: flex-start; }
+      /* Desktop's pinned-merchant chips live inside .brand next to the
+         search box, which has no room to spare here (search box itself is
+         .brand's one flexible child at this width -- see .global-search-box
+         below). #pinned-merchants-mobile is the standalone equivalent,
+         same idea as #month-strip above: order:4 + flex-basis:100% forces
+         it onto its own row, right after the month-strip's row. */
+      #pinned-merchants-desktop { display: none !important; }
+      .pinned-merchants-mobile:not(.is-empty) {
+        display: flex; order: 4; flex: 1 1 100%;
+        flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+        -webkit-overflow-scrolling: touch; scrollbar-width: none;
+        padding: 2px 0px;
+      }
+      .pinned-merchants-mobile::-webkit-scrollbar { display: none; }
+      .pinned-merchants-mobile .pin-chip { flex: none; white-space: nowrap; }
+      /* Auto margins on the first/last chip center the row while everything
+         fits, and collapse to flush-left/right once it overflows -- plain
+         justify-content:center would clip the first chip behind the left
+         edge instead (see .month-strip.is-overflowing above). */
+      .pinned-merchants-mobile .pin-chip:first-child { margin-left: auto; }
+      .pinned-merchants-mobile .pin-chip:last-child { margin-right: auto; }
+      /* Same fixed 6px radius as desktop, but these cells are noticeably
+         shorter here (smaller font, tighter padding) so that radius eats a
+         much bigger share of the divider's height -- enough to read as a
+         curved line instead of straight. Square them off here specifically
+         rather than removing the radius everywhere. */
+      .month-strip-cell { padding: 2px 3px; flex: 0 0 auto; border-radius: 0; }
+      .month-strip-amt { font-size: 12.5px; }
+      .month-strip-mon { font-size: 9.5px; }
+      /* Cents-off amounts are shorter ("$712" vs "$712.00") -- a bit more
+         size and breathing room reads better than staying tuned for the
+         longer string. See the "Show cents" Settings toggle (SB.setShowCents),
+         which toggles body.cents-off. */
+      .cents-off .month-strip-amt { font-size: 14px; }
+      .cents-off .month-strip-cell { padding: 2px 8px; }
+      /* Hide action buttons from header — they move to the mobile FAB */
+      .inv-controls { display: none !important; }
+      .board-controls { display: flex !important; min-width: 0; }
+      /* Search All's basis/min-width drop to 0 here (it's now .brand's one
+         flexible child, see above) so it absorbs whatever's genuinely left
+         between the fixed-size logo/Inventory button and .header-right's
+         own fixed-size Scan/gear, instead of insisting on a wider floor
+         than that gap and overflowing past it. */
+      .global-search-box { flex: 1 1 0; min-width: 0; }
+      .board-controls .refresh-inv-btn { display: none; }
+      .inv-modal-ov { padding: 0; top: var(--vv-top, 0px); bottom: var(--vv-bottom, 0px); }
+      /* #tab-inventory carries both the "#tab-inventory" id (a leftover from
+         when Inventory rendered as a normal in-flow tab, height:calc(100vh -
+         48px) reserving room for a header bar above it) and the "inv-modal"
+         class (the current fixed full-screen overlay presentation) on the
+         same element -- the id selector below beats the plain-class
+         .inv-modal rule regardless of source order, leaving both a 48px
+         gap of overlay backdrop showing at the bottom and this rule's own
+         padding-bottom as a second, smaller gap inside the white card.
+         #tab-inventory.inv-modal (id+class) outranks the plain id rule to
+         actually win. */
+      #tab-inventory.inv-modal { height: 100%; padding-bottom: 0; }
+      .inv-modal { border-radius: 0; height: 100%; }
+    }
+
+    /* ── Inventory floating action button -- the phone version of the header's
+       Inventory button: a round button always on screen, bottom-right. (Scan
+       lives in the Inventory window's own header.) ── */
+    .mob-inv-fab {
+      position: fixed; bottom: 24px; right: 16px;
+      display: none; z-index: 100;
+      flex-direction: column; gap: 12px; /* the Receive button sits above Inventory */
+    }
+    @media (max-width: 680px) {
+      .mob-inv-fab { display: flex; }
+      .inv-search-link { display: none; }
+    }
+    .mob-fab-primary {
+      appearance: none; border: none; cursor: pointer; font-family: inherit;
+      background: var(--teal); color: #fff;
+      width: 52px; height: 52px; border-radius: 50%; flex: none;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 18px rgba(23,26,28,0.22);
+    }
+    .mob-fab-primary svg { width: 40px; height: 40px; margin: 0; }
+    .mob-fab-primary:active { filter: brightness(0.9); }
+    .mob-fab-primary.active { background: var(--ink); }
+    /* Receive (header) while its filter is on -- same on state as the other header filters */
+    .inv-search-link.active { background: var(--teal); border-color: var(--teal); color: #fff; }
+    @media (hover: hover) { .inv-search-link.active:hover { color: #fff; background: var(--teal); } }

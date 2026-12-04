@@ -1,12 +1,12 @@
 # Normal Protocol — code map for Claude
 
-Single-page app (Cloudflare Pages + Turso). **Almost everything is in one file: `index.html` (~15.4k lines).**
-Don't read it whole — jump with the anchors below (`grep -n "<anchor>" index.html`, then `Read` a ~60-line window).
+Single-page app (Cloudflare Pages + Turso). **The front end is `index.html` (markup shell, ~250 lines) + `css/*.css` + `js/*.js`** (it used to be one 15.9k-line file: archived, see below).
+Don't read the big files whole (`js/board.js` ~8.3k lines, `js/inventory-ui.js` ~2.9k) — jump with the anchors below (`grep -n "<anchor>" js/board.js`, then `Read` a ~60-line window).
 Line numbers are approximate (they drift); the **anchors (function / `@@tag` names) are the stable thing**.
 
 ## Rules that always apply
 - `archive/index.single-file.html` is the last single-file app (known-good reference; also git tag `single-file-index`): **never edit it**. `APP_FILE=archive/index.single-file.html npm run verify:all` runs the suites against it.
-- Product changes go in `index.html` (+ `functions/api/*.js`, tests). `design_handoff_supplement_board/` and the prototype files are a static reference — never edit.
+- Product changes go in `index.html`, `css/`, `js/` (+ `functions/api/*.js`, tests). `design_handoff_supplement_board/` and the prototype files are a static reference — never edit.
 - After each completed change: run the tests, then `git add` + commit + `git push origin main` (pages.dev auto-deploys from main). Commit messages end with the `Co-Authored-By:` line from the session.
 - **Never write to the live Turso DB** (`dev:local` hits the real one). Tests use `scripts/fake-turso.mjs` (in-memory SQLite) or mock routes.
 - Shell: prefix `export PATH="/c/Program Files/nodejs:$PATH"`. Files use CRLF — the Edit tool is fine; for multi-edit patches write a small `.cjs` that normalises `\r\n` → `\n`, edits with exact-once string replaces, then restores CRLF.
@@ -17,7 +17,9 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 ## Repo map
 | Path | What |
 |---|---|
-| `index.html` | the whole front end (CSS + 9 inline `<script>` blocks) — see below |
+| `index.html` | the page shell: head, the markup, and `<link>` / `<script src>` tags in load order (two tiny scripts stay inline in the head: the right-click pin handler and the API prefetch, which must start at once) |
+| `css/base.css`, `css/board.css` | all styles (base + Inventory + Price Records/Stack; board, scoped `#tab-board`) |
+| `js/*.js` | the scripts, loaded in the order of the table below |
 | `functions/api/orders.js` | board load/save (`PATCH` = delta save of changed rows) |
 | `functions/api/inventory-items.js`, `inventory.js` | Inventory items (+ `price_record_id`, `separate_budget`) and the on-hand log |
 | `functions/api/price-records.js` | **Price Records** table `price_records` (incl. `type`, `payment_stack_id`) |
@@ -26,19 +28,20 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 | `scripts/verify-*.mjs`, `fake-turso.mjs`, `board-model.mjs` | offline tests (Playwright + fake Turso) |
 | `schema.sql` | table docs (tables are also created lazily by the API files) |
 
-## index.html — script blocks (search the marker comment `MAP:` to jump)
-| ~Lines | Block | Contains |
+## Front-end files, in load order (each JS file starts with a `// MAP:` comment)
+| File | Block | Contains |
 |---|---|---|
-| 48–3022 | CSS | tokens in `:root`; Inventory CSS ~540–800; Price Records/Stack CSS ~660–770 (`.pr-*`, `.st-*`); board CSS ~1306+ (scoped `#tab-board`) |
-| 3024 | **app shell** | tabs, settings panel, Inventory open/close (`openInventory`, `closeInventory`, `finishCloseInventory`), header buttons, month-strip glue |
-| 3338 | domain logic | `window.SB` (money fmt, dates, `fmtMoney`) |
-| 3476 | calendar popover | `window.openDatePicker/closeDatePicker` |
-| 3637–11709 | **BOARD** (`window.SupplementBoard`) | below |
-| 11718 | YNAB | token, category sums, order↔transaction matching |
-| 12080 | Inventory **data** (`window.InventoryWriter`) | Turso items+log: `writeShipment`, `confirmReceive`, `openAutoshipModal`, `run`, `buildMapsFromItems`, `fetchLogAndApply` |
-| 12739–15443 | **Inventory UI** | below |
+| `css/base.css` | CSS | tokens in `:root`; Inventory CSS ~540–800; Price Records/Stack CSS ~660–770 (`.pr-*`, `.st-*`) |
+| `css/board.css` | CSS | the board (scoped `#tab-board`) |
+| `js/app-shell.js` | **app shell** | tabs, settings panel, Inventory open/close (`openInventory`, `closeInventory`, `finishCloseInventory`), header buttons, month-strip glue |
+| `js/domain.js` | domain logic | `window.SB` (money fmt, dates, `fmtMoney`) |
+| `js/calendar.js` | calendar popover | `window.openDatePicker/closeDatePicker` |
+| `js/board.js` | **BOARD** (`window.SupplementBoard`) | below |
+| `js/ynab.js` | YNAB | token, category sums, order↔transaction matching |
+| `js/inventory-data.js` | Inventory **data** (`window.InventoryWriter`) | Turso items+log: `writeShipment`, `confirmReceive`, `openAutoshipModal`, `run`, `buildMapsFromItems`, `fetchLogAndApply` |
+| `js/inventory-ui.js` | **Inventory UI** | below |
 
-### BOARD block (3637–11709) — key anchors
+### `js/board.js` — key anchors
 - State/structure: `STATE.cardData / shipmentData`, `structure`; `render`, `load`/`fromApi`, **`toApi`, `diffBoard`, `persist`** (delta PATCH), `persistSoon`.
 - Calc: **`recalcAllImpl`** (totals, run-outs; calls `applyEffectiveMap`, `autoSortShipItems`, `renderWarnings`), `updateCard`, `updateMonthStrip`.
 - Needs Attention: `warnMonthWindows`, `computeWarnings`, `renderWarnings`, `updateMonthVisibility`.
@@ -51,7 +54,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 - Adding items: `newCard`, `showItemPicker`, `showMerchantPicker`, `finishNewOrder`; the "+ Item" default price calls `InventoryWriter.defaultItemPrice`.
 - Filters/search: `refreshBoardFilters`, `applyMonthSearch`, `holdMonthRendered`, `scrollElementIntoBoardView`.
 
-### Inventory UI block (12739–15443) — key anchors, top to bottom
+### `js/inventory-ui.js` — key anchors, top to bottom
 1. Helpers & run-out: `computeOnHand`, `estimateRunOut`, `buildNextOrderMap`, `paintInventory` (builds table rows + mobile cards).
 2. **`@@price-records`** (banner `// ── Price Records`): `priceRecords()`, `recordsOf`, `costRecords`/`selectedRecord` (cheapest typed record), `maxMonthly`, `recUnitPrice`, `recMonthlyCost`, `recNetPrice`, `minMax`/`maxCostText`/`savingsText`, bottle-size override (`recordBottleSize`, `syncBottleSize`), merchant overrides by Type (`SUPPLIER_FIELDS`, `recordForSupplier`, `applySupplierOverrides`, `refreshSupplierCells`), **cell index** (`cellIndex`, never use per-item `document.querySelectorAll`), `updateCostMetrics` (header Optimal/Max/Household), `refreshPriceCells`, **`openPriceModal`** (rows, Type menu, duplicate, delete, type-ahead).
 3. **`@@payment-stacks`** (banner `// ── Payment Stacks`): `stacksAll`, `stackById`, `stacksFor(Sorted)`, `stackText`, `stackTotalPct`, `stackView(stack,brand)` (drops layers whose Excluded Brands include the record's Brand), `stackSubtotal`, `stackNet`, `defaultItemPrice`, `refreshAllPriceCells`; menus `openChoiceMenu`, `openToggleMenu`, `openStackMenu`; editor **`openStackModal`** (layers, drag order `applyDomOrder`, excluded-brands chips, month toggle, copy `copyStack`); header list `initStacksDropdown`; spinner `setStackBusy`.

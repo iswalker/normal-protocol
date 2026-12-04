@@ -1,13 +1,13 @@
 /* /api/board-settings — small board-wide settings synced across devices via
    Turso, starting with the "Pin Merchant" filter chips (see
-   pinMerchant/unpinMerchant/renderPinnedMerchants in index.html). These used
+   pinMerchant/unpinMerchant/renderPinnedMerchants in js/board.js). These used
    to live in localStorage (per-device only, which is why pinning a merchant
    on one device never showed up on another) -- one row keyed by id=1, same
    shape as meta.js's sync_meta.
 
    GET  -> { pinnedMerchants: string[] }
    PUT  -> body { pinnedMerchants: string[] }; replaces the stored list.
-           Used only for reordering (see index.html's Sortable onEnd) -- the
+           Used only for reordering (see js/board.js's Sortable onEnd) -- the
            client fetches the current server list and reconciles its drag
            order against it right before calling this, rather than trusting
            whatever it loaded at page boot, but this is still a plain
@@ -15,7 +15,7 @@
            gap. Reordering losing a race is cheap to redo; losing track of
            WHICH merchants are pinned at all is not.
    Also holds the Needs-attention panel's "ignored for this month" list (see
-   index.html's renderWarnings): GET -> { pinnedMerchants, dismissedWarnings }
+   js/board.js's renderWarnings): GET -> { pinnedMerchants, dismissedWarnings }
    where dismissedWarnings is a flat string[] of keys like
    "runout|<item>|2026-10" -- one entry = "this warning is settled for this
    month", so the same item reappears on its own the next month it is seen.
