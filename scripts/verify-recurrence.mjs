@@ -594,6 +594,15 @@ try {
     await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: 'Add Autoship' }).click();
     await page.waitForSelector('#autoship-overlay', { state: 'visible' });
     check('Autoship: an item that recurs every 12 months starts Repeats Every at 6', (await page.inputValue('#autoship-every')) === '6', await page.inputValue('#autoship-every'));
+    // not for an ordinary link: 12 stays 12; with an Amazon link the box takes 6 at most
+    await page.fill('#autoship-every', '12');
+    check('Autoship: Repeats Every takes 12 for an item that is not from Amazon', (await page.inputValue('#autoship-every')) === '12' && !(await page.locator('#autoship-every-note').isVisible()));
+    await page.fill('#autoship-link', 'https://www.amazon.com/dp/B00GK618MM/');
+    check('Autoship: ...but an Amazon link brings it down to 6, with a note', (await page.inputValue('#autoship-every')) === '6' && (await page.locator('#autoship-every-note').isVisible()), await page.inputValue('#autoship-every'));
+    await page.fill('#autoship-every', '9');
+    check('Autoship: ...and typing more than 6 for an Amazon item gives 6', (await page.inputValue('#autoship-every')) === '6', await page.inputValue('#autoship-every'));
+    await page.fill('#autoship-every', '4');
+    check('Autoship: ...while 4 stays 4', (await page.inputValue('#autoship-every')) === '4');
     await page.click('#autoship-cancel-btn'); await page.waitForTimeout(200);
     await pick('oi_bf', 'Move to Previous Month');
     check('From Black Friday, Previous Month is November that year (made, though the board had no column for it)', (await monthOf('oi_bf')) === 'Nov_' + Y, await monthOf('oi_bf'));

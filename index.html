@@ -11440,6 +11440,7 @@
             link: cData.autoshipLink || '',
             nextDate: cData.autoshipNextDate || '',
             dateLocked: shipAutoshipDateOf(cardEl),
+            merchant: ((STATE.shipmentData[cardEl.closest('.shipment')?.dataset.id] || {}).name) || '',
             every: cData.autoshipEvery || (cData.recur ? Math.min(6, Number(cData.recur)) : ''), // (no interval entered yet: the item's own "ev N mo" is the starting point, 6 at most -- e.g. ev 12 starts at 6)
             approved: isAutoshipApproved(cData),
           })
@@ -11582,6 +11583,7 @@
           link: sData.autoshipLink || '',
           nextDate: sData.autoshipNextDate || '',
           every: sData.autoshipEvery || '',
+          merchant: sData.name || '',
           approved: isAutoshipApproved(sData),
           kind: 'ship',
         })
@@ -12857,6 +12859,7 @@
         <div class="snm-field full">
           <label for="autoship-every">Repeats Every (months) — leave blank for every month</label>
           <input id="autoship-every" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="1">
+          <div class="autoship-date-note" id="autoship-every-note" style="display:none">Amazon offers 6 months at most</div>
         </div>
         <label class="autoship-approve-row" id="autoship-approve-row">
           <input type="checkbox" id="autoship-approved">
@@ -12918,8 +12921,18 @@
       },
     });
   });
-  let _dateLocked = '';
-  function openAutoshipModal({ id, name, link, nextDate, kind, approved, every, dateLocked } = {}) {
+  let _dateLocked = '', _autoshipMerchant = '';
+  // Amazon's Subscribe & Save goes no higher than 6 months: for an item of an order named Amazon (or with an amazon.com link) the
+  // box refuses more, whatever it was given
+  const everyEl = () => document.getElementById('autoship-every');
+  const everyCap = () => (/^\s*amazon\s*$/i.test(_autoshipMerchant) || /amazon\./i.test(document.getElementById('autoship-link').value) ? 6 : 60);
+  function applyEveryCap() {
+    const inp = everyEl(), cap = everyCap();
+    inp.max = String(cap);
+    if (Number(inp.value) > cap) inp.value = String(cap);
+    document.getElementById('autoship-every-note').style.display = cap === 6 ? '' : 'none';
+  }
+  function openAutoshipModal({ id, name, link, nextDate, kind, approved, every, dateLocked, merchant } = {}) {
     if (!id) return;
     _autoshipCardId = id;
     _autoshipKind = kind === 'ship' ? 'ship' : 'card';
@@ -12929,7 +12942,9 @@
     setDateTrigger(_dateLocked || nextDate || '');
     dateTriggerEl.disabled = !!_dateLocked;
     document.getElementById('autoship-date-note').style.display = _dateLocked ? '' : 'none';
+    _autoshipMerchant = merchant || '';
     document.getElementById('autoship-every').value = every >= 1 ? String(every) : '';
+    applyEveryCap();
     approvedEl.checked = !!approved && !!nextDate;
     syncApproveRow();
     document.getElementById('autoship-clear-btn').style.display = link ? '' : 'none';
@@ -12962,6 +12977,8 @@
       ? window.SupplementBoard?.saveShipAutoship(id, link, nextDate, approved, every)
       : window.SupplementBoard?.saveCardAutoship(id, link, nextDate, approved, every);
   }
+  document.getElementById('autoship-every').addEventListener('input', applyEveryCap);
+  document.getElementById('autoship-link').addEventListener('input', applyEveryCap);
   document.getElementById('autoship-save-btn').addEventListener('click', () => {
     if (!_autoshipCardId) return;
     const statusEl = document.getElementById('autoship-status-msg');
@@ -12969,7 +12986,7 @@
     const nextDate = dateTriggerEl.dataset.value || '';
     const everyText = document.getElementById('autoship-every').value.trim();
     const everyRaw = Math.round(Number(everyText));
-    const every = everyText !== '' && everyRaw >= 1 ? Math.min(everyRaw, 60) : null; // (blank = not set)
+    const every = everyText !== '' && everyRaw >= 1 ? Math.min(everyRaw, everyCap()) : null; // (blank = not set)
     const ok = saveAutoship(_autoshipCardId, link, nextDate, approvedEl.checked, every);
     if (ok === false) { statusEl.textContent = `Save failed — ${_autoshipKind === 'ship' ? 'shipment' : 'card'} not found, try refreshing.`; return; }
     closeAutoshipModal();
