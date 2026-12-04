@@ -250,8 +250,11 @@ try {
   await page.locator('#pr-done').click();
   await page.waitForTimeout(200);
   check('Closing it untouched creates nothing', dbRecs().length === 0 && (await rowText('inv-monthly')).trim() === '—');
-  await page.locator('#inv-body tr[data-key="omega 3"] .inv-monthly').click();
+  // (opened, and a field clicked into straight away -- within the 40 ms before the window picks its own field to focus)
+  await page.evaluate(() => { document.querySelector('#inv-body tr[data-key="omega 3"] .inv-monthly').click(); document.querySelector('#pr-body [data-f="merchant"]').focus(); });
   await page.waitForSelector('#price-overlay', { state: 'visible' });
+  await page.waitForTimeout(150);
+  check('Price Records window: a field clicked into right after it opens keeps focus (the window does not pull it back to Brand)', await page.evaluate(() => document.activeElement && document.activeElement.dataset.f === 'merchant'));
   await row.locator('[data-f="merchant"]').fill('iHerb'); await row.locator('[data-f="merchant"]').press('Enter');
   await page.waitForFunction(() => !document.querySelector('#pr-body tr').dataset.draft);
   // (the row stops being a draft when the record is created; the merchant itself is saved right after -- wait for it to be in the database)

@@ -13946,6 +13946,9 @@
     renderRows();
     prOv.style.display = 'flex';
     setTimeout(() => {
+      // (something inside the window already has focus -- a field was clicked in the 40 ms since it opened: leave it there)
+      const had = document.activeElement;
+      if (had && had !== prOv && prOv.contains(had)) return;
       // opened from the Bottle Size cell: straight into that record's Bottle Size, selected, ready to type over
       const bsInput = opts.focus === 'bottle_size' ? tbody.querySelector('tr[data-id="' + ((selectedRecord(meta) || {}).id) + '"] [data-f="bottle_size"]') : null;
       if (bsInput) { bsInput.focus(); bsInput.select(); return; }
