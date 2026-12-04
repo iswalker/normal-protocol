@@ -63,7 +63,7 @@ const server = createServer(async (req, res) => {
       if (p === '/api/meta') return json(res, { updated_at: meta.at });
       return json(res, { error: 'stub' }, 502);
     }
-    let fp = decodeURIComponent(p); if (fp === '/' || fp === '') fp = '/index.html';
+    let fp = decodeURIComponent(p); if (fp === '/' || fp === '') fp = '/' + (process.env.APP_FILE || 'index.html'); // (APP_FILE=archive/index.single-file.html runs the suite against the archived single-file app)
     const file = normalize(join(ROOT, fp));
     if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
     const data = await readFile(file);

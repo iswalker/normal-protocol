@@ -196,7 +196,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(r.status, { 'content-type': 'application/json' }); res.end(await r.text()); return;
     }
     if (url.pathname.startsWith('/api/')) return json({});
-    let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
+    let p = decodeURIComponent(url.pathname); if (p === '/') p = '/' + (process.env.APP_FILE || 'index.html'); // (APP_FILE=archive/index.single-file.html runs the suite against the archived single-file app)
     const file = normalize(join(ROOT, p));
     const data = await readFile(file);
     res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' }); res.end(data);

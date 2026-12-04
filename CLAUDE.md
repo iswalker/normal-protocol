@@ -5,6 +5,7 @@ Don't read it whole — jump with the anchors below (`grep -n "<anchor>" index.h
 Line numbers are approximate (they drift); the **anchors (function / `@@tag` names) are the stable thing**.
 
 ## Rules that always apply
+- `archive/index.single-file.html` is the last single-file app (known-good reference; also git tag `single-file-index`): **never edit it**. `APP_FILE=archive/index.single-file.html npm run verify:all` runs the suites against it.
 - Product changes go in `index.html` (+ `functions/api/*.js`, tests). `design_handoff_supplement_board/` and the prototype files are a static reference — never edit.
 - After each completed change: run the tests, then `git add` + commit + `git push origin main` (pages.dev auto-deploys from main). Commit messages end with the `Co-Authored-By:` line from the session.
 - **Never write to the live Turso DB** (`dev:local` hits the real one). Tests use `scripts/fake-turso.mjs` (in-memory SQLite) or mock routes.
