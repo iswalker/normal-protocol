@@ -24,6 +24,9 @@ Items with `problems` (no Repeats Every, no date, or more than 12 months — Ama
    `[...document.querySelectorAll('div[data-edit-url]')].find(d => d.getAttribute('data-edit-url').includes(ASIN))` (return text only — the page's URLs carry query strings and the tool blocks them), `scrollIntoView`, click its `Edit` span.
 3. A "Subscription details" dialog opens → click **Change your delivery schedule** → Quantity / Delivered every / Next delivery by selects and an **Apply** button. Read the three current values.
 
+## Dates Amazon will not offer
+The "Next delivery by" list only reaches about 8 months ahead (e.g. Dec 2026 – Jul 2027). When the board's month is not in it, pick the FURTHEST date offered (it takes the item out of the nearer deliveries), and move on. Every later sync compares again: an item sitting at the furthest date it was given is pushed out further when the list has grown, until it reaches the board's month. (If Amazon already shows the furthest offered date, there is nothing to press.) Tell the user which items are parked this way.
+
 ## 3. Compare
 Per item: board vs Amazon for the three fields. Product not found on the page → report it, do nothing. Nothing differs → nothing to press.
 

@@ -57,7 +57,7 @@ export function buildManifest({ orders, items }) {
     if (o.status && o.status !== 'Staged') continue;
     const date = o.autoship_next_date || it.autoship_next_date || null; // (an item takes its order's date; its own is only for an order without one)
     const dm = /^(\d{4})-(\d{2})-(\d{2})/.exec(date || '');
-    const every = Number(it.autoship_every) > 0 ? Number(it.autoship_every) : Number(it.recur) > 0 ? Number(it.recur) : null;
+    const every = Number(it.autoship_every) > 0 ? Number(it.autoship_every) : Number(it.recur) > 0 ? Math.min(Number(it.recur), 6) : null; // (no Repeats Every: the item's ev N mo, 6 at most)
     found.push({
       asin, name: it.supplement, qty: Number(it.order_qty_bottles), everyMonths: every,
       boardDate: date, nextDelivery: dm ? { year: +dm[1], month: +dm[2] } : (monthNo(o.month) ? { year: Number(o.year), month: monthNo(o.month) } : null),

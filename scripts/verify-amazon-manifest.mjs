@@ -15,7 +15,7 @@ const orders = [
 ];
 const it = (id, order, extra) => ({ order_item_id: id, order_id: order, supplement: id, order_qty_bottles: 2, recur: null, recur_source: null, autoship_link: L, autoship_next_date: null, autoship_every: null, ...extra });
 const items = [
-  it('real', 'oA', { recur: 6 }),
+  it('real', 'oA', { recur: 12 }), // (no Repeats Every: its ev 12 mo, capped at 6 for Amazon)
   it('later', 'oA2', { recur: 6, autoship_every: 6 }),
   it('ghost', 'oA2', { recur_source: 'real' }),
   it('wrongMerchant', 'oI'),
