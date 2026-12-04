@@ -6,7 +6,7 @@
      * only items of an order whose Merchant is "Amazon" and that are still Staged (not placed yet)
      * only real cards (not the projected copies of a recurring item), with a quantity, and an Autoship Link holding an Amazon product
        URL -- the ASIN in it (…/dp/B00GK618MM/…) is the key; an item without one is never touched
-     * nothing outside the allow-list in amazon-sync.config.json (empty list = every linked item)
+     * and only if the product is then found on Amazon's Subscribe & Save page by that same ASIN (otherwise nothing is done)
      * if one ASIN is on the board in several months, the earliest is the next delivery; the rest are listed as "later" and ignored
    Fields: qty = the card's quantity; everyMonths = its Repeats Every (the interval stored at Amazon; falls back to the item's own
    ev N mo); next delivery = the item's Autoship date (which is its order's) as a month + year -- Amazon delivers on a fixed day
@@ -19,9 +19,8 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 const monthNo = (name) => MONTHS.indexOf(String(name || '').trim().slice(0, 3).toLowerCase()) + 1;
 const MAX_AMAZON_MONTHS = 6; // (Amazon offers 2/3/5/6/7 weeks and 1-6 months)
 
-export function buildManifest({ orders, items, allow = [] }) {
+export function buildManifest({ orders, items }) {
   const orderById = new Map(orders.map((o) => [o.order_id, o]));
-  const allowSet = new Set((allow || []).map((a) => String(a).toUpperCase()));
   const found = [];
   for (const it of items) {
     const o = it.order_id ? orderById.get(it.order_id) : null;
@@ -29,7 +28,6 @@ export function buildManifest({ orders, items, allow = [] }) {
     if (!o || !asin || it.recur_source || !(Number(it.order_qty_bottles) > 0)) continue;
     if (String(o.merchant || '').trim().toLowerCase() !== 'amazon') continue;
     if (o.status && o.status !== 'Staged') continue;
-    if (allowSet.size && !allowSet.has(asin)) continue;
     const date = it.autoship_next_date || o.autoship_next_date || null;
     const dm = /^(\d{4})-(\d{2})-(\d{2})/.exec(date || '');
     const every = Number(it.autoship_every) > 0 ? Number(it.autoship_every) : Number(it.recur) > 0 ? Number(it.recur) : null;
@@ -64,8 +62,6 @@ async function main() {
   const hasEvery = (await q("SELECT name FROM pragma_table_info('order_items') WHERE name = 'autoship_every'")).length > 0;
   const orders = await q('SELECT order_id, month, year, merchant, status, autoship_next_date FROM orders');
   const items = await q('SELECT order_item_id, order_id, supplement, order_qty_bottles, recur, recur_source, autoship_link, autoship_next_date, ' + (hasEvery ? 'autoship_every' : 'NULL AS autoship_every') + ' FROM order_items');
-  let allow = [];
-  try { allow = JSON.parse(fs.readFileSync(new URL('./amazon-sync.config.json', import.meta.url), 'utf8')).allow || []; } catch { /* no config: every linked item */ }
-  console.log(JSON.stringify({ generatedAt: new Date().toISOString(), allow, items: buildManifest({ orders, items, allow }) }, null, 2));
+  console.log(JSON.stringify({ generatedAt: new Date().toISOString(), items: buildManifest({ orders, items }) }, null, 2));
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.error(e.message); process.exit(1); });
