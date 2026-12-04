@@ -44,6 +44,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 - Markup: `cardHTML`, `shipmentHTML`, `monthHTML`; stages `applyShipmentStage`.
 - Drag/drop: `COMMON` Sortable options, `makeMonthSortable`, `makeShipSortable`; **order merge**: `mergeShipInto`, `confirmMerge`, `dropShipOnOrder`.
 - "Move/Copy to Next/Previous Month" = the CALENDAR neighbour (`stepMonthEl`; Black Friday → Nov / Dec, Prime Day → Jun / Jul); a column that does not exist yet is made when the item moves (`realizeMonth` → `ensureMonthEl`), never skipped over.
+- Order title (`.ship-name`): plain text; click while filtered = clear filters + go to that order (shares the month-title handler); **right-click (or "Rename" in the order menu) renames** (`startShipRename`: contenteditable only while editing). The count pill (`toggle-ship-collapse`) folds/unfolds ANY order (completed ones start folded). Inventory item names: click = close Inventory + filter the board to the item, right-click = rename (`startNameEdit`).
 - Menus: `buildCtxMenu`, `openCardCtxMenu`, `openShipCtxMenu`, `openStageMenu`, `closeCtxMenu` (global right-click pin handler lives next to `closeCtxMenu`).
 - Adding items: `newCard`, `showItemPicker`, `showMerchantPicker`, `finishNewOrder`; the "+ Item" default price calls `InventoryWriter.defaultItemPrice`.
 - Filters/search: `refreshBoardFilters`, `applyMonthSearch`, `holdMonthRendered`, `scrollElementIntoBoardView`.

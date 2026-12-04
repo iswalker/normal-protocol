@@ -1499,6 +1499,19 @@ try {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.waitForTimeout(200);
 
+  // ── an Inventory item that is deleted takes its On Hand / run-out figures off the board's cards ──
+  {
+    const res = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.card[data-id]:not(.card--ghost):not(.card--untracked)')].filter((c) => { const o = c.querySelector('.onhand'); return o && o.textContent.trim() !== '—' && window._INV_ITEM_MAP && window._INV_ITEM_MAP[c.querySelector('.card-name').textContent.trim().toLowerCase()]; });
+      if (!cards.length) return null;
+      const c = cards[0], name = c.querySelector('.card-name').textContent.trim(), before = c.querySelector('.onhand').textContent.trim();
+      delete window._INV_ITEM_MAP[name.toLowerCase()]; // (what deleting it from Inventory does) ...
+      window.InventoryWriter.syncBoard(window._INV_LOG_ROWS || []); // ... and then the board is brought up to date
+      return { name, before, after: c.querySelector('.onhand').textContent.trim(), proj: c.querySelector('.dose').textContent.trim() };
+    });
+    check('Deleting an item from Inventory clears its On Hand / run-out figures from the board card', !!res && res.after === '—' && res.proj === '—' && res.before !== '—', JSON.stringify(res));
+  }
+
   // ── nothing leaks into past/other structure ──
   check('no JS errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
@@ -1965,6 +1978,49 @@ try {
     const lead = await kp.evaluate(() => ({ cur: document.querySelector('.month-strip-cell.is-current')?.dataset.monthId, q: document.getElementById('global-search-input').value, left: Math.round(document.getElementById('tab-board').getBoundingClientRect().left) }));
     check('Month title (filtered, month further along): filters clear and the board goes to that month, which becomes the current one in the strip', lead.q === '' && lead.cur === idM2 && m2Before.l > m2After.l + 100 && Math.abs(m2After.l - lead.left) < 40, JSON.stringify({ m2Before, m2After, lead }));
     check('Month title: no page errors', errs.length === 0, JSON.stringify(errs));
+
+    // ── an order's title: click goes to it (like a month's), right-click renames; its count pill folds any order ──
+    const nameOf = (id) => kp.locator('.shipment[data-id="' + id + '"] .ship-name');
+    const leftOf = (id) => kp.evaluate((i) => Math.round(document.querySelector('.shipment[data-id="' + i + '"]').getBoundingClientRect().left), id);
+    await kp.locator('#global-search-input').fill('');
+    await kp.waitForTimeout(800);
+    check('Order title: plain text by default (not editable)', (await nameOf('o_k1').getAttribute('contenteditable')) === null);
+    const l1 = await leftOf('o_k1');
+    await kp.evaluate(() => document.querySelector('.shipment[data-id="o_k1"] .ship-name').click()); // (a script click: Playwright's own would scroll the order into view)
+    await kp.waitForTimeout(300);
+    check('Order title (unfiltered): clicking it does nothing (no editing, no move)', (await nameOf('o_k1').getAttribute('contenteditable')) === null && (await leftOf('o_k1')) === l1);
+    await kp.locator('#global-search-input').fill('one');
+    await kp.waitForTimeout(800);
+    const g0 = await leftOf('o_k2');
+    await nameOf('o_k2').click();
+    await kp.waitForTimeout(1400);
+    const gst = await kp.evaluate(() => ({ q: document.getElementById('global-search-input').value, filtered: document.getElementById('tab-board').classList.contains('is-filtered'), left: Math.round(document.getElementById('tab-board').getBoundingClientRect().left) }));
+    const g1 = await leftOf('o_k2');
+    check('Order title (filtered): clicking it clears the filters and brings you to THAT order', gst.q === '' && !gst.filtered && g0 > g1 + 100 && Math.abs(g1 - gst.left) < 60, JSON.stringify({ gst, g0, g1 }));
+    await nameOf('o_k1').click({ button: 'right' });
+    check('Order title: a right-click makes it editable, focused', (await nameOf('o_k1').getAttribute('contenteditable')) === 'true' && (await kp.evaluate(() => document.activeElement && document.activeElement.classList.contains('ship-name'))));
+    await kp.keyboard.type('Beta Renamed');
+    await kp.keyboard.press('Enter');
+    await kp.waitForTimeout(400);
+    check('...the typed name replaces it, and Enter leaves it plain text again', (await nameOf('o_k1').textContent()) === 'Beta Renamed' && (await nameOf('o_k1').getAttribute('contenteditable')) === null, await nameOf('o_k1').textContent());
+    await kp.evaluate(() => document.querySelector('.shipment[data-id="o_k0"] [data-act="open-ship-menu"]').click());
+    await kp.waitForSelector('.ship-ctx-menu');
+    await kp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /^Rename$/ }).click();
+    await kp.waitForTimeout(200);
+    check('Order menu: "Rename" does the same (for touch)', (await nameOf('o_k0').getAttribute('contenteditable')) === 'true');
+    await kp.keyboard.press('Enter');
+    await kp.waitForTimeout(200);
+    // the count pill folds an ordinary (not completed) order too
+    const pill = kp.locator('.shipment[data-id="o_k0"] .scount');
+    const vis = () => kp.evaluate(() => { const s = document.querySelector('.shipment[data-id="o_k0"]'); return { collapsed: s.classList.contains('is-collapsed'), body: s.querySelector(':scope > .ship-body').offsetParent !== null, names: s.querySelector(':scope > .ship-head > .ship-names').textContent, namesShown: s.querySelector(':scope > .ship-head > .ship-names').offsetParent !== null }; });
+    const v0 = await vis();
+    check('Order count pill: an ordinary order starts open', !v0.collapsed && v0.body, JSON.stringify(v0));
+    await pill.click(); await kp.waitForTimeout(200);
+    const v1 = await vis();
+    check('...clicking its count folds it away (items hidden, their names listed)', v1.collapsed && !v1.body && v1.namesShown && /Aone/.test(v1.names), JSON.stringify(v1));
+    await pill.click(); await kp.waitForTimeout(200);
+    const v2 = await vis();
+    check('...and clicking it again opens it', !v2.collapsed && v2.body, JSON.stringify(v2));
     await kc.close();
   }
 
@@ -3116,7 +3172,7 @@ try {
     check('…and so does the pinned-merchant chip', !narrow.full && narrow.shortVis, JSON.stringify(narrow));
     check('…while the real name and Inventory/filter linkage are untouched', narrow.text === 'Blue Sky Vitamin' && narrow.merchant === 'Blue Sky Vitamin');
     check('…and an order without a shorthand keeps its full name', narrow.otherShort === undefined && narrow.otherText === 'Other Co');
-    await sp.locator('.shipment[data-id="o_bs"] .ship-name').click();
+    await sp.locator('.shipment[data-id="o_bs"] .ship-name').click({ button: 'right' });
     check('…editing the name brings the full text back', (await probe()).after === 'none');
     await sp.keyboard.press('Tab');
     await sp.reload({ waitUntil: 'load' });

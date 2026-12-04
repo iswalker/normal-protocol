@@ -1615,6 +1615,10 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
     }
     #tab-board .ship-name:focus { text-overflow: clip; overflow: visible; }
+    /* (renamed with a right-click -- see startShipRename; while a filter is on a click goes to the order, like a month's title) */
+    #tab-board .ship-name:not([contenteditable]) { cursor: default; user-select: none; -webkit-user-select: none; }
+    #tab-board.is-filtered .ship-name:not([contenteditable]) { cursor: pointer; }
+    @media (hover: hover) { #tab-board.is-filtered .ship-name:not([contenteditable]):hover { color: var(--teal); } }
     #tab-board .ship-id .scount {
       flex: none; font-family: var(--font-num); font-size: 10px; color: var(--ink-2);
       background: #d6e6e2; padding: 1px 7px; border-radius: 20px;
@@ -2352,24 +2356,23 @@
        shipHasAutoship. Applies to preemptive previews too -- they're copies. */
     #tab-board .shipment.is-autoship { background: #f3f4f4; border-color: #d4d8d8; }
     #tab-board .shipment.is-locked .ship-add { display: none; }
-    /* Completed orders default to just their header row -- clicking the
-       item-count pill (scount) expands/collapses the items underneath.
-       Only locked shipments ever get is-collapsed (see applyShipmentStage/
-       commitStageChange), so this never hides an open order's own body. */
-    #tab-board .shipment.is-locked .ship-id .scount { cursor: pointer; }
-    #tab-board .shipment.is-locked.is-collapsed > .ship-body { display: none; }
+    /* Clicking an order's item-count pill (scount) expands/collapses the items underneath, for any
+       order. Completed orders start collapsed (applyShipmentStage / commitStageChange); every other
+       order starts expanded. */
+    #tab-board .shipment .ship-id .scount { cursor: pointer; }
+    #tab-board .shipment.is-collapsed > .ship-body { display: none; }
     /* A collapsed completed order also lists its item names, comma-separated, under the header
        (not the full item detail); clicking the list opens the order, like the count pill does,
        and opening it hides the list */
     #tab-board .ship-names { display: none; }
     /* In the header, to the right of the Status: as much room as there is before the $ total (the
        exact limit is measured in updateShipNames; 300px until then), cut off with an ellipsis */
-    #tab-board .shipment.is-locked.is-collapsed > .ship-head > .ship-names:not(:empty) {
+    #tab-board .shipment.is-collapsed > .ship-head > .ship-names:not(:empty) {
       display: block; flex: 0 1 auto; min-width: 0; max-width: 300px; margin-left: 8px;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       font-size: 12px; color: #222; cursor: pointer;
     }
-    @media (hover: hover) { #tab-board .shipment.is-locked.is-collapsed > .ship-head > .ship-names:hover { text-decoration: underline; text-underline-offset: 2px; } }
+    @media (hover: hover) { #tab-board .shipment.is-collapsed > .ship-head > .ship-names:hover { text-decoration: underline; text-underline-offset: 2px; } }
     /* A completed order's Preemptive flag stays stored (it comes back if the status is cleared) but isn't shown */
     #tab-board .shipment.is-locked > .ship-head > .ship-preempt { display: none; }
     /* "Approved" (every item an approved autoship): tucked away like a completed
@@ -2593,7 +2596,7 @@
       #tab-board .ship-stage-select { order: 4; }
       #tab-board .ship-ynab { order: 4; }
       /* phones: the item names take a row of their own under the header's controls */
-      #tab-board .shipment.is-locked.is-collapsed > .ship-head > .ship-names:not(:empty) { order: 7; flex: 1 1 100%; max-width: none !important; margin-left: 0; }
+      #tab-board .shipment.is-collapsed > .ship-head > .ship-names:not(:empty) { order: 7; flex: 1 1 100%; max-width: none !important; margin-left: 0; }
       #tab-board .ship-autoship-date { order: 4; }
       #tab-board .ship-preempt { order: 4; }
       #tab-board .ship-head .notes-toggle {
@@ -4304,7 +4307,7 @@
     <div class="shipment${locked ? ' is-locked is-collapsed' : ''}${s.notes && s.notes.trim() ? ' notes-open' : ''}" data-id="${block.id}" data-kind="shipment" data-autoship-link="${esc(s.autoshipLink || '').replace(/"/g, '&quot;')}" data-autoship-next="${s.autoshipNextDate || ''}">
       <div class="ship-head">
         <div class="ship-id">
-          <span class="ship-name" contenteditable="true" spellcheck="false" data-field="name">${esc(s.name)}</span>
+          <span class="ship-name" spellcheck="false" data-field="name" title="Right-click to rename">${esc(s.name)}</span>
           <span class="scount" data-act="toggle-ship-collapse" title="Show/hide items">0</span>
         </div>
         <button class="add-btn ship-add" data-act="add-card-ship">${ICON.plus} Item</button>
@@ -5030,7 +5033,7 @@
   }
   // The comma-separated item names a collapsed completed order shows under its header.
   function updateShipNames(shipEl) {
-    if (!shipEl.classList.contains('is-locked')) return; // only a completed order shows the list (and this runs for every order on every recalc)
+    if (!shipEl.classList.contains('is-collapsed')) return; // only a collapsed order shows the list (and this runs for every order on every recalc)
     const box = shipEl.querySelector(':scope > .ship-head > .ship-names');
     if (!box) return;
     const text = [...shipEl.querySelectorAll(':scope > .ship-body > .card[data-id]')]
@@ -6974,12 +6977,13 @@
   // the month held exactly where it is (the months around it appear without anything sliding), then the board glides
   // to put it at the leading edge -- and it becomes the "current" month in the strip.
   board.addEventListener('click', (e) => {
-    const t = e.target.closest('.month-title .mname, .month-title .msub');
+    const t = e.target.closest('.month-title .mname, .month-title .msub, .ship-name:not([contenteditable])');
     if (!t || !anyFilterOn()) return;
     const monthEl = t.closest('.month');
     if (!monthEl) return;
     window.SupplementBoard.clearFilters(monthEl.dataset.id);
-    scrollElementIntoBoardView(monthEl);
+    // (an order's title goes to THAT order, not just its month)
+    scrollElementIntoBoardView(t.matches('.ship-name') ? (t.closest('.shipment') || monthEl) : monthEl);
   });
   (function initStripSelect() {
     const strip = stripEl();
@@ -9388,7 +9392,7 @@
     }
     if (a === 'toggle-ship-collapse') {
       const shipEl = act.closest('.shipment');
-      if (!shipEl || !(shipEl.classList.contains('is-locked') || shipEl.classList.contains('is-approved'))) return;
+      if (!shipEl) return;
       shipEl.classList.toggle('is-collapsed');
       updateShipNames(shipEl); // (re-fit the name list now that it may be showing)
       return;
@@ -10608,6 +10612,21 @@
     s.removeAllRanges(); s.addRange(r);
   }
 
+  // An order is renamed with a right-click on its title (or "Rename" in its menu): it turns editable, holds the
+  // whole name selected, and goes back to plain text when it loses focus (see the blur handler below).
+  function startShipRename(nameEl) {
+    if (!nameEl || nameEl.hasAttribute('contenteditable')) return;
+    nameEl.setAttribute('contenteditable', 'true');
+    nameEl.focus();
+    selectAll(nameEl);
+  }
+  board.addEventListener('contextmenu', (e) => {
+    const n = e.target.closest && e.target.closest('.ship-name');
+    if (!n || n.hasAttribute('contenteditable')) return; // (while renaming, the browser's own menu stays available)
+    e.preventDefault();
+    startShipRename(n);
+  });
+
   // Value a contenteditable held when it was last focused -- so a blur that
   // didn't actually change anything (see the month-notes case below) can
   // skip persist() instead of writing the exact same board state again.
@@ -10642,6 +10661,7 @@
       );
       focusValues.delete(t);
       if (changed && t.matches('.ship-name')) propagateShipmentRename(t);
+      if (t.matches('.ship-name')) t.removeAttribute('contenteditable'); // (back to plain text until the next right-click)
       if (changed && t.matches('.card-notes')) {
         // The root's note carries the series' end -- see planEndSeries.
         const nid = t.closest('.card')?.dataset.id;
@@ -11639,6 +11659,7 @@
       // compares against, so what gets pinned is exactly what the filter
       // will match later, not a possibly-stale STATE.shipmentData copy.
       const shipNameNow = (shipEl.querySelector('.ship-name')?.textContent || '').trim();
+      menu.appendChild(ctxItem('Rename', false, () => setTimeout(() => startShipRename(shipEl.querySelector('.ship-name')), 0)));
       menu.appendChild(ctxItem('Pin Merchant', !shipNameNow, () => pinMerchant(shipNameNow)));
     });
     activeCtxMenu._forBtn = shipEl;
@@ -11800,6 +11821,7 @@
       INV_MAP = invMap; // keep for the add-item picker
       purgeStrayProjections(invMap);
       let matched = 0;
+      const hasCatalog = Object.keys(invMap).length > 0; // (an empty map is a catalog that did not load, not one with nothing in it)
       Object.entries(STATE.cardData).forEach(([id, c]) => {
         const inv = invMap[String(c.name || '').trim().toLowerCase()];
         // A card (or a recurring ghost, which copies untracked from its root
@@ -11838,6 +11860,9 @@
           c.loggedOn = inv.loggedOn;
           delete c._preOrderAmount; // will be re-set below for locked shipment cards
           matched++;
+        } else if (!inv && !c.untracked && hasCatalog && (c.loggedOn || c.dose || c.amount != null)) {
+          // its Inventory item is gone (deleted): the on hand / run-out figures it carried go with it
+          delete c.amount; delete c.bottleSize; delete c.dose; delete c.loggedOn; delete c._preOrderAmount;
         }
       });
       // Set pre-order amounts for cards inside locked shipments
@@ -13294,7 +13319,7 @@
       tr.dataset.ord = String(ordIdx++);
       if (meta._id) tr.dataset.id = meta._id;
       tr.innerHTML =
-        '<td class="inv-name" data-key="' + key + '"><span class="inv-name-text inv-name-edit" data-key="' + key + '" title="Click to rename">' + escHtml(name) + '</span></td>' +
+        '<td class="inv-name" data-key="' + key + '"><span class="inv-name-text inv-name-edit" data-key="' + key + '" title="Click to show this item on the board · right-click to rename">' + escHtml(name) + '</span></td>' +
         '<td class="inv-sb-cell" data-key="' + key + '">' + sbBox(key, meta) + '</td>' +
         '<td class="inv-runout'     + (ro ? (' ' + ro.cls) : ' inv-no-data') + '">' + (ro ? ro.text : '—') + roBars + '</td>' +
         '<td class="inv-next-order' + (nextOrder ? ' inv-clickable' : ' inv-no-data') + '"'
@@ -13335,7 +13360,7 @@
           '<button class="inv-card-del-btn" data-key="' + key + '" data-id="' + (meta._id || '') + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="Delete item" aria-label="Delete item">✕</button>' +
           '<div class="inv-card-header">' +
             '<div class="inv-card-name-group">' +
-              '<span class="inv-card-name inv-name-edit" data-key="' + key + '" title="Tap to rename">' + escHtml(name) + '</span>' + sbBox(key, meta) +
+              '<span class="inv-card-name inv-name-edit" data-key="' + key + '" title="Tap to show this item on the board · press and hold to rename">' + escHtml(name) + '</span>' + sbBox(key, meta) +
               '<span class="inv-card-runout ' + (ro ? ro.cls : 'inv-no-data') + '">' + (ro ? ro.text + roBars : 'No data') + '</span>' +
             '</div>' +
             (nextOrder ? '<span class="inv-card-nextorder" data-card-id="' + nextOrder.cardId + '" title="Tap to jump to this order">' + escHtml(nextOrder.month) + '</span>' : '') +
@@ -14593,7 +14618,18 @@
       el.querySelectorAll('.inv-dose').forEach((cell) => { cell.onclick = () => startMetaEdit(cell, itemMap, 'daily_dose'); });
       // (fed from a price record of that Type: clicking opens that record on its Merchant instead)
       el.querySelectorAll('.inv-supplier-edit').forEach((cell) => { cell.onclick = () => { const m = itemMap[cell.dataset.key]; const rec = m && recordForSupplier(m, cell.dataset.field); if (rec) openPriceModal(cell.dataset.key, { focus: 'merchant', recId: rec.id }); else startSupplierEdit(cell, itemMap); }; });
-      el.querySelectorAll('.inv-name-edit').forEach((cell) => { cell.onclick = () => startNameEdit(cell, itemMap); });
+      // (click: close Inventory and filter the whole board to the item, as clicking its name on the board does; right-click: rename it)
+      el.querySelectorAll('.inv-name-edit').forEach((cell) => {
+        cell.onclick = () => {
+          const input = document.getElementById('global-search-input');
+          const m = itemMap[cell.dataset.key], name = String((m && m.name) || cell.dataset.key || '').trim();
+          if (!input || !name || cell.querySelector('input')) return;
+          document.getElementById('inv-modal-close')?.click();
+          input.value = name;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        cell.oncontextmenu = (e) => { e.preventDefault(); startNameEdit(cell, itemMap); };
+      });
       el.querySelectorAll('.inv-monthly, .inv-offcost, .inv-maxcost').forEach((cell) => { cell.onclick = () => openPriceModal(cell.dataset.key); });
       el.querySelectorAll('.inv-sb-chk').forEach((cb) => { cb.onchange = () => saveSeparateBudget(cb, itemMap); });
     };

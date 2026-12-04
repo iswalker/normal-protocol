@@ -963,6 +963,23 @@ try {
     await page.waitForTimeout(1200);
     await openInv();
   }
+  // ── Inventory item names: right-click renames, a click shows the item on the board ──
+  {
+    const nameCell = page.locator('#inv-body tr[data-key="zinc"] .inv-name-edit');
+    await nameCell.click({ button: 'right' });
+    check('Inventory: right-clicking an item name opens its rename box', (await page.locator('#inv-body tr[data-key="zinc"] input.inv-edit-input').count()) === 1);
+    await page.keyboard.press('Enter'); // (unchanged: nothing is renamed)
+    await page.waitForTimeout(300);
+    check('...left unchanged, the name goes back to text', (await page.locator('#inv-body tr[data-key="zinc"] input.inv-edit-input').count()) === 0 && (await nameCell.textContent()).trim().toLowerCase() === 'zinc');
+    await nameCell.click();
+    await page.waitForTimeout(600);
+    const filt = await page.evaluate(() => ({ q: document.getElementById('global-search-input').value, open: document.getElementById('inv-modal-ov').classList.contains('open') }));
+    check('Inventory: a plain click on an item name closes Inventory and filters the whole board to that item', filt.q.toLowerCase() === 'zinc' && !filt.open, JSON.stringify(filt));
+    await page.evaluate(() => { const i = document.getElementById('global-search-input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(400);
+    await openInv();
+  }
+
   // ── Price Records are listed Annual Sale, then Off-Cycle, then Anyday, then untyped (dearest Monthly Cost first) ──
   await mon('zinc').click();
   await page.waitForSelector('#price-overlay', { state: 'visible' });
