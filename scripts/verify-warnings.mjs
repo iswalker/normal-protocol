@@ -911,6 +911,25 @@ try {
     await page.evaluate(({ d }) => window.SupplementBoard.saveCardAutoship('oi_appr3', '', d), { d: D_NEXT_MID });
   }
 
+  // an item with Autoship details moved into another order takes that order's Autoship date
+  {
+    const d2 = D_FAR.slice(0, 8) + '27'; // (same month as the item's own date, so putting it back moves nothing)
+    await page.evaluate(({ d }) => window.SupplementBoard.saveShipAutoship('o_appr3', '', d), { d: d2 });
+    await page.evaluate(({ d }) => window.SupplementBoard.saveCardAutoship('oi_far', 'https://example.com/far', d), { d: D_FAR });
+    await page.evaluate(() => {
+      const card = document.querySelector('.card[data-id="oi_far"]');
+      window.__farHome = { parent: card.parentElement, next: card.nextSibling };
+      document.querySelector('.shipment[data-id="o_appr3"] .ship-body').appendChild(card);
+      window.SupplementBoard.recalc();
+    });
+    const farDate = await page.evaluate(() => document.querySelector('.card[data-id="oi_far"]').dataset.autoshipNext);
+    check('An item with Autoship details moved into an order with an Autoship date takes that date', farDate === d2, farDate + ' vs ' + d2);
+    // put everything back
+    await page.evaluate(() => { const card = document.querySelector('.card[data-id="oi_far"]'), h = window.__farHome; h.parent.insertBefore(card, h.next); });
+    await page.evaluate(({ d, m }) => { window.SupplementBoard.saveCardAutoship('oi_far', '', d); window.SupplementBoard.saveShipAutoship('o_appr3', '', m); }, { d: D_FAR, m: D_NEXT_MID });
+    await page.waitForTimeout(500);
+  }
+
   // ── editing the date alone drops the approval ──
   await page.evaluate((d) => window.SupplementBoard.saveCardAutoship('oi_approved', '', d), iso(plusDays(3)));
   await page.waitForTimeout(200);

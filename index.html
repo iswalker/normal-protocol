@@ -5137,6 +5137,7 @@
       [...list.children].forEach((node) => {
         if (node.classList.contains('shipment')) {
           const shipLocked = !!(STATE.shipmentData[node.dataset.id] || {}).stage;
+          if (!shipLocked) syncItemDatesFromShip(node); // (an item moved into an order that has an Autoship date takes that date)
           let sTot = 0, sMax = 0, sCount = 0, sQty = 0, minRunOut = null;
           node.querySelectorAll(':scope .ship-body > .card').forEach((cardEl) => {
             const cost = updateCard(cardEl);

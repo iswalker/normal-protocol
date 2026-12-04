@@ -9,7 +9,7 @@
      * and only if the product is then found on Amazon's Subscribe & Save page by that same ASIN (otherwise nothing is done)
      * if one ASIN is on the board in several months, the earliest is the next delivery; the rest are listed as "later" and ignored
    Fields: qty = the card's quantity; everyMonths = its Repeats Every (the interval stored at Amazon; falls back to the item's own
-   ev N mo); next delivery = the item's Autoship date (which is its order's) as a month + year -- Amazon delivers on a fixed day
+   ev N mo); next delivery = the Autoship date of its order (the item's own when the order has none) as a month + year -- Amazon delivers on a fixed day
    (the 11th on this account) and the board's date is the day to edit by, so only the month is matched. */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,7 @@ export function buildManifest({ orders, items }) {
     if (!o || !asin || it.recur_source || !(Number(it.order_qty_bottles) > 0)) continue;
     if (String(o.merchant || '').trim().toLowerCase() !== 'amazon') continue;
     if (o.status && o.status !== 'Staged') continue;
-    const date = it.autoship_next_date || o.autoship_next_date || null;
+    const date = o.autoship_next_date || it.autoship_next_date || null; // (an item takes its order's date; its own is only for an order without one)
     const dm = /^(\d{4})-(\d{2})-(\d{2})/.exec(date || '');
     const every = Number(it.autoship_every) > 0 ? Number(it.autoship_every) : Number(it.recur) > 0 ? Number(it.recur) : null;
     found.push({

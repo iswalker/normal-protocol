@@ -27,6 +27,7 @@ let m = buildManifest({ orders, items });
 check('Only real Amazon items that are still Staged, with a quantity and an Amazon link, are listed (not other merchants, placed orders, projected copies, link-less ones)', JSON.stringify(m.map((e) => e.itemId).sort()) === '["other","real"]', JSON.stringify(m.map((e) => e.itemId)));
 const real = m.find((e) => e.itemId === 'real');
 check('An item asks for its quantity, its Repeats Every (falling back to ev N mo), and the month of its Autoship date (its order\'s when it has none)', real.asin === 'B00GK618MM' && real.qty === 2 && real.everyMonths === 6 && real.nextDelivery.year === 2026 && real.nextDelivery.month === 12, JSON.stringify(real));
+check('The Autoship date of the order wins over a stale date on the item itself', m.find((e) => e.itemId === 'other').nextDelivery.month === 12 && m.find((e) => e.itemId === 'other').nextDelivery.year === 2026, JSON.stringify(m.find((e) => e.itemId === 'other').nextDelivery));
 check('The same product in a later month is noted, not asked for', real.later.length === 1 && real.later[0].itemId === 'later', JSON.stringify(real.later));
 check('Repeats Every above what Amazon allows is flagged, not silently changed', m.find((e) => e.itemId === 'other').problems.some((p) => /more than Amazon allows/.test(p)) && real.problems.length === 0, JSON.stringify(m.map((e) => e.problems)));
 console.log('\n' + pass + '/' + (pass + fail) + ' passed'); process.exit(fail ? 1 : 0);
