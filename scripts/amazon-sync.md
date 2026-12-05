@@ -8,6 +8,13 @@ Done in the user's own logged-in Chrome (Claude in Chrome tools) — no password
 ("sync Amazon"): manual only. Changes are applied directly (no preview step; the user handles cancellations / deletions on Amazon by hand),
 and every run ends with the "on Amazon but not on the board" list (step 5).
 
+## Nightly schedule (scheduled task `amazon-nightly-sync`, every day ~11 pm US Eastern)
+Step 1 is the gate: `node scripts/amazon-sync.mjs --due`. It looks at the Autoship date of every linked item in a Staged Amazon order and says a full sync is due when
+any of them is **tomorrow** (the eve) or **today** (the day itself) -- so a date of 12/5 is synced on the nights of 12/4 and 12/5. Any other night: nothing is opened or
+changed. The check runs every night, so a date that is moved is always caught; two syncs on two nights leave the latest state on Amazon whether the order is locked there
+the night before or on the day. When it is due, the run is the full sync below, applied directly, ending with the "not on the board" list. It needs this computer awake
+with the Claude desktop app and Chrome (signed in to Amazon, with the Claude in Chrome extension) open; if the app was closed at 11 pm the run happens when it next opens.
+
 ## 1. What Amazon should look like (board half, read-only)
 `node scripts/amazon-sync.mjs` → `{ items: [{ asin, name, qty, everyMonths, nextDelivery: {year, month}, boardDate, problems, later }] }`.
 Items with `problems` (no Repeats Every, no date, or more than 12 months — Amazon's maximum (a subscription's own panel offers 2–8 weeks, 1–6 and 12 months; if the wanted value isn't in the dropdown, report it and skip)) are reported and skipped.

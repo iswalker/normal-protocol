@@ -1,6 +1,6 @@
 // Offline check of the board half of the Amazon sync: which items it would ever touch, and what it asks for.
 import fs from 'node:fs';
-import { buildManifest, boardAmazonItems, groupBoard, asinOf } from './amazon-sync.mjs';
+import { buildManifest, boardAmazonItems, groupBoard, syncDue, asinOf } from './amazon-sync.mjs';
 const amazonExtras = new Function(fs.readFileSync(new URL('./amazon-extras.js', import.meta.url), 'utf8') + '; return amazonExtras;')();
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => { ok ? pass++ : fail++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : '  →  ' + (extra || ''))); };
@@ -51,4 +51,15 @@ check('...with quantity and interval', /Some Protein Powder.*\(1 every 6 weeks\)
 check('...an unlinked board item that looks like it is offered as the likely match', /noLink Supplement 90 caps.*looks like the board's "noLink"/.test(text), text);
 check('...only the soonest delivery month is reported (not the later ones)', !/Far away/.test(text) && !/Mar 2027/.test(text) && !/Also on Amazon/.test(text) && lines.filter((l) => /delivery:/.test(l)).length === 1, text);
 check('...and a clean board says so', amazonExtras([tiles[0]], grouped, '2026-12-03')[0] === 'Every item on Amazon for the Dec 2026 delivery is on the board.', amazonExtras([tiles[0]], grouped, '2026-12-03').join('|'));
+// ── the nightly gate: a sync is due the night BEFORE an Autoship date and on the night OF it ──
+{
+  const at = (d) => ({ asin: 'B00GK618MM', name: 'x', boardDate: d });
+  const names = (r) => r.items.map((i) => i.why.split(' ')[1]).join(',');
+  check('Nightly gate: an Autoship date of tomorrow is due (the eve)', syncDue([at('2026-12-05')], '2026-12-04').due && syncDue([at('2026-12-05')], '2026-12-04').items[0].daysAway === 1);
+  check('...and the date itself is due (the day of)', syncDue([at('2026-12-05')], '2026-12-05').due && syncDue([at('2026-12-05')], '2026-12-05').items[0].daysAway === 0);
+  check('...but not two days before, nor the day after (it is over by then)', !syncDue([at('2026-12-05')], '2026-12-03').due && !syncDue([at('2026-12-05')], '2026-12-06').due);
+  check('...across a month and a year end (12/31 -> eve of 1/1)', syncDue([at('2027-01-01')], '2026-12-31').due && syncDue([at('2027-03-01')], '2027-02-28').due && !syncDue([at('2027-03-01')], '2027-02-27').due);
+  check('...any one item makes the night due, and the others are listed only if they are', (() => { const r = syncDue([at('2027-06-05'), { ...at('2026-12-05'), name: 'soon' }, at('2026-12-20')], '2026-12-04'); return r.due && r.items.length === 1 && r.items[0].name === 'soon'; })());
+  check('...an item with no date, or no items at all, is never due', !syncDue([at(null), at(undefined), at('')], '2026-12-04').due && !syncDue([], '2026-12-04').due);
+}
 console.log('\n' + pass + '/' + (pass + fail) + ' passed'); process.exit(fail ? 1 : 0);

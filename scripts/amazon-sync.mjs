@@ -1,5 +1,6 @@
 /* Amazon Subscribe & Save sync -- the BOARD half (read-only).
      node scripts/amazon-sync.mjs            prints what Amazon should look like, from the live board (one SELECT-only read)
+     node scripts/amazon-sync.mjs --due      the nightly gate: is a full sync due tonight? (an Amazon order item's Autoship date is tomorrow or today, US Eastern)
      node scripts/amazon-sync.mjs --board    prints the items of Staged Amazon orders by month, compact: [{y, m, a: [ASINs], n: [names without a link]}] (feeds scripts/amazon-extras.js)
    The clicking half is done in the user's own logged-in Chrome (Claude in Chrome) following scripts/amazon-sync.md.
 
@@ -46,6 +47,22 @@ export function groupBoard(list) {
   return [...g.values()].sort((x, y) => x.y * 100 + x.m - (y.y * 100 + y.m));
 }
 
+// The nightly gate. An item whose Autoship date (the day to edit by) is TOMORROW or TODAY needs the full sync tonight: the eve, and the day
+// itself, so whichever night the order gets locked on Amazon's side the last state is already there. Any other night nothing is done.
+// A date that moves is caught by the next night's check. `today` is YYYY-MM-DD (US Eastern when called from the command line).
+export function syncDue(items, today) {
+  const dayNo = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null; };
+  const t0 = dayNo(today);
+  const hits = [];
+  for (const e of items) {
+    const d = dayNo(e.boardDate);
+    if (d == null || t0 == null) continue;
+    const away = d - t0;
+    if (away === 1 || away === 0) hits.push({ asin: e.asin, name: e.name, boardDate: e.boardDate, daysAway: away, why: away === 1 ? 'ships tomorrow (the eve)' : 'ships today (the day itself)' });
+  }
+  return { today, due: hits.length > 0, items: hits };
+}
+
 export function buildManifest({ orders, items }) {
   const orderById = new Map(orders.map((o) => [o.order_id, o]));
   const found = [];
@@ -89,6 +106,13 @@ async function main() {
   const hasEvery = (await q("SELECT name FROM pragma_table_info('order_items') WHERE name = 'autoship_every'")).length > 0;
   const orders = await q('SELECT order_id, month, year, merchant, status, autoship_next_date FROM orders');
   const items = await q('SELECT order_item_id, order_id, supplement, order_qty_bottles, recur, recur_source, autoship_link, autoship_next_date, ' + (hasEvery ? 'autoship_every' : 'NULL AS autoship_every') + ' FROM order_items');
+  if (process.argv.includes('--due')) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const m = buildManifest({ orders, items });
+    const r = syncDue(m, today);
+    console.log(JSON.stringify({ ...r, linkedItems: m.length, dates: [...new Set(m.map((e) => e.boardDate).filter(Boolean))].sort() }, null, 1));
+    return;
+  }
   if (process.argv.includes('--board')) { console.log(JSON.stringify(groupBoard(boardAmazonItems({ orders, items })))); return; }
   console.log(JSON.stringify({ generatedAt: new Date().toISOString(), items: buildManifest({ orders, items }) }, null, 2));
 }
