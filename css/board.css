@@ -1349,6 +1349,20 @@
          becoming unreadable to stay on one. */
       #tab-board .board.layout-compact .card-top { flex: 0 1 0; min-width: 90px; }
       #tab-board .board.layout-compact .proj { flex: 0 0 auto; margin-left: auto; }
+      /* An item with no run-out line (no Inventory connection: .no-proj hides
+         .proj) has nothing to share row 1 with -- yet the rule above held its
+         name to the 90px a run-out row has to leave room for, and the Autoship
+         date badge (a flex sibling of the name) took a slice of even that,
+         leaving a few letters of the name next to the date and the rest of the
+         row empty. So here the name takes the whole row, never less than a
+         run-out row's 90px, and the date sits at its right end -- where the
+         run-out rows around it put theirs (.pv's 16px padding) -- not tucked
+         against the name. The box itself needs no floor (min-width:0): the
+         name's own 90px floor below is the minimum, and a longer name
+         ellipsizes inside the row rather than pushing the date out of it. */
+      #tab-board .board.layout-compact .card.no-proj .card-top { flex: 1 1 0; min-width: 0; }
+      #tab-board .board.layout-compact .card.no-proj .card-top .card-name { min-width: 90px; }
+      #tab-board .board.layout-compact .card.no-proj .card-top .autoship-date-badge { margin-left: auto; padding-right: 16px; }
       /* Pinned to the card's own top-right corner, out of the row1/row2
          flex flow entirely -- same treatment .ship-grip already gets on
          mobile (see its own comment above), so a card's grip reads the

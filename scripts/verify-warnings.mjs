@@ -238,6 +238,7 @@ const SEG_SECONDS = {
   'touch-screens-taps-leave-nothing': 7,
   'phone-inventory-stays-pinned-to': 2,
   'mobile-panel-renders-and-approve': 2,
+  'phone-a-card-with-no-run-out': 2,
   'a-lapsed-cloudflare-access-sign': 4,
 };
 const SEG_PLAN = (() => {
@@ -2724,6 +2725,59 @@ try {
     check('…and the removal is saved', !gModel.items.some((i) => i.order_item_id === 'g_stray') && gModel.items.some((i) => i.order_item_id === 'g_legit'), JSON.stringify(gModel.items.filter((i) => i.order_id === 'g_nov').map((i) => i.order_item_id)));
     check('…while the real Black Friday item is untouched', await gp.evaluate(() => !!document.querySelector('.month[data-id="Black Friday_2026"] .card[data-id="c_boron"]')));
     await gc.close();
+  }
+
+  // ── phone: a card with no run-out line (no Inventory link) gives its name the row, with its Autoship date at the right end ──
+  // (the name used to be held to the 90px a run-out row has to leave room for -- and the date badge took a slice of that, leaving a few letters)
+  if (mine('phone-a-card-with-no-run-out')) {
+    const pc = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+    await pc.clock.setFixedTime(new Date(2026, 11, 5, 12, 0, 0));
+    const pp = await pc.newPage();
+    pp.on('pageerror', (e) => errors.push('phone no-run-out card: ' + String(e)));
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    const row = (id, name, pos, extra = {}) => ({ order_item_id: id, order_id: 'p_o', month: 'Dec', year: 2026, block_position: 1, item_position: pos, supplement: name, price_per_bottle: 20, order_qty_bottles: 1, include_in_total: 1, ...extra });
+    const dated = { autoship_next_date: '2026-12-07', autoship_link: 'https://a.example' };
+    const pModel = {
+      months: [{ month: 'Dec', year: 2026, position: 1 }],
+      orders: [{ order_id: 'p_o', month: 'Dec', year: 2026, merchant: 'Amazon', position: 1, status: 'Staged' }],
+      items: [
+        row('p_tracked', 'Aloe Water', 1, dated), // has Inventory: a run-out line with the date inline
+        row('p_ft', 'Complete Multivitamin Daily', 2, { untracked: 1, ...dated }), // no Inventory: the date is a badge
+        row('p_long', 'An Extraordinarily Long Free Text Item Name That Will Never Fit On One Phone Row', 3, { untracked: 1, ...dated }),
+        row('p_nodate', 'Reusable Shopping Bags Large Set', 4, { untracked: 1 }),
+      ],
+    };
+    await pp.route('**/api/orders', (r) => jf(r, r.request().method() === 'GET' ? pModel : { ok: true, updated_at: 'x' }));
+    await pp.route('**/api/meta', (r) => jf(r, { updated_at: 'x' }));
+    await pp.route('**/api/board-settings', (r) => jf(r, { pinnedMerchants: [], dismissedWarnings: [] }));
+    await pp.route('**/api/inventory-items**', (r) => jf(r, [{ id: 1, name: 'Aloe Water', bottle_size: 28, daily_dose: 1 }]));
+    await pp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, r.request().method() === 'GET' ? [{ id: 1, item: 'Aloe Water', type: 'Reset', amount: 60, logged_on: '2026-12-01', order_id: null }] : { ok: true }));
+    await pp.goto(base, { waitUntil: 'load' });
+    await pp.waitForSelector('.card[data-id="p_tracked"] .proj .autoship-date', { state: 'attached', timeout: 15000 });
+    await pp.waitForTimeout(1500);
+    const m = await pp.evaluate(() => {
+      const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
+      const info = (id) => {
+        const c = document.querySelector('.card[data-id="' + id + '"]'), name = c.querySelector('.card-name'), badge = c.querySelector('.autoship-date-badge'), pv = c.querySelector('.proj .pv');
+        const cr = c.getBoundingClientRect(), cs = getComputedStyle(c), br = badge.getBoundingClientRect();
+        return {
+          noProj: c.classList.contains('no-proj'), nameW: Math.round(name.getBoundingClientRect().width), truncated: name.scrollWidth > name.clientWidth + 1,
+          badgeShown: shown(badge), badgeInside: br.left >= cr.left && br.right <= cr.right + 0.5,
+          contentRight: cr.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
+          badgeRight: br.right, badgeTextRight: br.right - parseFloat(getComputedStyle(badge).paddingRight),
+          pvTextRight: pv && shown(pv) ? pv.getBoundingClientRect().right - parseFloat(getComputedStyle(pv).paddingRight) : null,
+        };
+      };
+      return { tracked: info('p_tracked'), ft: info('p_ft'), long: info('p_long'), nodate: info('p_nodate') };
+    });
+    check('phone: a card with a run-out line keeps its 90px name box (unchanged)', !m.tracked.noProj && Math.abs(m.tracked.nameW - 90) <= 1, JSON.stringify(m.tracked));
+    check('phone: a card with no run-out line gives its name the row (far more than the 90px a run-out row gets) and nothing is cut off', m.ft.noProj && m.ft.nameW >= 200 && !m.ft.truncated, JSON.stringify(m.ft));
+    check('phone: …even with an Autoship date badge beside it (it was left with ~40px, "Com…")', m.ft.badgeShown && m.ft.nameW >= 200, JSON.stringify(m.ft));
+    check('phone: the date badge sits at the right end of the row, not tucked against the name', m.ft.badgeShown && Math.abs(m.ft.badgeRight - m.ft.contentRight) <= 1, `${m.ft.badgeRight} vs ${m.ft.contentRight}`);
+    check('phone: …its date lines up with the run-out dates of the rows around it (same right edge)', m.ft.pvTextRight == null && m.tracked.pvTextRight != null && Math.abs(m.ft.badgeTextRight - m.tracked.pvTextRight) <= 1.5, `${m.ft.badgeTextRight} vs ${m.tracked.pvTextRight}`);
+    check('phone: a name too long for the row ellipsizes (never under 90px) and the date stays inside the card at the right', m.long.truncated && m.long.nameW >= 90 && m.long.badgeInside && Math.abs(m.long.badgeRight - m.long.contentRight) <= 1, JSON.stringify(m.long));
+    check('phone: a no-run-out card with no date gets the row for its name too (was 90px)', m.nodate.noProj && m.nodate.nameW >= 250 && !m.nodate.truncated, JSON.stringify(m.nodate));
+    await pc.close();
   }
 
   // ── Settings > "Sort Items Manually" (off by default): items inside an order sort themselves ──
