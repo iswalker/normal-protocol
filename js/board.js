@@ -1396,6 +1396,8 @@
   // A "New Order" made from the item menus (Move to / Copy to > New Order). It starts as a sibling of the order the
   // items came from, so it takes that order's Launch Preemptively setting (on if the source's was, else off -- worked out
   // BEFORE the items leave it, in wantPreempt), and then the board scrolls to it. Called once the items are in.
+  // Its name (the source order's, as a default) opens ready to rename: all of it selected, so typing replaces it; Enter or
+  // clicking anywhere else keeps whatever is there and saves it as any rename does.
   function finishNewOrder(newEl) {
     const s = STATE.shipmentData[newEl.dataset.id];
     if (s && typeof newEl._wantPreempt === 'boolean') {
@@ -1411,6 +1413,7 @@
       void newEl.offsetWidth;
       newEl.classList.add('warn-flash');
       setTimeout(() => newEl.classList.remove('warn-flash'), 1500);
+      startShipRename(newEl.querySelector(':scope > .ship-head .ship-name'));
     });
   }
 
@@ -1551,10 +1554,22 @@
   const SORT_MANUAL_KEY = 'np_sort_manual';
   let SORT_MANUAL = (() => { try { return localStorage.getItem(SORT_MANUAL_KEY) === '1'; } catch { return false; } })();
   let sortPending = false;
+  // Nothing is re-sorted while a pointer button is held down. Pressing on something (the Include toggle, say) takes focus out
+  // of a price box that was being edited: its change is applied at once, but if that moved the item the thing pressed would slide
+  // from under the pointer and the click would never land. The sort waits for the press to end -- and for the click that follows
+  // it (and so whatever it does) to be handled first -- then runs.
+  let pointerHeld = false;
+  const letGoOfPointer = () => { if (!pointerHeld) return; pointerHeld = false; if (sortPending) recalcAll(); };
+  const pointerReleased = () => setTimeout(letGoOfPointer, 0); // (after the click event that comes right after pointerup)
+  document.addEventListener('pointerdown', (e) => { if (e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0)) pointerHeld = true; }, true);
+  document.addEventListener('pointerup', pointerReleased, true);
+  document.addEventListener('pointercancel', pointerReleased, true);
+  document.addEventListener('pointermove', (e) => { if (pointerHeld && e.pointerType === 'mouse' && e.buttons === 0) letGoOfPointer(); }, true); // (released outside the window)
+  window.addEventListener('blur', letGoOfPointer);
   function autoSortShipItems() {
     if (SORT_MANUAL || document.body.classList.contains('sb-dragging')) return;
     const ae = document.activeElement;
-    if (ae && ae.closest && ae.closest('.ship-body') && ae.matches('input, [contenteditable]')) { sortPending = true; return; }
+    if (pointerHeld || (ae && ae.closest && ae.closest('.ship-body') && ae.matches('input, [contenteditable]'))) { sortPending = true; return; }
     sortPending = false;
     let moved = false;
     const keyOf = (cardEl) => {
@@ -6919,7 +6934,7 @@
   function startShipRename(nameEl) {
     if (!nameEl || nameEl.hasAttribute('contenteditable')) return;
     nameEl.setAttribute('contenteditable', 'true');
-    nameEl.focus();
+    nameEl.focus({ preventScroll: true }); // (the board is already gliding to the order, or it is in view)
     selectAll(nameEl);
   }
   board.addEventListener('contextmenu', (e) => {

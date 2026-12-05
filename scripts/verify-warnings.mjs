@@ -1335,6 +1335,12 @@ try {
     const created = afterCopy.find((s) => !before.some((b) => b.id === s.id));
     check('Copy to > New Order: a new order with the same name, status (Ordered) and notes appears, holding a copy of the item', afterCopy.length === before.length + 1 && created && created.locked && created.stage === 'Ordered' && created.notes === 'part one' && created.cards.includes('Locked One'), JSON.stringify({ before, afterCopy }));
     check('…and the original keeps its item', afterCopy.find((s) => s.id === 'o_locked').cards.includes('Locked One'));
+    // the new order's name (the source's, as a default) opens in edit mode: focused, all of it selected, so typing replaces it
+    const editing = await page.evaluate((id) => { const n = document.querySelector('.shipment[data-id="' + id + '"] .ship-name'), sel = window.getSelection(); return { ce: n.getAttribute('contenteditable'), focused: document.activeElement === n, all: sel.toString() === n.textContent && n.textContent.length > 0, text: n.textContent }; }, created.id);
+    check('Copy to > New Order: the name of the new order opens in edit mode, focused, with all of it selected', editing.ce === 'true' && editing.focused && editing.all, JSON.stringify(editing));
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    check('…Enter keeps the name as it was and leaves edit mode', (await page.evaluate((id) => { const n = document.querySelector('.shipment[data-id="' + id + '"] .ship-name'); return n.getAttribute('contenteditable') + '|' + n.textContent; }, created.id)) === 'null|' + editing.text);
     await openMenu();
     await page.locator('.ship-ctx-menu .ship-ctx-pick', { hasText: 'New Order' }).first().locator('select').selectOption({ label: 'New Order' }); // Move to > New Order
     await page.waitForTimeout(500);
@@ -1342,6 +1348,11 @@ try {
     const moved = afterMove.find((s) => !afterCopy.some((b) => b.id === s.id));
     check('Move to > New Order: another sibling order takes the item, and the original no longer has it', afterMove.length === afterCopy.length + 1 && moved && moved.stage === 'Ordered' && moved.cards.includes('Locked One') && !afterMove.find((s) => s.id === 'o_locked').cards.includes('Locked One'), JSON.stringify(afterMove));
     check('…each completed sibling is its own order (own id), independently receivable', new Set(afterMove.map((s) => s.id)).size === afterMove.length);
+    // typing straight away replaces the name; Enter saves it as plain text again
+    await page.keyboard.type('Renamed Right Away');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    check('Move to > New Order: typing right away renames it (Enter saves; it is plain text again)', (await page.evaluate((id) => { const n = document.querySelector('.shipment[data-id="' + id + '"] .ship-name'); return n.getAttribute('contenteditable') + '|' + n.textContent; }, moved.id)) === 'null|Renamed Right Away');
     await nctx.close();
   }
 
@@ -2754,6 +2765,19 @@ try {
     await qp.locator('#settings-btn').click().catch(() => {});
     await qp.evaluate(() => document.getElementById('sort-manual-toggle').click()); await qp.waitForTimeout(500);
     check('…and turning it OFF again sorts the order at once (Alpha is now the biggest)', (await names())[1] === 'Alpha' && (await names())[0] === 'SepThing', JSON.stringify(await names()));
+    // a price edited, then something pressed while the box is still focused: the press is acted on FIRST, the re-sort comes after it
+    await qp.locator('.card[data-id="q_h"] input[data-field="price"]').click();
+    await qp.locator('.card[data-id="q_h"] input[data-field="price"]').fill('1'); // (no longer the biggest: it will have to move)
+    const tg = await qp.locator('.card[data-id="q_h"] .incl-toggle').boundingBox();
+    const tx = tg.x + tg.width / 2, ty = tg.y + tg.height / 2;
+    await qp.mouse.move(tx, ty);
+    await qp.mouse.down(); // (this takes focus out of the price box: its change is applied, but nothing may move yet)
+    const held = await qp.evaluate(({ x, y }) => ({ under: !!(document.elementFromPoint(x, y) || document.body).closest('.card[data-id="q_h"] .incl-toggle'), price: document.querySelector('.card[data-id="q_h"] input[data-field="price"]').value, counted: document.querySelector('.card[data-id="q_h"]').classList.contains('counted') }), { x: tx, y: ty });
+    check('Sort: pressing the Include toggle while a price box is focused applies the price but does not move the item under the pointer', held.under && (await names())[1] === 'Alpha' && held.price !== '', JSON.stringify({ held, order: await names() }));
+    await qp.mouse.up();
+    await qp.waitForTimeout(500);
+    const after = await qp.evaluate(() => document.querySelector('.card[data-id="q_h"]').classList.contains('counted'));
+    check('…and the click then lands (the toggle flipped), and only after it does the item take its new place', after === !held.counted && (await names())[1] !== 'Alpha', JSON.stringify({ was: held.counted, now: after, order: await names() }));
     await qc.close();
   }
 
