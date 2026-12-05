@@ -1,6 +1,7 @@
 /* Amazon Subscribe & Save sync -- the BOARD half (read-only).
      node scripts/amazon-sync.mjs            prints what Amazon should look like, from the live board (one SELECT-only read)
      node scripts/amazon-sync.mjs --due      the nightly gate: is a full sync due tonight? (an Amazon order item's Autoship date is tomorrow or today, US Eastern)
+                                             also arriveBy: the day of the month Amazon should deliver on (soonest board date + 6 days)
      node scripts/amazon-sync.mjs --board    prints the items of Staged Amazon orders by month, compact: [{y, m, a: [ASINs], n: [names without a link]}] (feeds scripts/amazon-extras.js)
    The clicking half is done in the user's own logged-in Chrome (Claude in Chrome) following scripts/amazon-sync.md.
 
@@ -63,6 +64,20 @@ export function syncDue(items, today) {
   return { today, due: hits.length > 0, items: hits };
 }
 
+// Amazon's arrival date is 6 days after the board's Autoship date (the board's is the day the order is locked, Amazon's the target arrival:
+// 12/5 -> 12/11). Amazon keeps ONE "arrive by the Nth" day for its monthly subscriptions, so the soonest upcoming date on the board decides it.
+export const ARRIVAL_LAG_DAYS = 6;
+export function arriveBy(items, today) {
+  const dayNo = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null; };
+  const t0 = dayNo(today);
+  let best = null;
+  for (const e of items) { const d = dayNo(e.boardDate); if (d != null && t0 != null && d >= t0 && (best == null || d < best.d)) best = { d, iso: e.boardDate.slice(0, 10) }; }
+  if (!best) return null;
+  const x = new Date((best.d + ARRIVAL_LAG_DAYS) * 86400000); // (UTC day arithmetic: no daylight-saving drift)
+  const pad = (n) => String(n).padStart(2, '0');
+  return { basis: best.iso, arriveOn: x.getUTCFullYear() + '-' + pad(x.getUTCMonth() + 1) + '-' + pad(x.getUTCDate()), day: x.getUTCDate() };
+}
+
 export function buildManifest({ orders, items }) {
   const orderById = new Map(orders.map((o) => [o.order_id, o]));
   const found = [];
@@ -110,7 +125,7 @@ async function main() {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const m = buildManifest({ orders, items });
     const r = syncDue(m, today);
-    console.log(JSON.stringify({ ...r, linkedItems: m.length, dates: [...new Set(m.map((e) => e.boardDate).filter(Boolean))].sort() }, null, 1));
+    console.log(JSON.stringify({ ...r, arriveBy: arriveBy(m, today), linkedItems: m.length, dates: [...new Set(m.map((e) => e.boardDate).filter(Boolean))].sort() }, null, 1));
     return;
   }
   if (process.argv.includes('--board')) { console.log(JSON.stringify(groupBoard(boardAmazonItems({ orders, items })))); return; }

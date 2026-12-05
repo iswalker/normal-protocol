@@ -15,6 +15,14 @@ changed. The check runs every night, so a date that is moved is always caught; t
 the night before or on the day. When it is due, the run is the full sync below, applied directly, ending with the "not on the board" list. It needs this computer awake
 with the Claude desktop app and Chrome (signed in to Amazon, with the Claude in Chrome extension) open; if the app was closed at 11 pm the run happens when it next opens.
 
+## Amazon's arrival day (checked EVERY night, even when no sync is due)
+Amazon's target arrival date is **6 days after the board's Autoship date** (the board's is the day the order is locked: 12/5 -> arrives 12/11; moved to 12/6 -> 12/12).
+Amazon keeps one "arrive by the Nth of the month" setting for monthly subscriptions, so the soonest upcoming board date decides it: `--due` prints
+`arriveBy: { basis, arriveOn, day }`. Every night, from the Subscribe & Save page's tiles ("Next delivery: Dec 11") read the day Amazon is delivering on and compare it
+with `arriveBy.day`; a difference is reported. The setting itself lives at https://www.amazon.com/auto-deliveries/preferences > Monthly subscriptions > "Arrive by"
+(the one with the date, e.g. "11th", not the weekday one) -- but the browser tool is NOT allowed on that page ("not allowed due to safety restrictions"), so the update
+is made by hand there until that changes. Do not try to get round the restriction.
+
 ## 1. What Amazon should look like (board half, read-only)
 `node scripts/amazon-sync.mjs` → `{ items: [{ asin, name, qty, everyMonths, nextDelivery: {year, month}, boardDate, problems, later }] }`.
 Items with `problems` (no Repeats Every, no date, or more than 12 months — Amazon's maximum (a subscription's own panel offers 2–8 weeks, 1–6 and 12 months; if the wanted value isn't in the dropdown, report it and skip)) are reported and skipped.

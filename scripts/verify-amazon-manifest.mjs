@@ -1,6 +1,6 @@
 // Offline check of the board half of the Amazon sync: which items it would ever touch, and what it asks for.
 import fs from 'node:fs';
-import { buildManifest, boardAmazonItems, groupBoard, syncDue, asinOf } from './amazon-sync.mjs';
+import { buildManifest, boardAmazonItems, groupBoard, syncDue, arriveBy, asinOf } from './amazon-sync.mjs';
 const amazonExtras = new Function(fs.readFileSync(new URL('./amazon-extras.js', import.meta.url), 'utf8') + '; return amazonExtras;')();
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => { ok ? pass++ : fail++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : '  →  ' + (extra || ''))); };
@@ -61,5 +61,16 @@ check('...and a clean board says so', amazonExtras([tiles[0]], grouped, '2026-12
   check('...across a month and a year end (12/31 -> eve of 1/1)', syncDue([at('2027-01-01')], '2026-12-31').due && syncDue([at('2027-03-01')], '2027-02-28').due && !syncDue([at('2027-03-01')], '2027-02-27').due);
   check('...any one item makes the night due, and the others are listed only if they are', (() => { const r = syncDue([at('2027-06-05'), { ...at('2026-12-05'), name: 'soon' }, at('2026-12-20')], '2026-12-04'); return r.due && r.items.length === 1 && r.items[0].name === 'soon'; })());
   check('...an item with no date, or no items at all, is never due', !syncDue([at(null), at(undefined), at('')], '2026-12-04').due && !syncDue([], '2026-12-04').due);
+}
+// ── Amazon's arrival day = the soonest board date + 6 days ──
+{
+  const at = (d) => ({ asin: 'B00GK618MM', name: 'x', boardDate: d });
+  const a = arriveBy([at('2026-12-05'), at('2027-01-05')], '2026-12-04');
+  check('Arrival day: a board date of 12/5 means Amazon arrives on the 11th (12/11)', a && a.basis === '2026-12-05' && a.arriveOn === '2026-12-11' && a.day === 11, JSON.stringify(a));
+  const b = arriveBy([at('2026-12-06'), at('2027-01-06')], '2026-12-05');
+  check('...and the board date moved to 12/6 means the 12th (12/12)', b && b.arriveOn === '2026-12-12' && b.day === 12, JSON.stringify(b));
+  check('...the SOONEST upcoming date decides it (a date already past does not)', arriveBy([at('2026-12-01'), at('2027-01-09')], '2026-12-05').day === 15 && arriveBy([at('2026-12-01'), at('2027-01-09')], '2026-12-05').basis === '2027-01-09');
+  check('...it can roll into the next month (12/28 -> 1/3) and year', arriveBy([at('2026-12-28')], '2026-12-05').arriveOn === '2027-01-03' && arriveBy([at('2026-12-28')], '2026-12-05').day === 3);
+  check('...with nothing upcoming there is no answer', arriveBy([at('2026-11-01'), at(null)], '2026-12-05') === null && arriveBy([], '2026-12-05') === null);
 }
 console.log('\n' + pass + '/' + (pass + fail) + ' passed'); process.exit(fail ? 1 : 0);
