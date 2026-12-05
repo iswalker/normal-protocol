@@ -2674,6 +2674,16 @@ try {
     // only an unlogged Entered order
     const solo = await run([nov('o_b', 'iHerb', 'Entered'), bf], [it('c_b', 'o_b', 'Nov', 71), it('c_bf', 'o_bf', 'Black Friday', 71)], [reset]);
     check('carry-forward: an Entered order with no inventory row still counts for the next month (starts after its bottle)', /126d/.test(solo.c_bf) && /3\/25\/27/.test(solo.c_bf), solo.c_bf);
+    // an order placed (Entered) BEFORE another order of the item was received: the card starts from On Hand as it is NOW (that other
+    // receipt included), not from the log's figure as of the day this order was placed
+    const late = await run([nov('o_a', 'Blue Sky', 'Entered'), bf], [it('c_a', 'o_a', 'Nov', 95), it('c_bf', 'o_bf', 'Black Friday', 71)], [
+      { id: 1, item: 'Cand', type: 'Reset', amount: 6, logged_on: '2026-11-01', order_id: null },
+      { id: 2, item: 'Cand', type: 'Received', amount: 120, logged_on: '2026-11-05', order_id: null },
+      { id: 3, item: 'Cand', type: 'Ordered', amount: 120, logged_on: '2026-11-10', order_id: 'o_a' },
+      { id: 4, item: 'Cand', type: 'Received', amount: 120, logged_on: '2026-11-15', order_id: 'o_old' }, // another order, received after this one was placed
+    ]);
+    check('Entered order: its run-out starts from On Hand now, including an order received after it was placed (228d left, not 108d)', /228d/.test(late.c_a) && !/108d/.test(late.c_a), late.c_a);
+    check('...and the next month carries on from there (228d + this order\'s 120 bottles)', /348d/.test(late.c_a) || /348d/.test(late.c_bf), late.c_a + ' | ' + late.c_bf);
     await cc.close();
   }
 

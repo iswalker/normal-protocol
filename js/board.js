@@ -1138,9 +1138,10 @@
         } else {
           // Ordered / Entered: the bottle is on its way -- "yes we are getting this" -- whatever the Include
           // toggle says, and the order stacks on whatever came before it exactly like a staged order does:
-          // the first one starts from the inventory log's baseline (_preOrderAmount), each later one (another
-          // completed order of the item, or an earlier month's) starts where the previous one left off.
-          // (On Hand does not include it yet, so the log's own figure can't be the next order's start.)
+          // the first one starts from On Hand as it is now, each later one (another completed order of the item,
+          // or an earlier month's) starts where the previous one left off.
+          // (On Hand does not include it yet, so there is no "before this order" figure to take from the log.)
+          delete c._preOrderAmount;
           if (seen.has(key)) c._effectiveDays = seen.get(key).daysLeft;
           else delete c._effectiveDays;
           const r = calcForCard(c);
@@ -8182,9 +8183,13 @@
           delete c.amount; delete c.bottleSize; delete c.dose; delete c.loggedOn; delete c._preOrderAmount;
         }
       });
-      // Set pre-order amounts for cards inside locked shipments
+      // Set pre-order amounts for cards inside RECEIVED shipments: their receipt is already in On Hand, so the card shows the
+      // figure from before it. An order that is only Ordered / Entered is not in On Hand yet: its card starts from On Hand as it
+      // stands NOW (a bottle that arrived since the order was placed -- another order received late -- counts). The log's
+      // "before this order" figure stops at the order's own date and would leave that bottle out.
       if (preOrderMap) {
         board.querySelectorAll('.shipment.is-locked').forEach((shipEl) => {
+          if ((STATE.shipmentData[shipEl.dataset.id] || {}).stage !== 'received') return;
           const contrib = preOrderMap[shipEl.dataset.id];
           if (!contrib) return;
           shipEl.querySelectorAll('.ship-body > .card').forEach((cardEl) => {
