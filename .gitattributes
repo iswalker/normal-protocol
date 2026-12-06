@@ -1,0 +1,4 @@
+# The pre-commit hook is a shell script: it must keep LF endings even where core.autocrlf is on (a CRLF "#!/bin/sh" does not run).
+.githooks/* text eol=lf
+# fonts are binary: never touch their bytes
+*.woff2 binary
