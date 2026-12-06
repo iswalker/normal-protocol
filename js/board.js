@@ -697,7 +697,8 @@
     else list.appendChild(shipEl);
   }
 
-  function render() {
+  function render(skipRecalc) {
+    cardElIndex = null; // (every card element is new)
     board.innerHTML = structure.map(monthHTML).join('');
     board.querySelectorAll('.month-list').forEach(makeMonthSortable);
     board.querySelectorAll('.ship-body').forEach(makeShipSortable);
@@ -715,7 +716,7 @@
         })
         .forEach((el) => list.appendChild(el));
     });
-    recalcAll();
+    if (!skipRecalc) recalcAll(); // (init passes true: it recalculates once, after the recurring copies and the Inventory figures are in)
     observeSentinels();
   }
 
@@ -3352,11 +3353,29 @@
 
   // ── Recurring ghost card helpers ──────────────────────────────────────────
 
+  // The card element of an id. `board.querySelector('.card[data-id=...]')` scans every card on the board, and the boot-time loops over
+  // the recurring items (syncGhosts, cleanupAndPromote ...) asked for it thousands of times (~0.5 s on a 780-card board). The index is
+  // only a hint and is checked on every use: an element that left the board (a re-render, a delete) falls through to the scan, and an id
+  // the index has never seen (a card added since it was built) is found by the scan and remembered. Where a card sits is always read
+  // from the element itself, so a drag needs no invalidation.
+  let cardElIndex = null;
+  function cardElById(id) {
+    if (!cardElIndex) {
+      cardElIndex = new Map();
+      board.querySelectorAll('.card[data-id]').forEach((el) => { if (!cardElIndex.has(el.dataset.id)) cardElIndex.set(el.dataset.id, el); });
+    }
+    let el = cardElIndex.get(id);
+    if (el && el.isConnected && board.contains(el)) return el;
+    el = board.querySelector(`.card[data-id="${id}"]`);
+    if (el) cardElIndex.set(id, el); else cardElIndex.delete(id);
+    return el;
+  }
+
   // Find which month index and shipment a card lives in.
   // Uses DOM when rendered (accurate after drags), falls back to structure.
   function findCardLocation(cardId) {
     if (board.querySelector('.month')) {
-      const cardEl = board.querySelector(`.card[data-id="${cardId}"]`);
+      const cardEl = cardElById(cardId);
       if (cardEl) {
         const monthEl  = cardEl.closest('.month');
         const shipEl   = cardEl.closest('.shipment');
@@ -3425,7 +3444,7 @@
   // that touch several of cardHTML's derived attributes at once, where
   // patching each one by hand would be easy to get subtly wrong.
   function refreshCardDom(id) {
-    const oldEl = board.querySelector(`.card[data-id="${id}"]`);
+    const oldEl = cardElById(id);
     if (!oldEl) return;
     oldEl.replaceWith(el(cardHTML(id)));
   }
@@ -3462,7 +3481,7 @@
       if (!c) return;
       const isFamily = rootIds.has(id) || (c.ghostOf && rootIds.has(c.ghostOf));
       if (!isFamily) return;
-      const memberEl = board.querySelector(`.card[data-id="${id}"]`);
+      const memberEl = cardElById(id);
       const memberShipEl = memberEl?.closest('.shipment');
       if (!memberShipEl || renamedShipIds.has(memberShipEl.dataset.id)) return;
       renamedShipIds.add(memberShipEl.dataset.id);
@@ -3523,7 +3542,7 @@
       if (!c) return;
       const isFamily = rootIds.has(id) || (c.ghostOf && rootIds.has(c.ghostOf));
       if (!isFamily) return;
-      const memberEl = board.querySelector(`.card[data-id="${id}"]`);
+      const memberEl = cardElById(id);
       const memberShipEl = memberEl?.closest('.shipment');
       if (!memberShipEl || touchedShipIds.has(memberShipEl.dataset.id)) return;
       const memberMonthEl = memberShipEl.closest('.month');
@@ -3629,7 +3648,7 @@
     const set = ids instanceof Set ? ids : new Set(ids);
     if (!set.size) return;
     set.forEach(id => {
-      board.querySelector(`.card[data-id="${id}"]`)?.remove();
+      cardElById(id)?.remove();
       delete STATE.cardData[id];
     });
     for (const m of structure) {
@@ -3786,7 +3805,7 @@
   }
   // Puts a changed note back on a card that is already on screen.
   function showCardNotes(id) {
-    const cardEl = board.querySelector(`.card[data-id="${id}"]`);
+    const cardEl = cardElById(id);
     if (!cardEl) return;
     const nEl = cardEl.querySelector('.card-notes');
     const text = (STATE.cardData[id] || {}).notes || '';
@@ -4528,7 +4547,7 @@
       const g = STATE.cardData[id];
       if (!g || g.ghostOf !== sourceId || id === firstId) return;
       g.ghostOf = firstId;
-      const gEl = board.querySelector(`.card[data-id="${id}"]`);
+      const gEl = cardElById(id);
       if (gEl) gEl.dataset.ghostOf = firstId;
     });
     syncGhosts(firstId);
@@ -4567,7 +4586,7 @@
         const g = STATE.cardData[otherId];
         if (!g || g.ghostOf !== rootId) return;
         g.ghostOf = id;
-        const gEl = board.querySelector(`.card[data-id="${otherId}"]`);
+        const gEl = cardElById(otherId);
         if (gEl) gEl.dataset.ghostOf = id;
       });
       syncGhosts(id);
@@ -4607,7 +4626,7 @@
     // board -- looking it up here searched the WHOLE board once per card,
     // which made every save quadratic in board size: ~half of a save's time
     // on a board of a few hundred cards.)
-    if (!cardEl) cardEl = board.querySelector(`.card[data-id="${id}"]`);
+    if (!cardEl) cardEl = cardElById(id);
     const domRecur = cardEl && cardEl.dataset.recur ? Number(cardEl.dataset.recur) : null;
     const domGhostOf = cardEl ? (cardEl.dataset.ghostOf || null) : null;
     const domAutoshipLink = cardEl && cardEl.dataset.autoshipLink ? cardEl.dataset.autoshipLink : null;
@@ -5829,7 +5848,7 @@
       const t0 = parseTargets(act.dataset.wtargets)[0] || {};
       const target = t0.kind === 'ship'
         ? board.querySelector(`.shipment[data-id="${t0.id}"]`)
-        : board.querySelector(`.card[data-id="${t0.id}"]`);
+        : cardElById(t0.id);
       if (!target) return;
       // Scroll to the ORDER holding the item (the item itself if it's loose) --
       // the same target the Preemptive preview's jump uses -- so the order's own
@@ -7986,6 +8005,29 @@
   document.addEventListener('click', closeCtxMenu);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCtxMenu(); });
 
+  // The items of every order in their automatic order BEFORE the first recalculation. recalcAllImpl sorts after it has worked the figures
+  // out (it needs each card's cost) and, when the sort moved anything, runs again so the run-out chain follows the new order -- on a
+  // freshly drawn board that is a whole extra pass over every card. A card's cost is just Price x Quantity (SB.calc), known without it.
+  function presortShipItems() {
+    if (SORT_MANUAL) return;
+    board.querySelectorAll('.ship-body > .card[data-id]').forEach((el) => {
+      const c = STATE.cardData[el.dataset.id];
+      el._cost = c && c.name !== '__divider__' ? (Number(c.price) || 0) * (Number(c.qty) || 0) : 0;
+    });
+    autoSortShipItems();
+  }
+
+  // The web fonts arrived after the board was drawn: only what measures text needs another look (the collapsed orders' name lists, the
+  // month strip's overflow) -- no figure changed, so no recalculation.
+  function refitAfterFonts() {
+    board.querySelectorAll('.shipment.is-collapsed').forEach((shipEl) => {
+      const box = shipEl.querySelector(':scope > .ship-head > .ship-names');
+      if (box) box._fitSig = null;
+      updateShipNames(shipEl);
+    });
+    updateMonthStrip();
+  }
+
   // ── public API (lazy init from the tab switcher) ──
   let booted = false;
   window.SupplementBoard = {
@@ -7995,11 +8037,19 @@
       // Independent fetches (board data vs. pinned-merchant chips) -- run
       // them in parallel rather than making the pinned chips wait behind
       // the (much larger) board load.
+      // The Inventory figures (on hand, dose ...) are asked for at the same time: their requests are already in flight from the
+      // page's <head>, so by the time the board is drawn they have normally arrived and go in with it (one recalculation, not one
+      // per arrival). If they are late the board is shown without them and they follow.
+      const IW = window.InventoryWriter;
+      const invBoot = IW && IW.loadForBoard ? IW.loadForBoard() : null;
+      const bootT = { start: performance.now() };
       await Promise.all([load(), loadPinnedMerchants()]);
+      bootT.ordersLoaded = performance.now();
       if (loadFailed) return; // leave the "could not load" message on screen
       // Promote any ghosts whose source is already in an ordered shipment (from DB reload)
       cleanupAndPromote();
-      render();
+      render(true);
+      bootT.rendered = performance.now();
       // Backfill every recurring series into any newly-visible months (e.g.
       // after extending the rolling window) -- syncGhosts is otherwise only
       // re-run when a card's "ev N mo" value is edited, so a plain page load
@@ -8017,18 +8067,33 @@
         const c = STATE.cardData[id];
         if (c && !c.ghostOf && c.recur) { syncGhosts(id, true); anyGhostChanges = true; }
       });
-      if (anyGhostChanges) recalcAll();
+      // Inventory figures, when they are here (after the ghosts: the purge of stray projections needs them in place)
+      let invApplied = false;
+      if (invBoot) {
+        const m = await Promise.race([invBoot, new Promise((r) => setTimeout(r, 500, undefined))]);
+        if (m) { IW.applyBoot(m, true); invApplied = true; }
+      }
+      bootT.inventory = performance.now();
+      presortShipItems(); // (so the recalculation below finds nothing to move and does not run a second time)
+      recalcAll(); // the one recalculation of the boot: recurring copies + Inventory
+      bootT.recalculated = performance.now();
       const asof = document.getElementById('board-asof');
       if (asof) asof.textContent = SB.fmtDate(SB.today());
 
-      if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(recalcAll);
+      // Fonts arriving change text widths, not figures: refit what measures text instead of recalculating everything
+      if (document.fonts && document.fonts.ready && document.fonts.status !== 'loaded') {
+        document.fonts.ready.then(refitAfterFonts);
       }
       // keep the live countdown honest across midnight
       setInterval(recalcAll, 60 * 60 * 1000);
       // notify other modules (e.g. YNAB) that the board is ready
       document.dispatchEvent(new CustomEvent('boardReady'));
       if (droppedEmptyOnLoad) { droppedEmptyOnLoad = false; persistSoon(); } // (removes the empty orders still in the database)
+      // late Inventory figures (the board was drawn without them): they follow, with their own recalculation
+      if (invBoot && !invApplied) invBoot.then((m) => { if (m) IW.applyBoot(m, false); });
+      bootT.ready = performance.now();
+      window.__bootTimes = { ordersLoadedMs: Math.round(bootT.ordersLoaded - bootT.start), renderedMs: Math.round(bootT.rendered - bootT.start), inventoryMs: Math.round(bootT.inventory - bootT.start), recalculatedMs: Math.round(bootT.recalculated - bootT.start), readyMs: Math.round(bootT.ready - bootT.start), inventoryWithBoard: invApplied, sinceNavigationMs: Math.round(bootT.ready) };
+      console.info('[board] ready ' + window.__bootTimes.sinceNavigationMs + ' ms after navigation start (init: orders ' + window.__bootTimes.ordersLoadedMs + ', drawn ' + window.__bootTimes.renderedMs + ', inventory ' + window.__bootTimes.inventoryMs + ', recalculated ' + window.__bootTimes.recalculatedMs + ' ms)');
     },
     // Swaps the run-out metrics of every card of an item for a spinner while its numbers are stale (a dose or
     // bottle-size edit in Inventory reaches the board when Inventory closes). name = null clears all of them.
@@ -8134,7 +8199,7 @@
     // invMap: { "<name lowercased>": { amount, bottleSize, dose, loggedOn(ISO) } }
     // These are exactly calc()'s inputs, so the board's native run-out math runs.
     // Not persisted — Orders stays staging-only.
-    applyInventory(invMap, preOrderMap) {
+    applyInventory(invMap, preOrderMap, skipRecalc) {
       if (!STATE || !STATE.cardData) return 0;
       INV_MAP = invMap; // keep for the add-item picker
       purgeStrayProjections(invMap);
@@ -8155,7 +8220,7 @@
         // so only a real card's own DOM needs updating here.
         if (inv && c.untracked) {
           c.untracked = false;
-          const cardEl = board.querySelector(`.card[data-id="${id}"]`);
+          const cardEl = cardElById(id);
           if (cardEl && !cardEl.classList.contains('card--ghost')) {
             cardEl.classList.remove('card--untracked');
             const nameEl = cardEl.querySelector('.card-name');
@@ -8200,7 +8265,7 @@
           });
         });
       }
-      recalcAll();
+      if (!skipRecalc) recalcAll(); // (the boot passes true: it recalculates once itself)
       return matched;
     },
     // Follows an Inventory item rename onto every board card currently showing
@@ -8238,7 +8303,7 @@
       const c = STATE.cardData[id];
       if (!c) return false;
       const prevDate = c.autoshipNextDate || '';
-      const cardEl0 = board.querySelector(`.card[data-id="${id}"]`);
+      const cardEl0 = cardElById(id);
       const orderDate = !c.ghostOf && (link || nextDate || every >= 1) ? shipAutoshipDateOf(cardEl0) : '';
       if (orderDate) nextDate = orderDate; // (the order's date is the item's)
       c.autoshipLink = link;
@@ -8249,7 +8314,7 @@
       // the Autoship modal's checkbox.
       if (approved !== undefined || !nextDate) c.autoshipApproved = approved && nextDate ? nextDate : '';
       // Keep the DOM stamp in lockstep -- see pushItem's dom-first read.
-      const cardEl = board.querySelector(`.card[data-id="${id}"]`);
+      const cardEl = cardElById(id);
       if (cardEl) { cardEl.dataset.autoshipLink = link || ''; cardEl.dataset.autoshipNext = nextDate || ''; }
       moveCardToAutoshipMonth(cardEl, prevDate, nextDate);
       recalcAll();

@@ -265,7 +265,8 @@
   // window._INV_LOG_ROWS: the session cache the Inventory popover paints
   // from. _INV_CACHE_OK says that cache holds a real read; a failed read
   // leaves it false so opening Inventory knows to try again.
-  async function fetchLogAndApply(logP) {
+  // Reads the log into the session cache and works out what applyInventory takes: { invMap, preOrderMap }.
+  async function loadLog(logP) {
     window._INV_LOADING = true;
     let invLogRows = await (logP || getJson('/api/inventory'));
     if (!Array.isArray(invLogRows) && logP) invLogRows = await getJson('/api/inventory'); // the prefetch failed -- one retry
@@ -276,11 +277,13 @@
     window._INV_LOADING = false;
     const amountsMap  = computeOnHand(invLogRows);
     const preOrderMap = buildPreOrderMapFromLog(invLogRows);
-    if (window.SupplementBoard?.applyInventory) {
-      window.SupplementBoard.applyInventory(mergeItemAndAmounts(window._INV_ITEM_MAP || {}, amountsMap), preOrderMap);
-    }
+    return { invMap: mergeItemAndAmounts(window._INV_ITEM_MAP || {}, amountsMap), preOrderMap };
+  }
+  function applyLoaded(m, skipRecalc) {
+    if (window.SupplementBoard?.applyInventory) window.SupplementBoard.applyInventory(m.invMap, m.preOrderMap, skipRecalc);
     document.dispatchEvent(new CustomEvent('inventoryDataReady'));
   }
+  async function fetchLogAndApply(logP) { applyLoaded(await loadLog(logP), false); }
 
   async function writeBarcodeToTurso(key, barcode) {
     const item = (window._INV_ITEM_MAP || {})[key];
@@ -331,7 +334,7 @@
   // one after the other. `usePrefetch` (the first call, on board ready) takes
   // the requests the page already started in <head> instead of making new
   // ones; every later call is a genuine refresh.
-  async function run(usePrefetch) {
+  async function loadAll(usePrefetch) {
     window._INV_LOADING = true;
     window._INV_DIRTY = false;
     const pre = usePrefetch ? window.__invPrefetch : null;
@@ -344,11 +347,18 @@
     try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) { window._INV_PRICE_RECORDS = prices; window._INV_PRICES_LOADED = true; } } catch {}
     try { const stacks = await ((pre && pre.stacks) || getJson('/api/payment-stacks')); if (Array.isArray(stacks)) window._INV_STACKS = stacks; } catch {}
     try { window._INV_APPLY_RECORD_BS?.(); } catch {} // (an item with a price record in use takes its Bottle Size from it)
-    await fetchLogAndApply(logP);
+    return loadLog(logP);
   }
+  async function run(usePrefetch) { applyLoaded(await loadAll(usePrefetch), false); }
 
-  // auto-load Items + log on board load (already in flight since page start)
-  document.addEventListener('boardReady', () => { run(true).catch(() => {}); });
+  // The board's own init asks for the first load itself (SupplementBoard.init), so the figures go in together with the first
+  // recalculation instead of arriving after the board is shown. null when it failed (the board then just goes without, as before).
+  let bootLoad = null;
+  function loadForBoard() { if (!bootLoad) bootLoad = loadAll(true).catch(() => null); return bootLoad; }
+  function applyBoot(m, skipRecalc) { applyLoaded(m, skipRecalc); }
+
+  // auto-load Items + log on board load (already in flight since page start) -- unless the board's init already took it over
+  document.addEventListener('boardReady', () => { if (!bootLoad) run(true).catch(() => {}); });
 
   // Push already-fetched log rows to the board without a second network call
   function syncBoard(invLogRows) {
@@ -682,5 +692,5 @@
   });
 
   // Exposed so the board's set-stage handler and Inventory tab can use these
-  window.InventoryWriter = { writeShipment, run, writeBarcodeToTurso, addItemToTurso, syncBoard, confirmReceive, openAutoshipModal };
+  window.InventoryWriter = { writeShipment, run, loadForBoard, applyBoot, writeBarcodeToTurso, addItemToTurso, syncBoard, confirmReceive, openAutoshipModal };
 })();
