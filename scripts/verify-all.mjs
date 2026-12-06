@@ -30,6 +30,7 @@ const SUITES = [
   { name: 'sync', node: ['--no-warnings'], script: 'verify-orders-sync.mjs' },
   { name: 'access', node: [], script: 'verify-access-middleware.mjs' },
   { name: 'amazon', node: [], script: 'verify-amazon-manifest.mjs' },
+  { name: 'assets', node: [], script: 'verify-assets.mjs' },
 ];
 
 const retry = !flag('--no-retry');

@@ -25,7 +25,7 @@ for (const line of (await readFile(join(ROOT, '.dev.vars'), 'utf8')).split(/\r?\
   const m = line.match(/^\s*([A-Z_]+)\s*=\s*"?([^"]*)"?\s*$/); if (m) env[m[1]] = m[2];
 }
 
-const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.ico':'image/x-icon','.png':'image/png' };
+const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.ico':'image/x-icon','.png':'image/png','.woff2':'font/woff2' };
 
 // route table: path -> { METHOD: handlerExport }
 const ROUTES = {

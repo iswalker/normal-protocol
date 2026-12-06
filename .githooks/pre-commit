@@ -1,0 +1,7 @@
+#!/bin/sh
+# Re-stamps the asset versions in index.html (content hashes of js/ css/ vendor/ files), so a changed file always reaches the browser as a NEW url.
+# See scripts/stamp-assets.mjs. Enable once per clone:  git config core.hooksPath .githooks
+PATH="/c/Program Files/nodejs:$PATH"
+cd "$(git rev-parse --show-toplevel)" || exit 1
+node scripts/stamp-assets.mjs > /dev/null || { echo "stamp-assets failed: commit aborted"; exit 1; }
+git add index.html

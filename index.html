@@ -47,13 +47,15 @@
   <link rel="apple-touch-icon" href="Logos/logo.png" />
   <link rel="icon" type="image/png" sizes="180x180" href="Logos/logo.png" />
   <meta name="apple-mobile-web-app-title" content="Normal Protocol" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/base.css">
+  <!-- IBM Plex is self-hosted (fonts/, declared in css/fonts.css): no third-party round trip in front of the scripts -->
+  <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-400-latin.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-500-latin.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-600-latin.woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css?v=e210072d11">
+  <link rel="stylesheet" href="css/base.css?v=f69d360556">
 
   <!-- ── Next Orders styles (compact layout, scoped to #tab-board) ── -->
-  <link rel="stylesheet" href="css/board.css">
+  <link rel="stylesheet" href="css/board.css?v=f312e46bbe">
 </head>
 <body>
 
@@ -220,21 +222,21 @@
  </section>
 </div>
 
-<script src="js/app-shell.js"></script>
+<script src="js/app-shell.js?v=d4d7188d3e"></script>
 
-<script src="vendor/Sortable.min.js"></script>
+<script src="vendor/Sortable.min.js?v=6d0a831fc1"></script>
 
 <!-- ── Next Orders: domain logic (ported verbatim from prototype/data.js) ── -->
-<script src="js/domain.js"></script>
+<script src="js/domain.js?v=86184e29ea"></script>
 
 <!-- ── Shared calendar popover (window.openDatePicker/closeDatePicker) --
      used by the Autoship modal's date field and the board's inline
      Autoship-date hover. Lives outside both modules (portal to <body>,
      same pattern as .inv-picker) since it's reached from both. ── -->
-<script src="js/calendar.js"></script>
+<script src="js/calendar.js?v=b18fee8f97"></script>
 
 <!-- ── Next Orders: render / nested drag-and-drop / inline edit / totals / persistence ── -->
-<script src="js/board.js"></script>
+<script src="js/board.js?v=9b22e59ea6"></script>
 
 <!-- ── YNAB: Personal Access Token + category-group sum for "Spent" ──
      The user pastes their YNAB PAT once; it's cached in localStorage.
@@ -243,12 +245,12 @@
      in the "Health" category group (milliunits ÷ 1000, negated since
      spending is stored as negative), and write it into the Spent input.
      The YNAB API is CORS-enabled so this runs entirely in the browser. -->
-<script src="js/ynab.js"></script>
+<script src="js/ynab.js?v=a73a9d7aae"></script>
 
 <!-- ── Inventory: Turso-backed item metadata + log ── -->
-<script src="js/inventory-data.js"></script>
+<script src="js/inventory-data.js?v=e6bb9d4c88"></script>
 
-<script src="js/inventory-ui.js"></script>
+<script src="js/inventory-ui.js?v=5748776a44"></script>
 
 </body>
 </html>

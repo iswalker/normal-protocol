@@ -73,8 +73,34 @@ const cookieToken = (request) => {
   return m ? m[1] : "";
 };
 
+// ── Browser caching of the app's own files ──
+// A returning visit should not fetch ~1 MB of script and style it already has -- but a deploy must always reach the user. Both hold because:
+//   * the page itself (/, /index.html) is "no-cache": the browser asks the server every time (a 304 when nothing changed);
+//   * index.html names every script / stylesheet with a CONTENT HASH (js/board.js?v=3fa9c01b2d, see scripts/stamp-assets.mjs): when a
+//     file changes its url changes, so the new page asks for a url the browser has never seen;
+//   * so a url that carries a version may be kept for a year ("immutable"). An UNversioned js/css/vendor url gets no such promise.
+//   * fonts/ are immutable by file name (a changed font gets a new name, see fonts/README.md).
+// "private": only the user's own browser may keep it, never a shared cache.
+const VERSIONED_DIRS = /^\/(js|css|vendor)\//;
+const FONT_DIR = /^\/fonts\//;
+export function cacheControlFor(url) {
+  const p = url.pathname;
+  if (FONT_DIR.test(p)) return "private, max-age=31536000, immutable";
+  if (VERSIONED_DIRS.test(p) && /^[0-9a-f]{6,}$/.test(url.searchParams.get("v") || "")) return "private, max-age=31536000, immutable";
+  if (p === "/" || p === "/index.html") return "no-cache";
+  return null;
+}
+function withCache(res, url) {
+  const cc = res && res.status === 200 ? cacheControlFor(url) : null;
+  if (!cc) return res;
+  const out = new Response(res.body, res); // (a copy: the headers of a fetched response are immutable)
+  out.headers.set("Cache-Control", cc);
+  return out;
+}
+
 export async function onRequest({ request, next }) {
-  const host = new URL(request.url).hostname;
+  const url = new URL(request.url);
+  const host = url.hostname;
   if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return next();
   const token = request.headers.get("Cf-Access-Jwt-Assertion") || cookieToken(request);
   try {
@@ -82,5 +108,5 @@ export async function onRequest({ request, next }) {
   } catch (e) {
     return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store" } });
   }
-  return next();
+  return withCache(await next(), url);
 }

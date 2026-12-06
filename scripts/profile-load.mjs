@@ -1,5 +1,7 @@
 // Board-load profiling: the real /api handlers on a fake Turso loaded from a snapshot (scripts/snapshot-live.mjs), the real page, Playwright timing.
-//   node scripts/profile-load.mjs <snap.json> [--runs 3] [--lat 60] [--cpu 2] [--gzip] [--fonts] [--profile] [--instr]
+//   node scripts/profile-load.mjs <snap.json> [--runs 3] [--lat 60] [--cpu 2] [--gzip] [--profile] [--instr]
+//   --warm    a REPEAT visit: the page is loaded once first (same browser context, so the HTTP cache is in play) and the second load is measured;
+//             responses carry an ETag and answer If-None-Match with 304, like Pages does;  --cache  adds the middleware's Cache-Control headers
 //   --lat N   adds N ms to every response    --cpu N   throttles the CPU Nx    --profile   top self / inclusive functions (CDP profiler)
 //   --instr   times recalcAllImpl / render / syncGhosts ... per call (wraps them in the served copy of board.js; the app is not touched)
 // Prints the resource waterfall, long tasks, and the MEDIAN of FCP / DOMContentLoaded / boardReady.
@@ -8,6 +10,8 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { cacheControlFor } from '../functions/_middleware.js';
 import { chromium } from 'playwright';
 import { startFakeTurso } from './fake-turso.mjs';
 import * as orders from '../functions/api/orders.js';
@@ -20,7 +24,7 @@ import * as boardSettings from '../functions/api/board-settings.js';
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (n) => process.argv.includes(n);
-const LAT = Number(arg('--lat', 0)), CPU = Number(arg('--cpu', 1)), RUNS = Number(arg('--runs', 3)), GZIP = flag('--gzip'), DB_LAT = Number(arg('--dblat', 0));
+const LAT = Number(arg('--lat', 0)), CPU = Number(arg('--cpu', 1)), RUNS = Number(arg('--runs', 3)), GZIP = flag('--gzip'), CACHE = flag('--cache'), WARM = flag('--warm'), DB_LAT = Number(arg('--dblat', 0));
 const ROOT = normalize(join(fileURLToPath(import.meta.url), '..', '..'));
 
 const snap = JSON.parse(await readFile(process.argv[2], 'utf8'));
@@ -40,7 +44,7 @@ const ROUTES = {
   '/api/price-records': { GET: priceRecords.onRequestGet }, '/api/payment-stacks': { GET: paymentStacks.onRequestGet }, '/api/meta': { GET: meta.onRequestGet },
   '/api/board-settings': { GET: boardSettings.onRequestGet },
 };
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const INSTR = flag('--instr');
 const LOGJS = "(window.__calls=window.__calls||[]).push([NAME, Math.round(performance.now()), +(performance.now()-__t0).toFixed(0)])";
@@ -70,6 +74,8 @@ const server = createServer(async (req, res) => {
       const file = normalize(join(ROOT, p)); body = await readFile(file); if (INSTR && p === '/js/board.js') body = Buffer.from(instrument(body.toString('utf8'))); type = TYPES[extname(file)] || 'application/octet-stream';
     }
     const h = { 'content-type': type, 'cache-control': 'public, max-age=0, must-revalidate' };
+    if (CACHE && !route) { const cc = cacheControlFor(new URL(req.url, 'http://localhost')); if (cc) h['cache-control'] = cc; }
+    if (!route) { const etag = '"' + createHash('sha1').update(body).digest('hex').slice(0, 16) + '"'; h.etag = etag; if (req.headers['if-none-match'] === etag) { res.writeHead(304, h); res.end(); return; } }
     if (GZIP && /json|javascript|css|html|svg/.test(type)) { body = gzipSync(body); h['content-encoding'] = 'gzip'; }
     res.writeHead(status, h); res.end(body);
   } catch (e) { if (!res.headersSent) { res.writeHead(e.code === 'ENOENT' ? 404 : 500); res.end(String(e.message)); } }
@@ -83,7 +89,6 @@ for (let i = 0; i < RUNS; i++) {
   apiLog.length = 0;
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 } });
   const page = await ctx.newPage();
-  if (!flag('--fonts')) await page.route(/googleapis|gstatic/, (r) => r.abort());
   page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 200)); });
   page.on('pageerror', (e) => console.log('PAGEERROR', String(e.message).slice(0, 200)));
   const cdp = await ctx.newCDPSession(page);
@@ -95,6 +100,7 @@ for (let i = 0; i < RUNS; i++) {
     document.addEventListener('boardReady', () => { window.__t.boardReady = performance.now(); });
     new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.name === 'first-contentful-paint') window.__t.fcp = e.startTime; }).observe({ type: 'paint', buffered: true });
   });
+  if (WARM) { await page.goto(base + '/', { waitUntil: 'commit' }); await page.waitForFunction(() => window.__t && window.__t.boardReady, null, { timeout: 60000, polling: 20 }); await page.waitForFunction(() => window._INV_LOADING === false, null, { timeout: 60000, polling: 20 }).catch(() => {}); await page.waitForTimeout(400); }
   const t0 = performance.now();
   await page.goto(base + '/', { waitUntil: 'commit' });
   await page.waitForFunction(() => window.__t && window.__t.boardReady, null, { timeout: 60000, polling: 20 });

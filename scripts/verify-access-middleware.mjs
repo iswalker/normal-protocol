@@ -92,6 +92,24 @@ check('static files are gated the same way', r.status === 401 && !r.reached);
 r = await call('http://localhost:8788/api/orders');
 check('localhost is let through (local dev)', r.reached);
 // fail closed when the keys can't be fetched at all
+// ── caching of the app's own files (see the comment above cacheControlFor in the middleware) ──
+{
+  const H = { 'Cf-Access-Jwt-Assertion': sign(A, good) };
+  const cc = async (path, status = 200) => {
+    const res = await onRequest({ request: new Request('https://normal-protocol.pages.dev' + path, { headers: H }), next: async () => new Response(status === 200 ? 'body' : 'x', { status, headers: { 'Cache-Control': 'public, max-age=0, must-revalidate', ETag: '"abc"' } }) });
+    return { cc: res.headers.get('Cache-Control'), etag: res.headers.get('ETag'), body: await res.text(), status: res.status };
+  };
+  let x = await cc('/js/board.js?v=3fa9c01b2d');
+  check('a versioned script is kept for a year (immutable, private)', x.cc === 'private, max-age=31536000, immutable' && x.body === 'body' && x.etag === '"abc"', JSON.stringify(x));
+  check('...so are a versioned stylesheet and vendor file', (await cc('/css/board.css?v=0123456789')).cc === x.cc && (await cc('/vendor/Sortable.min.js?v=abcdef0123')).cc === x.cc);
+  check('...and fonts, by file name', (await cc('/fonts/plex-sans-latin.woff2')).cc === x.cc);
+  check('an UNversioned script / stylesheet gets no long-lived promise (the origin\'s own header stays: revalidate)', (await cc('/js/board.js')).cc === 'public, max-age=0, must-revalidate' && (await cc('/css/base.css')).cc === 'public, max-age=0, must-revalidate');
+  check('a junk or empty version is not a version', (await cc('/js/board.js?v=')).cc === 'public, max-age=0, must-revalidate' && (await cc('/js/board.js?v=zzz')).cc === 'public, max-age=0, must-revalidate' && (await cc('/js/board.js?x=3fa9c01b2d')).cc === 'public, max-age=0, must-revalidate');
+  check('the page itself is never served from the browser cache without asking (no-cache)', (await cc('/')).cc === 'no-cache' && (await cc('/index.html')).cc === 'no-cache');
+  check('the API and everything else are left as they are', (await cc('/api/orders')).cc === 'public, max-age=0, must-revalidate' && (await cc('/Logos/logo.png')).cc === 'public, max-age=0, must-revalidate');
+  check('an error response is never marked cacheable', (await cc('/js/board.js?v=3fa9c01b2d', 404)).cc === 'public, max-age=0, must-revalidate');
+}
+
 globalThis.fetch = async () => { throw new Error('network down'); };
 published = [];
 { // new module instance = empty cache
