@@ -110,9 +110,15 @@
     });
     document.getElementById('settings-btn')?.addEventListener('click', () => setTimeout(() => sizeBoardNotes(ta), 0)); // (it can only be measured once the panel is showing)
   })();
+  // The reads index.html started in <head>: handed over once (a later reload asks the server again)
+  function takePrefetch(key) {
+    const pf = window.__boardPrefetch; const p = pf && pf[key];
+    if (pf) pf[key] = null;
+    return p || null;
+  }
   async function loadPinnedMerchants() {
     try {
-      const res = await fetch('/api/board-settings');
+      const res = await (takePrefetch('settings') || fetch('/api/board-settings'));
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       pinnedMerchants = Array.isArray(data.pinnedMerchants) ? data.pinnedMerchants.filter((s) => typeof s === 'string') : [];
@@ -221,7 +227,7 @@
   async function load() {
     loadFailed = false;
     try {
-      const res = await fetch('/api/orders');
+      const res = await (takePrefetch('orders') || fetch('/api/orders'));
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       fromApi(data);
@@ -8093,7 +8099,15 @@
       if (invBoot && !invApplied) invBoot.then((m) => { if (m) IW.applyBoot(m, false); });
       bootT.ready = performance.now();
       window.__bootTimes = { ordersLoadedMs: Math.round(bootT.ordersLoaded - bootT.start), renderedMs: Math.round(bootT.rendered - bootT.start), inventoryMs: Math.round(bootT.inventory - bootT.start), recalculatedMs: Math.round(bootT.recalculated - bootT.start), readyMs: Math.round(bootT.ready - bootT.start), inventoryWithBoard: invApplied, sinceNavigationMs: Math.round(bootT.ready) };
-      console.info('[board] ready ' + window.__bootTimes.sinceNavigationMs + ' ms after navigation start (init: orders ' + window.__bootTimes.ordersLoadedMs + ', drawn ' + window.__bootTimes.renderedMs + ', inventory ' + window.__bootTimes.inventoryMs + ', recalculated ' + window.__bootTimes.recalculatedMs + ' ms)');
+      // where the time went on the network (Resource / Navigation Timing): read it in the console on the live site
+      try {
+        const nav = performance.getEntriesByType('navigation')[0];
+        const rt = (re) => performance.getEntriesByType('resource').find((e) => re.test(e.name));
+        const o = rt(/\/api\/orders(\?|$)/);
+        window.__bootTimes.page = nav ? { htmlFirstByteMs: Math.round(nav.responseStart), scriptsDoneMs: Math.round(nav.domContentLoadedEventEnd) } : null;
+        window.__bootTimes.ordersRequest = o ? { startedMs: Math.round(o.startTime), firstByteAfterMs: Math.round(o.responseStart - o.startTime), doneMs: Math.round(o.responseEnd), kb: Math.round((o.encodedBodySize || 0) / 1024) } : null;
+      } catch {}
+      console.info('[board] ready ' + window.__bootTimes.sinceNavigationMs + ' ms after navigation start (init: orders ' + window.__bootTimes.ordersLoadedMs + ', drawn ' + window.__bootTimes.renderedMs + ', inventory ' + window.__bootTimes.inventoryMs + ', recalculated ' + window.__bootTimes.recalculatedMs + ' ms); html first byte ' + (window.__bootTimes.page ? window.__bootTimes.page.htmlFirstByteMs : '?') + ' ms, scripts done ' + (window.__bootTimes.page ? window.__bootTimes.page.scriptsDoneMs : '?') + ' ms, /api/orders ' + (window.__bootTimes.ordersRequest ? 'started ' + window.__bootTimes.ordersRequest.startedMs + ', first byte +' + window.__bootTimes.ordersRequest.firstByteAfterMs + ', done ' + window.__bootTimes.ordersRequest.doneMs + ' ms, ' + window.__bootTimes.ordersRequest.kb + ' KB' : '?') + ' -- window.__bootTimes has the figures');
     },
     // Swaps the run-out metrics of every card of an item for a spinner while its numbers are stale (a dose or
     // bottle-size edit in Inventory reaches the board when Inventory closes). name = null clears all of them.

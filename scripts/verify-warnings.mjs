@@ -220,6 +220,7 @@ const SEG_SECONDS = {
   'clicking-a-month-s-title': 6,
   'settings-clear-empty-orders-on': 9,
   'two-cards-of-one-supplement': 1,
+  'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
   'black-friday-prime-day-spent': 4,
   'black-friday-orders-cover-december': 1,
@@ -2215,6 +2216,47 @@ try {
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
+  }
+
+  // ── Boot: the board's reads start in <head> and are used once; the Inventory figures go in with the first recalculation (or follow, when late) ──
+  if (mine('the-board-boots-in-one-pass')) {
+    const bootBody = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [{ order_id: 'o_b', month: M0.month, year: M0.year, merchant: 'Beta Co', position: 1, status: 'Staged', notes: null }],
+      items: [card('oi_b', 'o_b', M0, 1, 1, 'Betaglu', { price_per_bottle: 26, order_qty_bottles: 2, include_in_total: 1 })],
+    };
+    const bootRun = async (inventoryDelayMs) => {
+      const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+      const rp = await rc.newPage();
+      const errs = [], seen = { orders: 0, settings: 0, invEvents: 0 };
+      rp.on('pageerror', (e) => errs.push(String(e)));
+      await rp.addInitScript(() => {
+        window.__atReady = null; window.__invEvents = 0;
+        document.addEventListener('boardReady', () => { const p = document.querySelector('.card[data-id="oi_b"] .proj'); window.__atReady = p ? p.textContent.trim() : '(no card)'; });
+        document.addEventListener('inventoryDataReady', () => { window.__invEvents++; });
+      });
+      await rp.route('**/api/orders', (r) => { if (r.request().method() === 'GET') seen.orders++; return r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bootBody) }) : r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+      await rp.route('**/api/board-settings', (r) => { if (r.request().method() === 'GET') seen.settings++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ pinnedMerchants: [], dismissedWarnings: [], merchantShorthand: [], notes: '', ynabCategories: { bf: '', pd: '' } }) }); });
+      await rp.route('**/api/inventory-items', async (r) => { if (inventoryDelayMs) await new Promise((x) => setTimeout(x, inventoryDelayMs)); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 41, name: 'Betaglu', bottle_size: 36, daily_dose: 1 }]) }); });
+      await rp.route((u) => new URL(u).pathname === '/api/inventory', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: r.request().method() === 'GET' ? JSON.stringify([{ id: 41, item: 'Betaglu', type: 'Reset', amount: 36, logged_on: iso(now), order_id: null }]) : '{"ok":true}' }));
+      await rp.goto(base, { waitUntil: 'load' });
+      await rp.waitForSelector('.card[data-id="oi_b"]', { timeout: 15000 });
+      await rp.waitForFunction(() => window.__bootTimes && window._INV_LOADING === false, null, { timeout: 15000 });
+      await rp.waitForFunction(() => window.__invEvents >= 1, null, { timeout: 15000 });
+      await rp.waitForSelector('.card[data-id="oi_b"] .proj:not(:empty)', { timeout: 15000 });
+      await rp.waitForTimeout(300);
+      const out = await rp.evaluate(() => ({ atReady: window.__atReady, now: document.querySelector('.card[data-id="oi_b"] .proj').textContent.trim(), times: window.__bootTimes, invEvents: window.__invEvents }));
+      await rc.close();
+      return { ...out, seen, errs };
+    };
+    const quick = await bootRun(0);
+    check('Boot: /api/orders and /api/board-settings are each read once (the <head> prefetch is the board\'s read, not an extra one)', quick.seen.orders === 1 && quick.seen.settings === 1, JSON.stringify(quick.seen));
+    check('Boot: Inventory figures that are in time go in with the first drawing (run-out already shown when the board is ready)', quick.times.inventoryWithBoard === true && quick.atReady && quick.atReady !== '(no card)' && /\d/.test(quick.atReady), JSON.stringify([quick.atReady, quick.times]));
+    check('Boot: ...announced once (inventoryDataReady), and the board reports how long it took', quick.invEvents === 1 && quick.times.readyMs >= 0 && quick.times.ordersLoadedMs >= 0, JSON.stringify([quick.invEvents, quick.times]));
+    const late = await bootRun(1300); // slower than the board waits for them
+    check('Boot: Inventory that is late does not hold the board up: it is drawn without, and the figures follow', late.times.inventoryWithBoard === false && (!late.atReady || !/\d/.test(late.atReady) || late.atReady === '(no card)' || late.atReady === '') && /\d/.test(late.now), JSON.stringify([late.atReady, late.now, late.times]));
+    check('Boot: ...once only (no second load of the Inventory)', late.invEvents === 1, String(late.invEvents));
+    check('Boot: no page errors', quick.errs.length === 0 && late.errs.length === 0, JSON.stringify([quick.errs, late.errs]));
   }
 
   // ── "Punt" on one recurring item: its series moves on to the next occurrence, Inventory is untouched ──

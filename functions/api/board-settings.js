@@ -112,8 +112,11 @@ function parseShorthand(cell) {
 
 export async function onRequestGet({ env }) {
   try {
-    await ensureSchema(env);
-    const results = await pipeline(env, [exec("SELECT pinned_merchants, dismissed_warnings, merchant_shorthand, notes, ynab_categories FROM board_settings WHERE id = 1")]);
+    // Read first, repair only if the read fails: the schema work (a string of ALTER TABLEs, one round trip each) used to run before the first
+  // read of every cold isolate, and the read itself already names every column it needs -- if it works, the schema is current.
+    const read = () => pipeline(env, [exec("SELECT pinned_merchants, dismissed_warnings, merchant_shorthand, notes, ynab_categories FROM board_settings WHERE id = 1")]);
+    let results;
+    try { results = await read(); } catch { await ensureSchema(env); results = await read(); }
     const row = results[0].response.result.rows[0] || [];
     const notes = row[3] && row[3].type !== "null" ? String(row[3].value) : "";
     let ynabCategories = { bf: "", pd: "" };

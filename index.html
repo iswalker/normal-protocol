@@ -28,6 +28,11 @@
       const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       window._INV_LOADING = true; // cleared once the first load has been applied
       window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory'), prices: getJson('/api/price-records'), stacks: getJson('/api/payment-stacks') };
+      // The board's own two reads start now as well (board.js takes them once, when it initialises). They used to start only after
+      // board.js (the biggest script) had been downloaded, parsed and run, so the server round trip sat behind all of that.
+      // Plain fetch promises: board.js treats a failure exactly as it treats one of its own fetches.
+      const early = (url) => { const p = fetch(url); p.catch(() => {}); return p; };
+      window.__boardPrefetch = { orders: early('/api/orders'), settings: early('/api/board-settings') };
     })();
   </script>
   <!-- Favicon, top-left logo (see .brand img below), apple-touch-icon, and

@@ -175,6 +175,26 @@ check('a PUT that fails part-way changes nothing', pr.status === 502 && q('SELEC
   check('YNAB categories: leave the notes and pins alone', (await bsGet()).notes.length === 20000 && (await bsGet()).pinnedMerchants.includes('Amazon'));
 }
 
+// ── a cold isolate READS FIRST: on a schema that is already current a GET issues no ALTER / CREATE (each cost a round trip, ~18 of them
+// ahead of the first read of /api/orders) -- and on a missing / old schema it still repairs it and answers ──
+{
+  const get = async (file, qs = '') => {
+    const m = await import('../functions/api/' + file + '?cold=' + Math.random()); // (a fresh module: its "schema ensured" flag starts false, as on a cold isolate)
+    const from = t.log.length;
+    const r = await m.onRequestGet({ env, request: { url: 'http://x/api' + qs } });
+    return { status: r.status, sql: t.log.slice(from) };
+  };
+  // (inventory_items is made by a separate script, not by its endpoint; it starts out in its OLD shape, without the later columns)
+  t.db.exec('CREATE TABLE inventory_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, bottle_size REAL, daily_dose REAL, annual_sale TEXT, off_cycle_sale TEXT, anyday TEXT, barcode TEXT, sort_order INTEGER)');
+  for (const file of ['orders.js', 'board-settings.js', 'inventory-items.js', 'price-records.js', 'payment-stacks.js']) {
+    const first = await get(file); // (tables / columns may be missing: this one repairs them)
+    const second = await get(file); // the schema is current now, and this module has not "ensured" anything yet
+    const schemaWork = second.sql.filter((s) => /^\s*(ALTER|CREATE|DROP)/i.test(s));
+    check('cold read of ' + file + ': answers on the first call (' + first.status + ')', first.status === 200, first.status);
+    check('...and once the schema is current, a cold read runs no ALTER / CREATE (' + second.sql.length + ' statement' + (second.sql.length === 1 ? '' : 's') + ')', second.status === 200 && schemaWork.length === 0, JSON.stringify(schemaWork.slice(0, 3)));
+  }
+}
+
 await t.close();
 let fail = 0;
 console.log('\n/api/orders PATCH (fake Turso)\n' + '-'.repeat(40));

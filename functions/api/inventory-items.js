@@ -65,11 +65,14 @@ const UPSERT = `
     anyday=excluded.anyday, barcode=excluded.barcode, sort_order=excluded.sort_order`;
 
 export async function onRequestGet({ env }) {
-  await ensureCols(env);
-  const r = await pipeline(env, [
+  // Read first, repair only if the read fails: the schema work (a string of ALTER TABLEs, one round trip each) used to run before the first
+  // read of every cold isolate, and the read itself already names every column it needs -- if it works, the schema is current.
+  const read = () => pipeline(env, [
     { type: 'execute', stmt: { sql: SEL + ' ORDER BY sort_order, name COLLATE NOCASE' } },
     { type: 'close' },
   ]);
+  let r;
+  try { r = await read(); } catch { await ensureCols(env); r = await read(); }
   return Response.json(r.results[0].response.result.rows.map(toItem));
 }
 

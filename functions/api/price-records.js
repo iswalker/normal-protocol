@@ -95,12 +95,15 @@ function toRecord(row) {
 
 export async function onRequestGet({ env, request }) {
   try {
-    await ensurePriceTable(env);
+    // Read first, repair only if the read fails: the schema work (a string of ALTER TABLEs, one round trip each) used to run before the first
+  // read of every cold isolate, and the read itself already names every column it needs -- if it works, the schema is current.
     const itemId = new URL(request.url).searchParams.get('item_id');
     const stmt = itemId
       ? { sql: SEL + ' WHERE item_id = ? ORDER BY sort_order, id', args: [I(itemId)] }
       : { sql: SEL + ' ORDER BY item_id, sort_order, id' };
-    const r = await pipeline(env, [{ type: 'execute', stmt }, { type: 'close' }]);
+    const read = () => pipeline(env, [{ type: 'execute', stmt }, { type: 'close' }]);
+    let r;
+    try { r = await read(); } catch { await ensurePriceTable(env); r = await read(); }
     return Response.json(r.results[0].response.result.rows.map(toRecord), { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return Response.json({ error: String(e && e.message || e) }, { status: 502 });

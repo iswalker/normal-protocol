@@ -170,9 +170,10 @@ export async function pruneExclusions(env, st) {
 
 export async function onRequestGet({ env, request }) {
   try {
-    await ensureStackTables(env);
+    // Read first, repair only if the read fails: the schema work (a string of ALTER TABLEs, one round trip each) used to run before the first
+  // read of every cold isolate, and the read itself already names every column it needs -- if it works, the schema is current.
     const merchant = new URL(request.url).searchParams.get('merchant');
-    const r = await pipeline(env, [
+    const read = () => pipeline(env, [
       { type: 'execute', stmt: merchant != null
         ? { sql: 'SELECT id,merchant,sort_order,month FROM payment_stacks WHERE lower(merchant) = lower(?) ORDER BY sort_order, id', args: [T(merchant)] }
         : { sql: 'SELECT id,merchant,sort_order,month FROM payment_stacks ORDER BY merchant COLLATE NOCASE, sort_order, id' } },
@@ -180,6 +181,8 @@ export async function onRequestGet({ env, request }) {
       ...EXCL_STMTS,
       { type: 'close' },
     ]);
+    let r;
+    try { r = await read(); } catch { await ensureStackTables(env); r = await read(); }
     const eff = resolveExclusions(buildExclusionState(r.results[2].response.result.rows, r.results[3].response.result.rows, r.results[4].response.result.rows));
     const layers = r.results[1].response.result.rows.map(toLayer).map((l) => ({ ...l, excluded_brands: eff.get(l.id) || l.excluded_brands }));
     const stacks = r.results[0].response.result.rows.map((row) => {

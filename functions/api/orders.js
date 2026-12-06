@@ -151,8 +151,9 @@ async function fixMonthsKey(env) {
 
 export async function onRequestGet({ env }) {
   try {
-    await ensureSchema(env);
-    const results = await pipeline(env, [
+    // Read first, repair only if the read fails: the schema work (a string of ALTER TABLEs, one round trip each) used to run before the first
+  // read of every cold isolate, and the read itself already names every column it needs -- if it works, the schema is current.
+    const read = () => pipeline(env, [
       exec("SELECT month, year, position, notes FROM order_months ORDER BY position"),
       exec("SELECT order_id, month, year, merchant, position, status, notes, autoship_link, autoship_next_date, autoship_approved, autoship_every, preemptive, ynab_txn_id, ynab_txn FROM orders ORDER BY position"),
       exec(
@@ -162,6 +163,8 @@ export async function onRequestGet({ env }) {
          FROM order_items ORDER BY block_position, item_position`
       ),
     ]);
+    let results;
+    try { results = await read(); } catch { await ensureSchema(env); results = await read(); }
     const months = rowsFrom(results[0]).map((m) => ({
       month: m.month, year: num(m.year), position: num(m.position), notes: m.notes || "",
     }));
