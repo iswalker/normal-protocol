@@ -20,6 +20,7 @@ import * as priceRecords from '../functions/api/price-records.js';
 import * as inventoryItems from '../functions/api/inventory-items.js';
 import * as paymentStacks from '../functions/api/payment-stacks.js';
 import * as stackLayers from '../functions/api/stack-layers.js';
+import * as merchants from '../functions/api/merchants.js';
 import * as meta from '../functions/api/meta.js';
 
 const ROOT = normalize(join(fileURLToPath(import.meta.url), '..', '..'));
@@ -172,9 +173,36 @@ const call = async (mod, method, qs, body) => {
   turso.db.exec('DELETE FROM inventory_items');
 }
 
+// ── the Merchants API ──
+{
+  await call(inventoryItems, 'Post', '', { name: 'Merch Probe', bottle_size: 10, daily_dose: 1 });
+  const om = (await call(inventoryItems, 'Get')).body.find((i) => i.name === 'Merch Probe');
+  check('GET /api/merchants starts empty (and creates the table)', (await call(merchants, 'Get')).body.length === 0);
+  await call(priceRecords, 'Post', '', { item_id: om.id, merchant: 'iHerb', price: 5 });
+  await call(priceRecords, 'Post', '', { item_id: om.id, merchant: 'IHERB ', price: 6 });
+  await call(paymentStacks, 'Post', '', { merchant: 'Vitacost', layers: [] });
+  let ms = (await call(merchants, 'Get')).body;
+  check('The list fills itself from the merchants on Price Records and Payment Stacks (a name once, case and spaces ignored), A-Z', ms.map((m) => m.name).join('|') === 'iHerb|Vitacost', JSON.stringify(ms));
+  const ih = ms.find((m) => m.name === 'iHerb'), vc = ms.find((m) => m.name === 'Vitacost');
+  check('...with how many records / stacks use each name, and a blank Lead Time and Notes', ih.records === 2 && ih.stacks === 0 && vc.records === 0 && vc.stacks === 1 && ih.lead_time === '' && ih.notes === '', JSON.stringify(ms));
+  const add = await call(merchants, 'Post', '', { name: 'Amazon', lead_time: '1 – 2', notes: 'Prime: free over $35' });
+  check('POST adds a merchant (with Lead Time and Notes); a range is stored as 1-2', add.body.ok && add.body.created === true && add.body.id > 0 && add.body.lead_time === '1-2' && add.body.notes === 'Prime: free over $35', JSON.stringify(add.body));
+  const again = await call(merchants, 'Post', '', { name: ' amazon', lead_time: '9', notes: 'x' });
+  check('POSTing a name that is there already (case ignored) changes nothing and returns the existing entry', again.body.created === false && again.body.id === add.body.id && again.body.lead_time === '1-2' && again.body.notes === 'Prime: free over $35' && (await call(merchants, 'Get')).body.length === 3, JSON.stringify(again.body));
+  check('A merchant needs a name', (await call(merchants, 'Post', '', { name: '  ' })).status === 400);
+  check('Lead Time must be days: "abc" and "3 weeks" are refused', (await call(merchants, 'Post', '', { name: 'Bad', lead_time: 'abc' })).status === 400 && (await call(merchants, 'Post', '', { name: 'Bad', lead_time: '3 weeks' })).status === 400 && (await call(merchants, 'Get')).body.length === 3);
+  check('PATCH changes Lead Time and Notes (a backwards range is put right: 5-2 -> 2-5)', (await call(merchants, 'Patch', 'id=' + ih.id, { lead_time: '5-2', notes: 'Ships from CA' })).body.ok);
+  ms = (await call(merchants, 'Get')).body;
+  check('...and they are read back', ms.find((m) => m.name === 'iHerb').lead_time === '2-5' && ms.find((m) => m.name === 'iHerb').notes === 'Ships from CA', JSON.stringify(ms));
+  check('PATCH refuses a Lead Time that is not days', (await call(merchants, 'Patch', 'id=' + ih.id, { lead_time: 'soon' })).status === 400 && (await call(merchants, 'Patch', 'id=' + ih.id, {})).status === 400);
+  check('A merchant still used by a Price Record or Payment Stack cannot be deleted (409)', (await call(merchants, 'Delete', 'id=' + ih.id)).status === 409 && (await call(merchants, 'Delete', 'id=' + vc.id)).status === 409 && (await call(merchants, 'Get')).body.length === 3);
+  check('An unused one can', (await call(merchants, 'Delete', 'id=' + add.body.id)).body.ok && (await call(merchants, 'Get')).body.map((m) => m.name).join('|') === 'iHerb|Vitacost');
+  turso.db.exec('DELETE FROM merchants; DELETE FROM payment_stacks; DELETE FROM price_records; DELETE FROM inventory_items');
+}
+
 // ── the page ──
 const ROUTES = {
-  '/api/inventory-items': inventoryItems, '/api/price-records': priceRecords, '/api/payment-stacks': paymentStacks, '/api/stack-layers': stackLayers, '/api/meta': meta,
+  '/api/inventory-items': inventoryItems, '/api/price-records': priceRecords, '/api/payment-stacks': paymentStacks, '/api/stack-layers': stackLayers, '/api/merchants': merchants, '/api/meta': meta,
 };
 const orderWrites = []; // (the bodies of what the board saved to /api/orders)
 let layerDelayMs = 0; // (a test can slow the saving of stack layers down, to see the spinner)
@@ -1203,6 +1231,61 @@ try {
   await page.locator('#pr-done').click();
   await page.waitForTimeout(250);
   check('The Max total on the Inventory header is not teal (regular text colour)', await page.evaluate(() => { const c = (id) => getComputedStyle(document.getElementById(id)).color; return c('inv-cost-max') === getComputedStyle(document.documentElement).getPropertyValue('--ink') || c('inv-cost-max') === 'rgb(23, 26, 28)'; }) && (await page.evaluate(() => getComputedStyle(document.getElementById('inv-cost-optimal')).color)) !== 'rgb(23, 26, 28)');
+  // ── Merchants: a central list in the Inventory header, with Lead Time and Notes ──
+  {
+    const dbm = () => turso.db.prepare('SELECT name, lead_time, notes FROM merchants ORDER BY name COLLATE NOCASE').all().map((r) => ({ ...r }));
+    const geom = await page.evaluate(() => { const m = document.getElementById('inv-merchants-btn'), st = document.getElementById('inv-stacks-btn'), sc = document.getElementById('inv-scan-btn'); const r = (e) => e.getBoundingClientRect(); return { exists: !!m, text: m && m.textContent, leftOfStacks: r(m).right <= r(st).left, rightOfScan: r(m).left >= r(sc).right, sameRow: Math.abs(r(m).top - r(st).top) < 4 }; });
+    check('The header has a "Merchants" button just left of Payment Stacks', geom.exists && geom.text === 'Merchants' && geom.leftOfStacks && geom.rightOfScan && geom.sameRow, JSON.stringify(geom));
+    check('The merchants already on the price records (Amazon, iHerb, ...) are on the list the first time it is read', ['Amazon', 'iHerb'].every((n) => dbm().some((r) => r.name === n)), JSON.stringify(dbm()));
+    // a merchant typed on a price record joins the list (and the database)
+    await page.locator('#inv-body tr[data-key="zinc"] .inv-monthly').click();
+    await page.waitForSelector('#price-overlay', { state: 'visible' });
+    await page.locator('#pr-add').click(); await page.waitForTimeout(400);
+    const lastM = page.locator('#pr-body tr .pr-merchant').last();
+    await lastM.fill('Quasar Vitamins'); await lastM.press('Enter');
+    await page.waitForFunction(() => (window._INV_MERCHANTS || []).some((m) => m.name === 'Quasar Vitamins' && m.id != null), null, { timeout: 5000 });
+    check('A merchant entered on a Price Record is added to the central list and saved to the database', dbm().some((r) => r.name === 'Quasar Vitamins' && r.lead_time === '' && r.notes === ''), JSON.stringify(dbm()));
+    await lastM.fill('quasar vitamins'); await lastM.press('Enter'); await page.waitForTimeout(300);
+    check('...typing it again with other capitals does not add a second one', dbm().filter((r) => r.name.toLowerCase() === 'quasar vitamins').length === 1);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    // the dropdown
+    await page.locator('#inv-merchants-btn').hover();
+    await page.waitForSelector('.mr-picker', { timeout: 3000 });
+    const mrows = await page.locator('.mr-picker .mr-pick-opt .stp-m').allTextContents();
+    check('Hovering it lists every merchant A-Z', mrows.length === dbm().length && mrows.join('|') === [...mrows].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).join('|') && mrows.includes('Quasar Vitamins'), JSON.stringify(mrows));
+    await page.locator('.mr-picker .inv-picker-search').fill('quasar');
+    check('Typing narrows it', (await page.locator('.mr-picker .mr-pick-opt').count()) === 1);
+    await page.locator('.mr-picker .mr-pick-opt').click();
+    await page.waitForSelector('#merchant-overlay', { state: 'visible' });
+    check('Clicking one opens its window (named for it), with Lead Time and Notes', (await page.locator('#mr-name').textContent()) === 'Quasar Vitamins' && (await page.locator('#mr-lead').count()) === 1 && (await page.locator('#mr-notes').count()) === 1);
+    check('...which says what uses it, and cannot delete it while something does', /Used by 1 price record/.test(await page.locator('#mr-use').textContent()) && (await page.locator('#mr-del').isDisabled()));
+    await page.locator('#mr-lead').fill('1 - 2'); await page.locator('#mr-lead').press('Enter');
+    await page.locator('#mr-notes').fill('Free shipping over $50'); await page.locator('#mr-notes').blur();
+    await page.waitForFunction(() => { const m = (window._INV_MERCHANTS || []).find((x) => x.name === 'Quasar Vitamins'); return m && m.lead_time === '1-2' && m.notes; });
+    await page.waitForTimeout(400);
+    check('Lead Time ("1 - 2" -> 1-2) and Notes are saved to the database', JSON.stringify(dbm().find((r) => r.name === 'Quasar Vitamins')) === JSON.stringify({ name: 'Quasar Vitamins', lead_time: '1-2', notes: 'Free shipping over $50' }), JSON.stringify(dbm()));
+    await page.locator('#mr-lead').fill('soon'); await page.locator('#mr-lead').press('Enter');
+    check('A Lead Time that is not days is refused: it goes back to what was saved', (await page.locator('#mr-lead').inputValue()) === '1-2');
+    await page.keyboard.press('Escape');
+    check('Escape closes the window and leaves Inventory open', !(await page.locator('#merchant-overlay').isVisible()) && (await page.locator('#inv-modal-ov').evaluate((e) => e.classList.contains('open'))));
+    await page.locator('#inv-merchants-btn').hover();
+    await page.waitForSelector('.mr-picker');
+    const line = await page.locator('.mr-picker .mr-pick-opt', { hasText: 'Quasar' }).textContent();
+    check('The list shows each merchant\'s Lead Time and Notes', line.includes('1-2 days') && line.includes('Free shipping over $50'), line);
+    // add one from the list; an unused one can be deleted
+    await page.locator('.mr-picker .inv-picker-search').fill('Temp Co');
+    await page.locator('.mr-picker .mr-pick-new').click();
+    await page.waitForSelector('#merchant-overlay', { state: 'visible' });
+    await page.waitForFunction(() => (window._INV_MERCHANTS || []).some((m) => m.name === 'Temp Co' && m.id != null));
+    check('Typing a new name in the list offers "+ Add", which puts it on the list and opens its window', dbm().some((r) => r.name === 'Temp Co') && (await page.locator('#mr-name').textContent()) === 'Temp Co' && !(await page.locator('#mr-del').isDisabled()));
+    await page.locator('#mr-del').click(); await page.waitForTimeout(500);
+    check('An unused merchant can be deleted', !dbm().some((r) => r.name === 'Temp Co') && !(await page.locator('#merchant-overlay').isVisible()));
+    // it is all still there in a later session
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => (window._INV_MERCHANTS || []).some((m) => m.name === 'Quasar Vitamins'), null, { timeout: 15000 });
+    check('A later session loads the list back from the database', await page.evaluate(() => { const m = window._INV_MERCHANTS.find((x) => x.name === 'Quasar Vitamins'); return !!m && m.lead_time === '1-2' && m.notes === 'Free shipping over $50' && !window._INV_MERCHANTS.some((x) => x.name === 'Temp Co'); }));
+    await openInv();
+  }
   // closing Inventory with nothing edited does not recalculate the whole board
   await page.evaluate(() => { window._INV_DIRTY = false; window.__syncCalls = 0; const o = window.InventoryWriter.syncBoard; window.InventoryWriter.syncBoard = (...a) => { window.__syncCalls++; return o(...a); }; });
   await page.locator('#inv-modal-close').click();

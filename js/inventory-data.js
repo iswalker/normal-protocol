@@ -346,6 +346,7 @@
     // the price records (a failed read leaves whatever was loaded before; Inventory works without them)
     try { const prices = await ((pre && pre.prices) || getJson('/api/price-records')); if (Array.isArray(prices)) { window._INV_PRICE_RECORDS = prices; window._INV_PRICES_LOADED = true; } } catch {}
     try { const stacks = await ((pre && pre.stacks) || getJson('/api/payment-stacks')); if (Array.isArray(stacks)) window._INV_STACKS = stacks; } catch {}
+    try { const merchants = await ((pre && pre.merchants) || getJson('/api/merchants')); if (Array.isArray(merchants)) window._INV_MERCHANTS = merchants; } catch {}
     try { window._INV_APPLY_RECORD_BS?.(); } catch {} // (an item with a price record in use takes its Bottle Size from it)
     return loadLog(logP);
   }

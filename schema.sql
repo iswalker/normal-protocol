@@ -55,3 +55,13 @@ CREATE TABLE IF NOT EXISTS layer_exclusions (
 );
 --   (stack_layers.excluded_items, the older JSON array of inventory_items ids, is no longer read or written.)
 -- price_records.brand (TEXT, '' by default): the product's Brand (free text), first column of the Price Records window.
+
+-- Merchants: the central list (Inventory > Merchants). One row per merchant name (case ignored); price_records.merchant and
+-- payment_stacks.merchant point at it by name. lead_time = days as text ("7" or "1-2"), '' = unknown. Filled on first read from the
+-- merchants already on price records / stacks; a merchant typed on a price record is added by the page.
+CREATE TABLE IF NOT EXISTS merchants (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  lead_time TEXT NOT NULL DEFAULT '',
+  notes     TEXT NOT NULL DEFAULT ''
+);

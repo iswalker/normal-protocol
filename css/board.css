@@ -1436,7 +1436,11 @@
          month-head/ship-head above. */
       .inv-modal-head { flex-wrap: wrap; row-gap: 8px; }
       .inv-cost-metrics { order: 3; flex-basis: 100%; justify-content: center; margin: 0; }
-      .inv-modal-close, .inv-modal-head #inv-scan-btn, .inv-modal-head #inv-stacks-btn { order: 2; }
+      /* Row 1 = title + Close; row 2 = Scan, Merchants, Payment Stacks (three buttons no longer fit beside the title on a phone);
+         then the search row, then the cost totals. */
+      .inv-modal-close { order: 1; margin-left: auto; }
+      .inv-head-break.inv-head-break--btns { display: block; flex-basis: 100%; height: 0; order: 1; }
+      .inv-modal-head #inv-scan-btn, .inv-modal-head #inv-stacks-btn, .inv-modal-head #inv-merchants-btn { order: 2; }
       /* The Inventory window never scrolls sideways on a phone -- vertical only. */
       .inv-modal-ov, .inv-modal, .inv-modal-body { overflow-x: hidden; max-width: 100%; touch-action: pan-y pinch-zoom; }
       .inv-modal-ov { overflow: hidden; }

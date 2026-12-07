@@ -27,7 +27,7 @@
     (function () {
       const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       window._INV_LOADING = true; // cleared once the first load has been applied
-      window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory'), prices: getJson('/api/price-records'), stacks: getJson('/api/payment-stacks') };
+      window.__invPrefetch = { items: getJson('/api/inventory-items'), log: getJson('/api/inventory'), prices: getJson('/api/price-records'), stacks: getJson('/api/payment-stacks'), merchants: getJson('/api/merchants') };
       // The board's own two reads start now as well (board.js takes them once, when it initialises). They used to start only after
       // board.js (the biggest script) had been downloaded, parsed and run, so the server round trip sat behind all of that.
       // Plain fetch promises: board.js treats a failure exactly as it treats one of its own fetches.
@@ -52,10 +52,10 @@
   <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-500-latin.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-600-latin.woff2" crossorigin>
   <link rel="stylesheet" href="css/fonts.css?v=e210072d11">
-  <link rel="stylesheet" href="css/base.css?v=f69d360556">
+  <link rel="stylesheet" href="css/base.css?v=36a447b38d">
 
   <!-- ── Next Orders styles (compact layout, scoped to #tab-board) ── -->
-  <link rel="stylesheet" href="css/board.css?v=f312e46bbe">
+  <link rel="stylesheet" href="css/board.css?v=a164d2ad41">
 </head>
 <body>
 
@@ -166,8 +166,10 @@
       <div class="inv-metric is-zero" title="Total Monthly Cost of the items tracked via Separate Budget"><span class="inv-metric-amt" id="inv-cost-household">$0.00</span><span class="inv-metric-sub">Household</span></div>
     </div>
     <button class="inv-scan-btn" id="inv-scan-btn" title="Scan a barcode to update inventory"><svg width="16" height="16" viewBox="0 0 1200 1200" fill="currentColor" aria-hidden="true" style="vertical-align:middle;margin-right:5px"><path d="m225 637.5h-150v-75h1050v75h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75v-262.5h-150v262.5h-75zm-112.5-262.5h-75v-187.5c0-62.109 50.391-112.5 112.5-112.5h187.5v75h-187.5c-20.719 0-37.5 16.781-37.5 37.5zm1050 0h-75v-187.5c0-20.719-16.781-37.5-37.5-37.5h-187.5v-75h187.5c62.109 0 112.5 50.391 112.5 112.5zm-300 750v-75h187.5c9.9375 0 19.5-3.9375 26.531-10.969s10.969-16.594 10.969-26.531v-187.5h75v187.5c0 29.859-11.859 58.453-32.953 79.547s-49.688 32.953-79.547 32.953zm-825-300h75v187.5c0 9.9375 3.9375 19.5 10.969 26.531s16.594 10.969 26.531 10.969h187.5v75h-187.5c-29.859 0-58.453-11.859-79.547-32.953s-32.953-49.688-32.953-79.547zm937.5-337.5h-75v-187.5h75zm-675 0h-75v-187.5h75zm225 0h-75v-187.5h75zm225 0h-75v-187.5h75z" fill-rule="evenodd"/></svg> Scan</button>
+    <button type="button" class="inv-scan-btn" id="inv-merchants-btn" aria-haspopup="listbox" aria-expanded="false" title="Every merchant, with its Lead Time and Notes -- hover to browse, click one to edit it">Merchants</button>
     <button type="button" class="inv-scan-btn" id="inv-stacks-btn" aria-haspopup="listbox" aria-expanded="false" title="Every payment stack, across merchants -- hover to browse, click one to edit it for every item that uses it">Payment Stacks</button>
     <button class="inv-modal-close" id="inv-modal-close" title="Close" aria-label="Close">&times;</button>
+    <div class="inv-head-break inv-head-break--btns"></div>
     <div class="inv-head-break"></div>
   </div>
   <div class="inv-modal-body">
@@ -248,9 +250,9 @@
 <script src="js/ynab.js?v=a73a9d7aae"></script>
 
 <!-- ── Inventory: Turso-backed item metadata + log ── -->
-<script src="js/inventory-data.js?v=e6bb9d4c88"></script>
+<script src="js/inventory-data.js?v=0293ea852e"></script>
 
-<script src="js/inventory-ui.js?v=5748776a44"></script>
+<script src="js/inventory-ui.js?v=f017f3cf81"></script>
 
 </body>
 </html>

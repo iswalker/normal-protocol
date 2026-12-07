@@ -1,5 +1,5 @@
 
-// MAP (see CLAUDE.md, "Inventory UI block"): INVENTORY UI -- table (paintInventory, applyFilters, orderInvRows, initInvHover), @@price-records (openPriceModal), @@payment-stacks (openStackModal, initStacksDropdown), barcode scanner.
+// MAP (see CLAUDE.md, "Inventory UI block"): INVENTORY UI -- table (paintInventory, applyFilters, orderInvRows, initInvHover), @@price-records (openPriceModal), @@payment-stacks (openStackModal, initHeaderPicker), merchants (merchantsAll, ensureMerchant, openMerchantModal), barcode scanner.
 /* ── Inventory tab ── */
 (function () {
   const body  = document.getElementById('inv-body');
@@ -613,6 +613,7 @@
     const known = new Set();
     Object.values(itemMap).forEach((m) => [m.annualSale, m.offCycleSale, m.anyday].forEach((v) => { if (v) known.add(v); }));
     priceRecords().forEach((r) => { if (r.merchant) known.add(r.merchant); });
+    merchantsAll().forEach((m) => { if (m.name && ![...known].some((k) => merchKey(k) === merchKey(m.name))) known.add(m.name); });
     prOv.querySelector('#pr-merchants').innerHTML = [...known].sort((a, b) => a.localeCompare(b)).map((v) => '<option value="' + escHtml(v).replace(/"/g, '&quot;') + '"></option>').join('');
 
     // brands entered on any price record (any item) are offered while typing one, so a brand is always spelled the same way
@@ -746,6 +747,7 @@
       }
       else if (f === 'merchant') {
         r.merchant = inp.value.trim(); patch.merchant = r.merchant;
+        ensureMerchant(r.merchant); // (a merchant typed here joins the central Merchants list)
         // a stack belongs to a merchant: moving the record to another one lets go of it
         const st = stackById(r.payment_stack_id);
         if (st && !merchKey(st.merchant) && merchKey(r.merchant)) {
@@ -1488,8 +1490,10 @@
     }
   }
 
-  (function initStacksDropdown() {
-    const btn = document.getElementById('inv-stacks-btn');
+  // The header's hover-lists (Merchants, Payment Stacks): a button that opens a search box over a list when hovered or tapped.
+  // cfg = { btnId, placeholder, fill(list, words, input) puts the matching rows in (each an .inv-picker-opt), emptyText, choose(li, input) }
+  function initHeaderPicker(cfg) {
+    const btn = document.getElementById(cfg.btnId);
     if (!btn) return;
     let pop = null, closeTimer = null;
     const cancelClose = () => { if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; } };
@@ -1512,34 +1516,11 @@
       cancelClose();
       if (pop) return;
       pop = document.createElement('div');
-      pop.className = 'inv-picker st-picker';
-      pop.innerHTML = '<input class="inv-picker-search" type="text" placeholder="Search payment stacks…" autocomplete="off" aria-label="Search payment stacks"><ul class="inv-picker-list" role="listbox"></ul>';
+      pop.className = 'inv-picker st-picker ' + (cfg.popClass || '');
+      pop.innerHTML = '<input class="inv-picker-search" type="text" placeholder="' + cfg.placeholder + '" autocomplete="off" aria-label="' + cfg.placeholder.replace(/…$/, '') + '"><ul class="inv-picker-list" role="listbox"></ul>';
       const input = pop.querySelector('.inv-picker-search'), list = pop.querySelector('.inv-picker-list');
-      const render = () => {
-        const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const all = sortedStacks();
-        const shown = all.filter((s) => { const line = stackLine(s).toLowerCase(); return words.every((w) => line.includes(w)); });
-        list.innerHTML = '';
-        shown.forEach((s) => {
-          const li = document.createElement('li');
-          li.className = 'inv-picker-opt st-pick-opt'; li.tabIndex = 0; li.dataset.id = s.id; li.setAttribute('role', 'option');
-          const m = document.createElement('span'); m.className = 'stp-m'; m.textContent = s.merchant || '';
-          const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + stackMonthsPart(s) + (stackText(s) || '(empty stack)');
-          li.append(m, t);
-          list.appendChild(li);
-        });
-        if (!shown.length) {
-          const li = document.createElement('li');
-          li.className = 'inv-picker-empty';
-          li.textContent = all.length ? 'No stacks match' : 'No payment stacks yet — make one from an item’s price record';
-          list.appendChild(li);
-        }
-      };
-      const choose = (li) => {
-        const s = stacksAll().find((x) => Number(x.id) === Number(li && li.dataset.id)); if (!s) return;
-        close();
-        openStackModal(s.merchant, refreshAllPriceCells, undefined, { stackId: s.id });
-      };
+      const render = () => { list.innerHTML = ''; cfg.fill(list, input.value.trim().toLowerCase().split(/\s+/).filter(Boolean), input); };
+      const choose = (li) => { if (!li) return; close(); cfg.choose(li, input); };
       input.addEventListener('input', render);
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); choose(list.querySelector('.inv-picker-opt')); }
@@ -1577,7 +1558,153 @@
     btn.addEventListener('mouseenter', open);
     btn.addEventListener('mouseleave', scheduleClose);
     btn.addEventListener('click', () => { open(); pop?.querySelector('.inv-picker-search')?.focus(); }); // (touch: a tap opens it; it never toggles shut under a hovering mouse)
-  })();
+  }
+
+  initHeaderPicker({
+    btnId: 'inv-stacks-btn', placeholder: 'Search payment stacks…',
+    fill(list, words) {
+      const all = sortedStacks();
+      const shown = all.filter((s) => { const line = stackLine(s).toLowerCase(); return words.every((w) => line.includes(w)); });
+      shown.forEach((s) => {
+        const li = document.createElement('li');
+        li.className = 'inv-picker-opt st-pick-opt'; li.tabIndex = 0; li.dataset.id = s.id; li.setAttribute('role', 'option');
+        const m = document.createElement('span'); m.className = 'stp-m'; m.textContent = s.merchant || '';
+        const t = document.createElement('span'); t.className = 'stp-t'; t.textContent = ' | ' + stackMonthsPart(s) + (stackText(s) || '(empty stack)');
+        li.append(m, t);
+        list.appendChild(li);
+      });
+      if (!shown.length) {
+        const li = document.createElement('li');
+        li.className = 'inv-picker-empty';
+        li.textContent = all.length ? 'No stacks match' : 'No payment stacks yet — make one from an item’s price record';
+        list.appendChild(li);
+      }
+    },
+    choose(li) {
+      const s = stacksAll().find((x) => Number(x.id) === Number(li.dataset.id)); if (!s) return;
+      openStackModal(s.merchant, refreshAllPriceCells, undefined, { stackId: s.id });
+    },
+  });
+
+  // ── Merchants (central list; header dropdown, left of Payment Stacks) ────────
+  // One entry per merchant name (case ignored) with a Lead Time in days ("7", "1-2") and Notes, kept in the `merchants` table
+  // (functions/api/merchants.js). A merchant typed on a Price Record joins the list (ensureMerchant); the list also fills itself
+  // from the merchants already on records / stacks the first time it is read. Prices and stacks still point at a merchant by name.
+  const merchantsAll = () => (window._INV_MERCHANTS || (window._INV_MERCHANTS = []));
+  const merchantByName = (n) => { const k = merchKey(n); return k ? merchantsAll().find((m) => merchKey(m.name) === k) || null : null; };
+  const byMerchantName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  const merchantUse = (m) => { const k = merchKey(m.name); return { records: priceRecords().filter((r) => merchKey(r.merchant) === k).length, stacks: stacksAll().filter((s) => merchKey(s.merchant) === k).length }; };
+  // "7", "1-2", "1 – 2" -> "7", "1-2", "1-2"; '' = blank; null = not a number of days (the server applies the same rule)
+  const normLead = (v) => {
+    const t = String(v == null ? '' : v).trim().replace(/\s*[-–—]\s*/g, '-'); if (!t) return '';
+    const m = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$/.exec(t); if (!m) return null;
+    return m[2] != null && Number(m[2]) < Number(m[1]) ? m[2] + '-' + m[1] : t;
+  };
+  const leadText = (m) => (m.lead_time ? m.lead_time + (m.lead_time === '1' ? ' day' : ' days') : '');
+  const mJson = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((res) => res.json().then((j) => { if (!res.ok) throw Object.assign(new Error(j.error || 'HTTP ' + res.status), { status: res.status, body: j }); return j; }));
+  // Puts a merchant on the list (no-op when it is there already); the entry shows at once and gets its id when the save returns.
+  function ensureMerchant(name) {
+    name = String(name || '').trim();
+    if (!name || merchantByName(name)) return merchantByName(name);
+    const m = { id: null, name, lead_time: '', notes: '' };
+    merchantsAll().push(m); merchantsAll().sort(byMerchantName);
+    m._saved = mJson('/api/merchants', 'POST', { name }).then((j) => { m.id = j.id; if (j.created === false) { m.lead_time = j.lead_time || ''; m.notes = j.notes || ''; } return m; })
+      .catch((err) => { console.error('Merchant save failed:', err); const a = merchantsAll(); const i = a.indexOf(m); if (i >= 0) a.splice(i, 1); });
+    return m;
+  }
+  const saveMerchant = (m, patch) => Promise.resolve(m._saved).then(() => (m.id == null ? null : mJson('/api/merchants?id=' + encodeURIComponent(m.id), 'PATCH', patch))).catch((err) => console.error('Merchant save failed:', err));
+
+  let mrOv = null;
+  function openMerchantModal(m) {
+    if (!m) return;
+    if (!mrOv) {
+      mrOv = document.createElement('div');
+      mrOv.id = 'merchant-overlay'; mrOv.className = 'scan-overlay'; mrOv.style.display = 'none';
+      mrOv.innerHTML = `
+        <div class="scan-modal mr-modal" role="dialog" aria-modal="true" aria-labelledby="mr-title">
+          <div class="scan-modal-head">
+            <span id="mr-title">Merchant — <span id="mr-name"></span></span>
+            <button class="scan-close-btn" id="mr-close" aria-label="Close">×</button>
+          </div>
+          <label class="mr-field"><span class="mr-label">Lead Time (days)</span>
+            <input spellcheck="false" class="pr-in mr-lead" id="mr-lead" inputmode="text" autocomplete="off" placeholder="e.g. 7 or 1-2" title="How many days an order from here takes to arrive: a number (7) or a range (1-2)"></label>
+          <label class="mr-field"><span class="mr-label">Notes</span>
+            <textarea spellcheck="true" class="pr-in mr-notes" id="mr-notes" rows="5" placeholder="Shipping thresholds, return policy, account details…"></textarea></label>
+          <div class="pr-note" id="mr-use"></div>
+          <div class="snm-footer">
+            <button class="snm-cancel" id="mr-del" type="button">Delete merchant</button>
+            <button class="snm-confirm" id="mr-done" type="button">Done</button>
+          </div>
+        </div>`;
+      document.body.appendChild(mrOv);
+    }
+    const lead = mrOv.querySelector('#mr-lead'), notes = mrOv.querySelector('#mr-notes'), del = mrOv.querySelector('#mr-del'), use = mrOv.querySelector('#mr-use');
+    mrOv.querySelector('#mr-name').textContent = m.name;
+    lead.value = m.lead_time || ''; notes.value = m.notes || ''; lead.classList.remove('is-bad');
+    const u = merchantUse(m);
+    const bits = [u.records && u.records + (u.records === 1 ? ' price record' : ' price records'), u.stacks && u.stacks + (u.stacks === 1 ? ' payment stack' : ' payment stacks')].filter(Boolean);
+    use.textContent = bits.length ? 'Used by ' + bits.join(' and ') + '.' : 'Not used by any price record yet.';
+    del.disabled = bits.length > 0; del.title = bits.length ? 'Still used — change those price records’ Merchant first' : 'Remove this merchant from the list';
+    const saveLead = () => {
+      const v = normLead(lead.value);
+      if (v === null) { lead.classList.add('is-bad'); lead.value = m.lead_time || ''; setTimeout(() => lead.classList.remove('is-bad'), 900); return; }
+      lead.value = v;
+      if (v === (m.lead_time || '')) return;
+      m.lead_time = v; saveMerchant(m, { lead_time: v });
+    };
+    const saveNotes = () => { if (notes.value === (m.notes || '')) return; m.notes = notes.value; saveMerchant(m, { notes: m.notes }); };
+    lead.onchange = saveLead; notes.onchange = saveNotes;
+    lead.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveLead(); notes.focus(); } };
+    const close = () => { saveLead(); saveNotes(); mrOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); close(); } };
+    mrOv.querySelector('#mr-close').onclick = close;
+    mrOv.querySelector('#mr-done').onclick = close;
+    mrOv.onclick = (e) => { if (e.target === mrOv) close(); };
+    del.onclick = () => {
+      if (del.disabled) return;
+      const all = merchantsAll(), i = all.indexOf(m);
+      Promise.resolve(m._saved).then(() => (m.id == null ? null : mJson('/api/merchants?id=' + encodeURIComponent(m.id), 'DELETE')))
+        .then(() => { const k = all.indexOf(m); if (k >= 0) all.splice(k, 1); })
+        .catch((err) => { console.error('Merchant delete failed:', err); if (err && err.status === 409) alert('That merchant is still used by a price record or payment stack.'); });
+      if (i >= 0) all.splice(i, 1);
+      mrOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true);
+    };
+    document.addEventListener('keydown', onKey, true);
+    mrOv.style.display = 'flex';
+    setTimeout(() => lead.focus(), 40);
+  }
+
+  initHeaderPicker({
+    btnId: 'inv-merchants-btn', placeholder: 'Search merchants…', popClass: 'mr-picker',
+    fill(list, words, input) {
+      const all = merchantsAll();
+      const shown = all.filter((m) => { const line = (m.name + ' ' + leadText(m) + ' ' + (m.notes || '')).toLowerCase(); return words.every((w) => line.includes(w)); });
+      shown.forEach((m) => {
+        const li = document.createElement('li');
+        li.className = 'inv-picker-opt st-pick-opt mr-pick-opt'; li.tabIndex = 0; li.dataset.name = m.name; li.setAttribute('role', 'option');
+        const n = document.createElement('span'); n.className = 'stp-m'; n.textContent = m.name;
+        const t = document.createElement('span'); t.className = 'stp-t';
+        const note = String(m.notes || '').replace(/\s+/g, ' ').trim();
+        t.textContent = [leadText(m) && 'Lead time ' + leadText(m), note].filter(Boolean).map((x) => ' | ' + x).join('');
+        li.append(n, t);
+        list.appendChild(li);
+      });
+      const typed = input.value.trim();
+      if (typed && !merchantByName(typed)) { // (a name that is not on the list yet can be added from here)
+        const li = document.createElement('li');
+        li.className = 'inv-picker-opt st-pick-opt mr-pick-new'; li.tabIndex = 0; li.dataset.add = typed; li.setAttribute('role', 'option');
+        li.textContent = '+ Add “' + typed + '”';
+        list.appendChild(li);
+      }
+      if (!list.children.length) {
+        const li = document.createElement('li');
+        li.className = 'inv-picker-empty';
+        li.textContent = 'No merchants yet — one joins the list when it is entered on a price record';
+        list.appendChild(li);
+      }
+    },
+    choose(li) { openMerchantModal(li.dataset.add ? ensureMerchant(li.dataset.add) : merchantByName(li.dataset.name)); },
+  });
 
   function attachEditHandlers(itemMap) {
     const wireContainer = (el) => {

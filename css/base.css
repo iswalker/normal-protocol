@@ -661,8 +661,8 @@
     }
     .pr-stack-btn .pr-stack-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* the same caret as the Order Status dropdown (.ship-stage-select::after) */
-    .pr-stack-btn::after, .pr-type-btn::after, #inv-stacks-btn::after { content: '\25be'; flex: none; font-size: 17px; line-height: 1; color: #8a979e; margin: 0 -3px -2px -4px; }
-    #inv-stacks-btn { display: inline-flex; align-items: center; gap: 5px; }
+    .pr-stack-btn::after, .pr-type-btn::after, #inv-stacks-btn::after, #inv-merchants-btn::after { content: '\25be'; flex: none; font-size: 17px; line-height: 1; color: #8a979e; margin: 0 -3px -2px -4px; }
+    #inv-stacks-btn, #inv-merchants-btn { display: inline-flex; align-items: center; gap: 5px; }
     .pr-stack-btn.is-empty .pr-stack-val { color: var(--ink-60); }
     .pr-stack-btn.is-new .pr-stack-val { color: #3f8f87; font-weight: 500; }
     .pr-stack-btn.is-new::after { display: none; }
@@ -686,6 +686,15 @@
     .inv-picker-opt.st-pick-opt { display: block; white-space: normal; line-height: 1.4; }
     .st-pick-opt .stp-m { font-weight: 600; }
     .st-pick-opt .stp-t { color: var(--ink-60); }
+    .inv-head-break--btns { display: none; } /* (phones only: see board.css) */
+    .mr-pick-new { color: #3f8f87; font-weight: 500; }
+    /* the Merchant window: Lead Time + Notes */
+    .scan-overlay > .scan-modal.mr-modal { width: min(520px, calc(100vw - 24px)); max-width: none; }
+    .mr-field { display: flex; flex-direction: column; gap: 4px; margin: 0 2px 12px; }
+    .mr-label { font-size: 12px; font-weight: 600; color: var(--ink-60); }
+    .mr-modal .mr-lead { width: 160px; max-width: 100%; box-sizing: border-box; }
+    .mr-modal .mr-notes { width: 100%; box-sizing: border-box; resize: vertical; min-height: 90px; font: inherit; font-size: 13px; line-height: 1.4; }
+    .mr-modal .mr-lead.is-bad { border-color: #d9534f; background: rgba(217,83,79,.08); }
     /* a stack being saved: the Monthly Cost of the items using it shows the same spinner as a board Run-Out after a Dose / Day edit */
     #inv-table td.inv-monthly.is-calc { position: relative; color: transparent; }
     #inv-table td.inv-monthly.is-calc::after, .inv-card-val.inv-monthly.is-calc::after {
