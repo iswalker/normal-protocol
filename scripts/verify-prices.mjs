@@ -197,6 +197,12 @@ const call = async (mod, method, qs, body) => {
   check('PATCH refuses a Lead Time that is not days', (await call(merchants, 'Patch', 'id=' + ih.id, { lead_time: 'soon' })).status === 400 && (await call(merchants, 'Patch', 'id=' + ih.id, {})).status === 400);
   check('A merchant still used by a Price Record or Payment Stack cannot be deleted (409)', (await call(merchants, 'Delete', 'id=' + ih.id)).status === 409 && (await call(merchants, 'Delete', 'id=' + vc.id)).status === 409 && (await call(merchants, 'Get')).body.length === 3);
   check('An unused one can', (await call(merchants, 'Delete', 'id=' + add.body.id)).body.ok && (await call(merchants, 'Get')).body.map((m) => m.name).join('|') === 'iHerb|Vitacost');
+  check('A name that a Payment Stack uses is refused even with clear=1 (the list would refill from the stack; its layers are not a side effect)', (await call(merchants, 'Delete', 'id=' + vc.id + '&clear=1')).status === 409 && (await call(merchants, 'Get')).body.length === 2);
+  const recs = () => turso.db.prepare('SELECT merchant, price FROM price_records ORDER BY id').all().map((r) => ({ ...r }));
+  check('A name on Price Records is refused without clear=1, and nothing changes', (await call(merchants, 'Delete', 'id=' + ih.id)).status === 409 && JSON.stringify(recs()) === JSON.stringify([{ merchant: 'iHerb', price: 5 }, { merchant: 'IHERB ', price: 6 }]), JSON.stringify(recs()));
+  const gone = await call(merchants, 'Delete', 'id=' + ih.id + '&clear=1');
+  check('With clear=1 it is removed from the list AND cleared from every price record that used it (any capitals / spaces); the prices stay', gone.body.ok && gone.body.cleared === 2 && (await call(merchants, 'Get')).body.map((m) => m.name).join('|') === 'Vitacost' && JSON.stringify(recs()) === JSON.stringify([{ merchant: '', price: 5 }, { merchant: '', price: 6 }]), JSON.stringify([gone.body, recs()]));
+  check('...and it does not come back (nothing names it any more)', (await call(merchants, 'Get')).body.length === 1);
   turso.db.exec('DELETE FROM merchants; DELETE FROM payment_stacks; DELETE FROM price_records; DELETE FROM inventory_items');
 }
 
@@ -1258,7 +1264,7 @@ try {
     await page.locator('.mr-picker .mr-pick-opt').click();
     await page.waitForSelector('#merchant-overlay', { state: 'visible' });
     check('Clicking one opens its window (named for it), with Lead Time and Notes', (await page.locator('#mr-name').textContent()) === 'Quasar Vitamins' && (await page.locator('#mr-lead').count()) === 1 && (await page.locator('#mr-notes').count()) === 1);
-    check('...which says what uses it, and cannot delete it while something does', /Used by 1 price record/.test(await page.locator('#mr-use').textContent()) && (await page.locator('#mr-del').isDisabled()));
+    check('...which says what uses it, and its Delete button is live (it is never greyed out)', /Used by 1 price record/.test(await page.locator('#mr-use').textContent()) && !(await page.locator('#mr-del').isDisabled()));
     await page.locator('#mr-lead').fill('1 - 2'); await page.locator('#mr-lead').press('Enter');
     await page.locator('#mr-notes').fill('Free shipping over $50'); await page.locator('#mr-notes').blur();
     await page.waitForFunction(() => { const m = (window._INV_MERCHANTS || []).find((x) => x.name === 'Quasar Vitamins'); return m && m.lead_time === '1-2' && m.notes; });
@@ -1280,6 +1286,38 @@ try {
     check('Typing a new name in the list offers "+ Add", which puts it on the list and opens its window', dbm().some((r) => r.name === 'Temp Co') && (await page.locator('#mr-name').textContent()) === 'Temp Co' && !(await page.locator('#mr-del').isDisabled()));
     await page.locator('#mr-del').click(); await page.waitForTimeout(500);
     check('An unused merchant can be deleted', !dbm().some((r) => r.name === 'Temp Co') && !(await page.locator('#merchant-overlay').isVisible()));
+    // Delete on a merchant that price records use: asks, then clears the name from those records and removes it from the list
+    await page.locator('#inv-body tr[data-key="zinc"] .inv-monthly').click();
+    await page.waitForSelector('#price-overlay', { state: 'visible' });
+    await page.locator('#pr-add').click(); await page.waitForTimeout(400);
+    const doomedM = page.locator('#pr-body tr .pr-merchant').last();
+    await doomedM.fill('Doomed Co'); await doomedM.press('Enter');
+    await page.waitForFunction(() => (window._INV_MERCHANTS || []).some((m) => m.name === 'Doomed Co' && m.id != null), null, { timeout: 5000 });
+    await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    const doomedRows = () => turso.db.prepare("SELECT count(*) AS n FROM price_records WHERE lower(trim(merchant)) = 'doomed co'").get().n;
+    const allRows = () => turso.db.prepare('SELECT count(*) AS n FROM price_records').get().n;
+    const rowsBefore = allRows();
+    await page.locator('#inv-merchants-btn').hover(); await page.waitForSelector('.mr-picker');
+    await page.locator('.mr-picker .inv-picker-search').fill('doomed');
+    await page.locator('.mr-picker .mr-pick-opt').click();
+    await page.waitForSelector('#merchant-overlay', { state: 'visible' });
+    check('Delete on a merchant that a price record uses: the window says so and the button works', /Used by 1 price record/.test(await page.locator('#mr-use').textContent()) && !(await page.locator('#mr-del').isDisabled()) && doomedRows() === 1);
+    // a payment stack that still belongs to it: refused, in words, nothing asked and nothing changed (the stack is faked on the page; the server side is checked above)
+    await page.evaluate(() => { window._INV_STACKS = window._INV_STACKS || []; window._INV_STACKS.push({ id: 987654, merchant: 'Doomed Co', layers: [], months: [] }); });
+    let asked = 0; const onDlg = (d) => { asked++; d.dismiss(); }; page.on('dialog', onDlg);
+    await page.locator('#mr-del').click(); await page.waitForTimeout(200);
+    check('...with a payment stack still on it: it explains why in the window (no confirm, nothing deleted)', /payment stack still belongs/.test(await page.locator('#mr-use').textContent()) && asked === 0 && (await page.locator('#merchant-overlay').isVisible()) && dbm().some((r) => r.name === 'Doomed Co') && doomedRows() === 1, await page.locator('#mr-use').textContent());
+    await page.evaluate(() => { window._INV_STACKS = window._INV_STACKS.filter((s) => s.id !== 987654); });
+    await page.locator('#mr-del').click(); await page.waitForTimeout(250); // (the stack is gone: now it asks, and "Cancel" answers it)
+    check('Cancel on the confirmation leaves the merchant and its record alone', asked === 1 && dbm().some((r) => r.name === 'Doomed Co') && doomedRows() === 1 && (await page.locator('#merchant-overlay').isVisible()));
+    page.off('dialog', onDlg);
+    let msg = ''; page.once('dialog', (d) => { msg = d.message(); d.accept(); });
+    await page.locator('#mr-del').click();
+    await page.waitForFunction(() => !(window._INV_MERCHANTS || []).some((m) => m.name === 'Doomed Co'), null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    check('The confirmation says what will happen (cleared from 1 price record, prices stay)', /Doomed Co/.test(msg) && /cleared from 1 price record/.test(msg) && /prices stay/.test(msg), msg);
+    check('OK: the merchant is gone from the list and the database, its price record is kept with the Merchant cleared, and the window closes', !dbm().some((r) => r.name === 'Doomed Co') && doomedRows() === 0 && allRows() === rowsBefore && !(await page.locator('#merchant-overlay').isVisible()));
+    check('...and the page forgot the name too (the record on screen no longer carries it)', await page.evaluate(() => !(window._INV_PRICE_RECORDS || []).some((r) => /doomed co/i.test(r.merchant || ''))));
     // it is all still there in a later session
     await page.reload({ waitUntil: 'load' });
     await page.waitForFunction(() => (window._INV_MERCHANTS || []).some((m) => m.name === 'Quasar Vitamins'), null, { timeout: 15000 });

@@ -6,7 +6,10 @@
      POST   /api/merchants           { name, lead_time?, notes? }  add one -- idempotent: a name already there (case ignored)
                                      is left as it is and returned with created:false
      PATCH  /api/merchants?id=N      { lead_time?, notes? }
-     DELETE /api/merchants?id=N      remove -- refused (409) while a Price Record or Payment Stack still uses the name
+     DELETE /api/merchants?id=N[&clear=1]
+                                     remove. Refused (409) while a Payment Stack uses the name (the list would refill from it). A name still on
+                                     Price Records is refused too, unless clear=1: then it is cleared from those records (merchant '', prices
+                                     stay) in the same call -- the answer carries cleared: how many.
 
    Merchants are matched to Price Records and Payment Stacks by NAME (case ignored; price_records.merchant, payment_stacks.merchant).
    Every merchant already typed on a Price Record / Stack joins the list on the first GET, so it fills itself from existing data;
@@ -114,16 +117,20 @@ export async function onRequestPatch({ request, env }) {
 export async function onRequestDelete({ request, env }) {
   try {
     await ensureMerchantTable(env);
-    const id = new URL(request.url).searchParams.get('id');
+    const q = new URL(request.url).searchParams, id = q.get('id'), clear = q.get('clear') === '1';
     if (!id) return Response.json({ error: 'id required' }, { status: 400 });
     const r = await pipeline(env, [{ type: 'execute', stmt: { sql: SEL_BASE + ' WHERE m.id = ?', args: [I(id)] } }, { type: 'close' }]);
     const row = r.results[0].response.result.rows[0];
-    if (!row) return Response.json({ ok: true });
+    if (!row) return Response.json({ ok: true, cleared: 0 });
     const m = toMerchant(row);
-    if (m.records || m.stacks) return Response.json({ error: 'in use', records: m.records, stacks: m.stacks }, { status: 409 });
-    await pipeline(env, [{ type: 'execute', stmt: { sql: 'DELETE FROM merchants WHERE id = ?', args: [I(id)] } }, { type: 'close' }]);
+    if (m.stacks || (m.records && !clear)) return Response.json({ error: 'in use', records: m.records, stacks: m.stacks }, { status: 409 });
+    const stmts = [];
+    // (the records keep everything else; only the name goes. Same match as the counts above: case and surrounding spaces ignored.)
+    if (m.records) stmts.push({ type: 'execute', stmt: { sql: "UPDATE price_records SET merchant = '' WHERE lower(trim(merchant)) = lower(?)", args: [T(m.name)] } });
+    stmts.push({ type: 'execute', stmt: { sql: 'DELETE FROM merchants WHERE id = ?', args: [I(id)] } }, { type: 'close' });
+    await pipeline(env, stmts);
     const updated_at = await touchSyncMeta(env);
-    return Response.json({ ok: true, updated_at });
+    return Response.json({ ok: true, cleared: m.records, updated_at });
   } catch (e) {
     return Response.json({ error: String(e && e.message || e) }, { status: 502 });
   }

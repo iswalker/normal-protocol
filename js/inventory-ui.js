@@ -1644,7 +1644,8 @@
     const u = merchantUse(m);
     const bits = [u.records && u.records + (u.records === 1 ? ' price record' : ' price records'), u.stacks && u.stacks + (u.stacks === 1 ? ' payment stack' : ' payment stacks')].filter(Boolean);
     use.textContent = bits.length ? 'Used by ' + bits.join(' and ') + '.' : 'Not used by any price record yet.';
-    del.disabled = bits.length > 0; del.title = bits.length ? 'Still used — change those price records’ Merchant first' : 'Remove this merchant from the list';
+    use.classList.remove('mr-use-warn'); del.disabled = false;
+    del.title = u.stacks ? 'Still has payment stacks — those have to go first' : u.records ? 'Remove this merchant and clear it from its price records' : 'Remove this merchant from the list';
     const saveLead = () => {
       const v = normLead(lead.value);
       if (v === null) { lead.classList.add('is-bad'); lead.value = m.lead_time || ''; setTimeout(() => lead.classList.remove('is-bad'), 900); return; }
@@ -1660,13 +1661,30 @@
     mrOv.querySelector('#mr-close').onclick = close;
     mrOv.querySelector('#mr-done').onclick = close;
     mrOv.onclick = (e) => { if (e.target === mrOv) close(); };
-    del.onclick = () => {
+    // Delete: a merchant on Price Records is cleared from them (their prices stay) after a confirmation; one that still has Payment Stacks
+    // is refused, in words (the list refills itself from stacks, and a stack's layers are not thrown away by a side effect).
+    const warn = (msg) => { use.textContent = msg; use.classList.add('mr-use-warn'); };
+    del.onclick = async () => {
       if (del.disabled) return;
-      const all = merchantsAll(), i = all.indexOf(m);
-      Promise.resolve(m._saved).then(() => (m.id == null ? null : mJson('/api/merchants?id=' + encodeURIComponent(m.id), 'DELETE')))
-        .then(() => { const k = all.indexOf(m); if (k >= 0) all.splice(k, 1); })
-        .catch((err) => { console.error('Merchant delete failed:', err); if (err && err.status === 409) alert('That merchant is still used by a price record or payment stack.'); });
-      if (i >= 0) all.splice(i, 1);
+      const u2 = merchantUse(m), k = merchKey(m.name);
+      if (u2.stacks) { warn('Can’t delete: ' + u2.stacks + (u2.stacks === 1 ? ' payment stack still belongs' : ' payment stacks still belong') + ' to ' + m.name + '. Delete or move ' + (u2.stacks === 1 ? 'it' : 'them') + ' under Payment Stacks first.'); return; }
+      if (u2.records && !confirm('Delete merchant “' + m.name + '”?\n\nIt will be cleared from ' + u2.records + (u2.records === 1 ? ' price record' : ' price records') + ' (their prices stay).')) return;
+      del.disabled = true;
+      try {
+        await m._saved;
+        if (m.id != null) await mJson('/api/merchants?id=' + encodeURIComponent(m.id) + (u2.records ? '&clear=1' : ''), 'DELETE');
+      } catch (err) {
+        console.error('Merchant delete failed:', err);
+        del.disabled = false;
+        warn(err && err.status === 409 ? 'Can’t delete: it is still used by a payment stack or price record.' : 'Could not delete (' + ((err && err.message) || 'network') + '). Nothing was changed.');
+        return;
+      }
+      // the server did it: now the page. The records let go of the name, the Inventory columns that show it follow, the board re-reads on close.
+      const itemKeys = new Set();
+      priceRecords().forEach((r) => { if (merchKey(r.merchant) !== k) return; r.merchant = ''; const im = window._INV_ITEM_MAP || {}; Object.keys(im).forEach((key) => { if (im[key]._id === r.item_id) itemKeys.add(key); }); });
+      const all = merchantsAll(), i = all.indexOf(m); if (i >= 0) all.splice(i, 1);
+      itemKeys.forEach((key) => refreshPriceCells(key));
+      if (u2.records) window._INV_DIRTY = true;
       mrOv.style.display = 'none'; document.removeEventListener('keydown', onKey, true);
     };
     document.addEventListener('keydown', onKey, true);
