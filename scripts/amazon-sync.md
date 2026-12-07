@@ -15,6 +15,9 @@ run says SIGNED OUT: run `setup` again.
 
 Run it when asked ("sync Amazon") or by the nightly task. Changes are applied directly (no preview; `--dry` shows them first; the user handles cancellations / deletions on Amazon by hand),
 and every run ends with the "on Amazon but not on the board" list.
+## Failure emails
+`node scripts/amazon-nightly.mjs` is what the nightly task runs (see its header). It judges the run (crash / timeout, signed out, arrival day not verified, any SKIPPED product) and emails `NOTIFY_EMAIL` through `scripts/notify-email.mjs`; every run also starts with a watchdog that mails if YESTERDAY was a day-before / day-of night and nothing was recorded for it. Settings in `.dev.vars` (git-ignored): `NOTIFY_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` (a Gmail app password), optional `SMTP_HOST` / `SMTP_PORT`. `node scripts/amazon-nightly.mjs --test-email` sends a test.
+
 ## Nightly schedule (scheduled task `amazon-nightly-sync`, every day ~11 pm US Eastern)
 Step 1 is the gate: `node scripts/amazon-sync.mjs --due`. It looks at the Autoship date of every linked item in a Staged Amazon order and says a full sync is due when
 any of them is **tomorrow** (the eve) or **today** (the day itself) -- so a date of 12/5 is synced on the nights of 12/4 and 12/5. Any other night: nothing is opened or

@@ -15,6 +15,7 @@
     "verify:all": "node scripts/verify-all.mjs",
     "verify:amazon": "node scripts/verify-amazon-manifest.mjs",
     "verify:assets": "node scripts/verify-assets.mjs",
+    "verify:nightly": "node scripts/verify-nightly.mjs",
     "stamp": "node scripts/stamp-assets.mjs",
     "verify:access": "node scripts/verify-access-middleware.mjs",
     "verify:sync": "node --no-warnings scripts/verify-orders-sync.mjs",

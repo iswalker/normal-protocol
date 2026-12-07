@@ -31,6 +31,7 @@ const SUITES = [
   { name: 'access', node: [], script: 'verify-access-middleware.mjs' },
   { name: 'amazon', node: [], script: 'verify-amazon-manifest.mjs' },
   { name: 'assets', node: [], script: 'verify-assets.mjs' },
+  { name: 'nightly', node: [], script: 'verify-nightly.mjs' },
 ];
 
 const retry = !flag('--no-retry');
