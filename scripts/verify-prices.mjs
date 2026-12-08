@@ -1012,6 +1012,16 @@ try {
     await page.keyboard.press('Enter'); // (unchanged: nothing is renamed)
     await page.waitForTimeout(300);
     check('...left unchanged, the name goes back to text', (await page.locator('#inv-body tr[data-key="zinc"] input.inv-edit-input').count()) === 0 && (await nameCell.textContent()).trim().toLowerCase() === 'zinc');
+    // the inline editors (On Hand, Bottles, Dose) stay inside their own column: the columns are % shares, narrower than the box used to be
+    // (measured with the editor's own class in each cell, so nothing is committed)
+    const fits = await page.evaluate(() => ['.inv-onhand', '.inv-bottles', '.inv-dose'].map((sel) => {
+      const td = document.querySelector('#inv-body tr[data-key="zinc"] ' + sel); if (!td) return { sel, missing: true };
+      const keep = td.innerHTML; td.textContent = ''; // (the real editor empties the cell first)
+      const inp = document.createElement('input'); inp.className = 'inv-edit-input'; inp.value = '1030.5'; td.appendChild(inp);
+      const a = td.getBoundingClientRect(), b = inp.getBoundingClientRect(); inp.remove(); td.innerHTML = keep;
+      return { sel, left: Math.round((b.left - a.left) * 10) / 10, right: Math.round((a.right - b.right) * 10) / 10, w: Math.round(b.width) };
+    }));
+    check('Inventory: the On Hand / Bottles / Dose edit boxes are contained in their columns (not spilling over the next one)', fits.every((x) => !x.missing && x.left >= -0.5 && x.right >= -0.5), JSON.stringify(fits));
     await nameCell.click();
     await page.waitForTimeout(600);
     const filt = await page.evaluate(() => ({ q: document.getElementById('global-search-input').value, open: document.getElementById('inv-modal-ov').classList.contains('open') }));

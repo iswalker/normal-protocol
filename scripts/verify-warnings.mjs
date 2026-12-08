@@ -220,6 +220,8 @@ const SEG_SECONDS = {
   'clicking-a-month-s-title': 6,
   'settings-clear-empty-orders-on': 9,
   'two-cards-of-one-supplement': 1,
+  'an-entered-order-s-status-button': 4,
+  'dollar-figures-round-properly': 2,
   'approving-an-order-s-autoship-approves': 3,
   'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
@@ -1624,8 +1626,9 @@ try {
     await rp.evaluate(() => document.querySelector('.shipment[data-id="o_v"] [data-act="set-stage"][data-stage="received"]').click());
     await rp.waitForSelector('#recv-confirm-body tr .rc-after', { timeout: 10000 });
     const rows = await rp.evaluate(() => Object.fromEntries([...document.querySelectorAll('#recv-confirm-body tr')].map((tr) => [tr.querySelector('.rc-name')?.textContent.trim(), tr.querySelector('.rc-after')?.textContent.split(/ +/).join(' ').trim()])));
-    check('Confirm Receive: a decrement item previews a DECREASE (5 -> 4, not 5 -> 8)', (rows.Visits || '').split(' ').join('') === '4(-1)', JSON.stringify(rows));
-    check('…while an ordinary purchase still previews an increase (2 bottles of 60)', (rows.Bottled || '').split(' ').join('') === '220(+120)', JSON.stringify(rows));
+    check('Confirm Receive: a decrement item (counted in plain units, no dose) previews a DECREASE (5 -> 4, not 5 -> 8) in its own units', (rows.Visits || '').split(' ').join('') === '4(-1)', JSON.stringify(rows));
+    check('…while an ordinary purchase previews an increase in BOTTLES (2 bottles of 60 on 100 capsules: 1.7 -> 3.7 (+2), not 100 -> 220 (+120))', (rows.Bottled || '').split(' ').join('') === '3.7(+2)', JSON.stringify(rows));
+    check('Confirm Receive: the table is headed Bottles (not On Hand)', (await rp.locator('.recv-confirm-table th').allTextContents()).join('|') === 'Item|Bottles', (await rp.locator('.recv-confirm-table th').allTextContents()).join('|'));
     await rp.locator('#recv-confirm-approve-btn').click();
     await rp.waitForTimeout(800);
     const rec = (n) => logged.find((l) => l.item === n && l.type === 'Received');
@@ -1951,7 +1954,7 @@ try {
       const cellsInfo = () => sp2.evaluate(() => [...document.querySelectorAll('.month-strip-cell')].map((c) => ({ id: c.dataset.monthId, amt: parseFloat(c.querySelector('.month-strip-amt').textContent.replace(/[^0-9.\-]/g, '')) || 0, sel: c.classList.contains('is-selected') })));
       const pop = () => sp2.evaluate(() => { const p = document.getElementById('strip-sel-pop'); return p && p.classList.contains('is-open') ? { n: p.querySelector('.ssp-n').textContent, sum: p.querySelector('.ssp-sum').textContent, avg: p.querySelector('.ssp-avg').textContent, top: p.getBoundingClientRect().top, stripBottom: document.getElementById('month-strip').getBoundingClientRect().bottom } : null; });
       const cen = async (i) => { const b = await sp2.locator('.month-strip-cell').nth(i).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
-      const fmt = (v) => '$' + Math.trunc(v).toLocaleString('en-US');
+      const fmt = (v) => '$' + Math.round(v).toLocaleString('en-US'); // (whole dollars are rounded, as the app's fmtMoney does)
       let ci = await cellsInfo();
       check('Strip select: nothing is selected, no pill, to begin with', ci.every((c) => !c.sel) && (await pop()) === null && ci.length >= 3, JSON.stringify(ci));
       const scrollBefore = await sp2.evaluate(() => document.getElementById('tab-board').scrollLeft);
@@ -2217,6 +2220,132 @@ try {
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
+  }
+
+  // ── Dollar figures round (32.80 -> $33, not $32); a Price reads 32.80 when it has cents and 32 when it has none ──
+  if (mine('dollar-figures-round-properly')) {
+    const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const rp = await rc.newPage();
+    const errs = [];
+    rp.on('pageerror', (e) => errs.push(String(e)));
+    const body = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [{ order_id: 'o_rd', month: M0.month, year: M0.year, merchant: 'Round Co', position: 1, status: 'Staged', notes: null }],
+      items: [
+        card('oi_rd1', 'o_rd', M0, 1, 1, 'Round A', { price_per_bottle: 32.8, order_qty_bottles: 1 }),
+        card('oi_rd2', 'o_rd', M0, 1, 2, 'Round B', { price_per_bottle: 32.4, order_qty_bottles: 1 }),
+        card('oi_rd3', 'o_rd', M0, 1, 3, 'Round C', { price_per_bottle: 32.5, order_qty_bottles: 1 }),
+        card('oi_rd4', 'o_rd', M0, 1, 4, 'Round D', { price_per_bottle: -0.4, order_qty_bottles: 1 }),
+      ],
+    };
+    await rp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }) : r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })));
+    await rp.goto(base, { waitUntil: 'load' });
+    await rp.waitForSelector('.card[data-id="oi_rd1"]', { timeout: 15000 });
+    await rp.waitForTimeout(600);
+    const tot = (id) => rp.locator('.card[data-id="' + id + '"] .ototal .amt').textContent().then((s) => s.trim());
+    const fld = (id) => rp.locator('.card[data-id="' + id + '"] input[data-field="price"]').inputValue();
+    check('Item total: $32.80 reads $33 (rounded, not cut off to $32), $32.40 reads $32, $32.50 reads $33', (await tot('oi_rd1')) === '$33' && (await tot('oi_rd2')) === '$32' && (await tot('oi_rd3')) === '$33', JSON.stringify([await tot('oi_rd1'), await tot('oi_rd2'), await tot('oi_rd3')]));
+    check('...and a credit that rounds to nothing reads $0, not -$0', (await tot('oi_rd4')) === '$0', await tot('oi_rd4'));
+    check('Price fields show cents when there are cents (32.8 -> 32.80)', (await fld('oi_rd1')) === '32.80' && (await fld('oi_rd2')) === '32.40' && (await fld('oi_rd3')) === '32.50', JSON.stringify([await fld('oi_rd1'), await fld('oi_rd2'), await fld('oi_rd3')]));
+    const type = async (id, v) => { const i = rp.locator('.card[data-id="' + id + '"] input[data-field="price"]'); await i.click(); await i.fill(v); await i.blur(); await rp.waitForTimeout(150); return fld(id); };
+    check('Typing "32.8" re-formats to 32.80 once you leave the field', (await type('oi_rd1', '32.8')) === '32.80');
+    check('...typing "32.0" or "32" shows 32 (no decimals when there are none)', (await type('oi_rd1', '32.0')) === '32' && (await type('oi_rd1', '32')) === '32' && (await tot('oi_rd1')) === '$32');
+    check('...".5" and "0.5" read 0.50; a third decimal is rounded to cents (32.456 -> 32.46)', (await type('oi_rd1', '.5')) === '0.50' && (await type('oi_rd1', '0.5')) === '0.50' && (await type('oi_rd1', '32.456')) === '32.46');
+    check('...an expression is worked out and formatted the same way (7.5*2 -> 15; 10.25*2 -> 20.50)', (await type('oi_rd1', '7.5*2')) === '15' && (await type('oi_rd1', '10.25*2')) === '20.50');
+    check('...a negative keeps its sign (-32.8 -> -32.80) and a blank Price stays blank', (await type('oi_rd1', '-32.8')) === '-32.80' && (await type('oi_rd1', '')) === '');
+    check('Rounding/price format: no page errors', errs.length === 0, JSON.stringify(errs));
+    await rc.close();
+  }
+
+  // ── An Entered order's Status button reads "Receive": one click is the shortcut to Received (the confirmation still gates it) ──
+  if (mine('an-entered-order-s-status-button')) {
+    const mk = () => ({
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [
+        { order_id: 'o_en1', month: M0.month, year: M0.year, merchant: 'Enter One', position: 1, status: 'Entered', notes: null },
+        { order_id: 'o_en2', month: M0.month, year: M0.year, merchant: 'Enter Two', position: 2, status: 'Entered', notes: null },
+        { order_id: 'o_ord', month: M0.month, year: M0.year, merchant: 'Just Ordered', position: 3, status: 'Ordered', notes: null },
+      ],
+      items: [
+        card('oi_en1', 'o_en1', M0, 1, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 2 }),
+        card('oi_en2', 'o_en2', M0, 2, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('oi_ord', 'o_ord', M0, 3, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 1 }),
+      ],
+    });
+    const open = async (ctxOpts) => {
+      const rc = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...ctxOpts });
+      const rp = await rc.newPage();
+      const errs = [], logged = [], saved = [];
+      rp.on('pageerror', (e) => errs.push(String(e)));
+      await rp.route('**/api/orders', (r) => {
+        if (r.request().method() === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mk()) });
+        try { saved.push(JSON.parse(r.request().postData() || '{}')); } catch { /* ignore */ }
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, updated_at: '2026-01-01T00:00:00Z' }) });
+      });
+      await rp.route('**/api/inventory-items', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 31, name: 'Recv Probe', bottle_size: 60, daily_dose: 1 }]) }));
+      await rp.route((u) => new URL(u).pathname === '/api/inventory', (r) => {
+        const m = r.request().method();
+        if (m === 'POST') { logged.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
+        if (m === 'GET' && !r.request().url().includes('order_id=')) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 31, item: 'Recv Probe', type: 'Reset', amount: 100, logged_on: iso(now), order_id: null }]) });
+        return r.fulfill({ status: 200, contentType: 'application/json', body: m === 'GET' ? '[]' : '{"ok":true}' });
+      });
+      await rp.goto(base, { waitUntil: 'load' });
+      await rp.waitForSelector('.shipment[data-id="o_en1"]', { state: 'attached', timeout: 15000 });
+      await rp.waitForTimeout(700);
+      return { rc, rp, errs, logged, saved };
+    };
+    const info = (rp, sid) => rp.evaluate((sid) => { const b = document.querySelector('.shipment[data-id="' + sid + '"] > .ship-head > .ship-stage-select'); if (!b) return { missing: true, ships: [...document.querySelectorAll('.shipment')].map((s) => s.dataset.id) }; return { label: b.textContent.trim(), receive: b.classList.contains('is-receive'), caret: getComputedStyle(b, '::after').content, aria: b.getAttribute('aria-label') }; }, sid);
+    const confirmOpen = (rp) => rp.locator('#recv-confirm-overlay').isVisible().catch(() => false);
+    {
+      const { rc, rp, errs, logged } = await open({});
+      let a = await info(rp, 'o_en1');
+      check('Entered: the Status button reads "Receive", with no dropdown caret', a.label === 'Receive' && a.receive && (a.caret === 'none' || a.caret === 'normal'), JSON.stringify(a));
+      const o = await info(rp, 'o_ord');
+      check('...an Ordered order keeps its "Ordered" label and its caret', o.label === 'Ordered' && !o.receive && /▾/.test(o.caret), JSON.stringify(o));
+      const btn = rp.locator('.shipment[data-id="o_en1"] > .ship-head > .ship-stage-select');
+      await btn.hover(); await rp.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
+      const items = await rp.locator('.ship-ctx-menu .ship-ctx-item').allTextContents();
+      check('Hovering it still shows the whole Status menu (Entered marked), so you can step back', items.join('|') === 'Status (clear)|Approved|Ordered|Entered|Received' && await rp.locator('.ship-ctx-menu .ctx-active').textContent() === 'Entered', items.join('|'));
+      await btn.click();
+      await rp.waitForSelector('#recv-confirm-overlay', { state: 'visible', timeout: 5000 });
+      await rp.waitForSelector('#recv-confirm-body tr .rc-after', { timeout: 8000 });
+      check('One click on Receive opens the Confirm Receive dialog straight away (the menu closes; nothing flips yet)', (await confirmOpen(rp)) && (await rp.locator('.ship-ctx-menu').count()) === 0 && (await info(rp, 'o_en1')).label === 'Receive', JSON.stringify(await info(rp, 'o_en1')));
+      const row = await rp.evaluate(() => { const tr = document.querySelector('#recv-confirm-body tr'); return tr.textContent.replace(/\s+/g, ' ').trim(); });
+      check('...which shows bottles: 100 capsules of a 60-capsule bottle, 2 bottles coming: "1.7 → 3.7 (+2)"', /1\.7\s*→\s*3\.7\s*\(\+2\)/.test(row), row);
+      await rp.locator('#recv-confirm-cancel-btn').click(); await rp.waitForTimeout(400);
+      check('Cancel leaves the order Entered (still "Receive") and logs nothing', (await info(rp, 'o_en1')).label === 'Receive' && logged.length === 0, JSON.stringify([await info(rp, 'o_en1'), logged]));
+      await btn.click(); await rp.waitForSelector('#recv-confirm-body tr .rc-after', { timeout: 8000 });
+      await rp.locator('#recv-confirm-approve-btn').click(); await rp.waitForTimeout(900);
+      check('Approve: the receipt is logged (2 bottles = 120 capsules) and the order is cleared off the board, as picking Received from the menu always did', logged.some((l) => l.item === 'Recv Probe' && l.type === 'Received' && l.amount === 120) && (await rp.locator('.shipment[data-id="o_en1"]').count()) === 0, JSON.stringify([logged, await rp.locator('.shipment[data-id="o_en1"]').count()]));
+      // stepping back through the hover menu: no dialog
+      const btn2 = rp.locator('.shipment[data-id="o_en2"] > .ship-head > .ship-stage-select');
+      await rp.mouse.move(5, 5); await rp.waitForTimeout(300);
+      await btn2.hover(); await rp.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
+      await rp.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /^Ordered$/ }).click(); await rp.waitForTimeout(500);
+      check('The hover menu steps an Entered order back to Ordered, with no Receive dialog', (await info(rp, 'o_en2')).label === 'Ordered' && !(await confirmOpen(rp)), JSON.stringify(await info(rp, 'o_en2')));
+      check('Receive: no page errors', errs.length === 0, JSON.stringify(errs));
+      await rc.close();
+    }
+    {
+      // a phone: a tap is the shortcut, holding opens the Status menu
+      const { rc, rp, errs } = await open({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+      const cdp = await rc.newCDPSession(rp);
+      const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      const center = async (sid) => { const b = await rp.locator('.shipment[data-id="' + sid + '"] > .ship-head > .ship-stage-select').boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+      await rp.locator('.shipment[data-id="o_en1"]').scrollIntoViewIfNeeded();
+      let p = await center('o_en1');
+      await touch('touchStart', p.x, p.y); await touch('touchEnd', p.x, p.y);
+      await rp.waitForSelector('#recv-confirm-overlay', { state: 'visible', timeout: 5000 });
+      check('Phone: a tap on Receive opens the Confirm Receive dialog', await confirmOpen(rp));
+      await rp.locator('#recv-confirm-cancel-btn').click(); await rp.waitForTimeout(400);
+      p = await center('o_en1');
+      await touch('touchStart', p.x, p.y); await rp.waitForTimeout(700);
+      const menuWhileHeld = await rp.locator('.ship-ctx-menu').count();
+      await touch('touchEnd', p.x, p.y); await rp.waitForTimeout(400);
+      check('Phone: holding Receive opens the Status menu instead (and letting go does not also receive)', menuWhileHeld === 1 && (await rp.locator('.ship-ctx-menu').count()) === 1 && !(await confirmOpen(rp)) && (await info(rp, 'o_en1')).label === 'Receive', JSON.stringify([menuWhileHeld, await info(rp, 'o_en1')]));
+      check('Phone: no page errors', errs.length === 0, JSON.stringify(errs));
+      await rc.close();
+    }
   }
 
   // ── Approving an order's Autoship date approves the items inside it too (and revoking it revokes them) ──
@@ -2605,15 +2734,15 @@ try {
     await mp.waitForSelector('.shipment[data-id="m_a1"]', { state: 'attached', timeout: 15000 });
     await mp.waitForTimeout(2500);
     let st = await state();
-    check('YNAB matching: an Ordered order whose payee, date (within 10 days) and amount ($100 max) match moves to Entered', st.m_a1.label === 'Entered' && st.m_a1.link, JSON.stringify(st.m_a1));
+    check('YNAB matching: an Ordered order whose payee, date (within 10 days) and amount ($100 max) match moves to Entered', st.m_a1.label === 'Receive' && st.m_a1.link, JSON.stringify(st.m_a1));
     check('…one transaction pays for ONE order: the later Ordered "Amazon" ($100, December) is left alone', st.m_a2.label === 'Ordered' && !st.m_a2.link, JSON.stringify(st.m_a2));
-    check('…an Approved order matches too ($49 against a $50 max)', st.m_ih.label === 'Entered' && st.m_ih.link, JSON.stringify(st.m_ih));
-    check('…an amount within $2 matches ($56.50 against $55)', st.m_tol.label === 'Entered' && st.m_tol.link, JSON.stringify(st.m_tol));
+    check('…an Approved order matches too ($49 against a $50 max)', st.m_ih.label === 'Receive' && st.m_ih.link, JSON.stringify(st.m_ih));
+    check('…an amount within $2 matches ($56.50 against $55)', st.m_tol.label === 'Receive' && st.m_tol.link, JSON.stringify(st.m_tol));
     check('…a $3 difference, a transaction older than 10 days, and orders nothing paid for are left alone', ['m_far', 'm_old', 'm_oth'].every((k) => st[k].label === 'Ordered' && !st[k].link), JSON.stringify([st.m_far, st.m_old, st.m_oth]));
     check('…the link icon has the transaction in its tooltip (date, payee, memo, amount)', /2026-11-10/.test(st.m_a1.title) && /Amazon/.test(st.m_a1.title) && /Magnesium \+ D/.test(st.m_a1.title) && /100/.test(st.m_a1.title), st.m_a1.title);
     const a1 = model.orders.find((o) => o.order_id === 'm_a1');
     check('…and the transaction id is saved on the order (never reused)', a1.ynab_txn_id === 't_a' && a1.status === 'Entered' && JSON.parse(a1.ynab_txn).payee === 'Amazon', JSON.stringify(a1));
-    check('…a second sync with the same transactions changes nothing more (the id is already spent)', await (async () => { const n = mPatches.length; await mp.reload({ waitUntil: 'load' }); await mp.waitForSelector('.shipment[data-id="m_a1"]', { state: 'attached' }); await mp.waitForTimeout(2200); const s2 = await state(); return mPatches.length === n && s2.m_a2.label === 'Ordered' && s2.m_a1.label === 'Entered' && s2.m_a1.link; })());
+    check('…a second sync with the same transactions changes nothing more (the id is already spent)', await (async () => { const n = mPatches.length; await mp.reload({ waitUntil: 'load' }); await mp.waitForSelector('.shipment[data-id="m_a1"]', { state: 'attached' }); await mp.waitForTimeout(2200); const s2 = await state(); return mPatches.length === n && s2.m_a2.label === 'Ordered' && s2.m_a1.label === 'Receive' && s2.m_a1.link; })());
     // stepping back by hand: the link goes, 'n/a' is stored, and it is never matched again
     await mp.evaluate(() => document.querySelector('.shipment[data-id="m_a1"] .stage-btn[data-stage="ordered"]').click());
     await mp.waitForTimeout(800);

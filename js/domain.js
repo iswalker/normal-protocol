@@ -86,11 +86,13 @@
   // "$" + that prefix reads as "$-45.00" -- pull the sign out and put it
   // ahead of the $ instead ("-$45.00"), same convention as most invoices/
   // statements.
+  // Whole dollars are ROUNDED (32.80 -> $33), not cut off ($32); a figure that rounds to nothing carries no minus sign ("$0", not "-$0").
   function fmtMoney(n) {
     const v = Number(n) || 0;
-    const sign = v < 0 ? '-' : '';
     const abs = Math.abs(v);
-    return sign + '$' + (showCents ? MONEY_FMT.format(abs) : MONEY_FMT0.format(Math.trunc(abs)));
+    const shown = showCents ? Math.round(abs * 100) : Math.round(abs);
+    const sign = v < 0 && shown !== 0 ? '-' : '';
+    return sign + '$' + (showCents ? MONEY_FMT.format(abs) : MONEY_FMT0.format(Math.round(abs)));
   }
   function fmtMoney0(n) {
     const v = Number(n) || 0;

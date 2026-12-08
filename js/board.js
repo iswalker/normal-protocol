@@ -468,6 +468,12 @@
     try { return Number(Function('"use strict"; return (' + clean + ')')()); } catch { return NaN; }
   }
 
+  // The Status button's text. An Entered order reads "Receive": one click is the shortcut to Received (see 'open-stage-menu'),
+  // and the full Status menu is still there on hover (mouse) / hold (touch).
+  function stageButtonLabel(stage) {
+    if (stage === 'entered') return 'Receive';
+    return stage ? stage[0].toUpperCase() + stage.slice(1) : 'Status';
+  }
   function applyShipmentStage(shipEl, stage) {
     const locked = stage != null;
     shipEl.classList.toggle('is-locked', locked);
@@ -475,7 +481,12 @@
       btn.classList.toggle('active', btn.dataset.stage === stage);
     });
     const stageMenuBtn = shipEl.querySelector(':scope > .ship-head > .ship-stage-select');
-    if (stageMenuBtn) stageMenuBtn.textContent = stage ? stage[0].toUpperCase() + stage.slice(1) : 'Status';
+    if (stageMenuBtn) {
+      stageMenuBtn.textContent = stageButtonLabel(stage);
+      stageMenuBtn.classList.toggle('is-receive', stage === 'entered');
+      stageMenuBtn.setAttribute('aria-label', stage === 'entered' ? 'Receive this order' : 'Status');
+      if (stage === 'entered') stageMenuBtn.title = 'Click to receive this order (hover, or hold on a phone, for the Status menu)'; else stageMenuBtn.removeAttribute('title');
+    }
     // A completed order (Ordered / Entered / Received) keeps its place in its section but
     // stays editable -- Price, Qty, "ev N mo" and the include toggle work exactly as they do
     // on an open order (like an Approved one), so a total can still be corrected afterwards.
@@ -569,7 +580,7 @@
             <label>Price <span class="lbl-sub">/ bottle</span></label>
             <div class="field-row">
               <button type="button" class="price-sign-toggle${Number(c.price) < 0 ? ' is-active' : ''}" data-act="toggle-price-sign" title="Make this a credit/negative amount" aria-label="Toggle negative amount"${dis}>${ICON.minus}</button>
-              <div class="input-wrap${c.priceRecordId != null && !isGhost ? ' is-linked' : ''}"${c.priceRecordId != null && !isGhost ? ' data-act="unlink-price"' : ''}><span class="pfx">$</span><input type="text" inputmode="text" data-field="price" value="${c.price}"${dis}${c.priceRecordId != null && !isGhost ? ' readonly tabindex="-1"' : ''}></div>
+              <div class="input-wrap${c.priceRecordId != null && !isGhost ? ' is-linked' : ''}"${c.priceRecordId != null && !isGhost ? ' data-act="unlink-price"' : ''}><span class="pfx">$</span><input type="text" inputmode="text" data-field="price" value="${fmtPriceField(c.price)}"${dis}${c.priceRecordId != null && !isGhost ? ' readonly tabindex="-1"' : ''}></div>
             </div>
           </div>
           <div class="field">
@@ -610,7 +621,7 @@
     // Its items still route through the exact same set-stage action as the
     // 3-way toggle buttons (see openStageMenu), not a separate code path,
     // so promote/demote/confirm-receive all still run.
-    const stageLabel = stage ? stage[0].toUpperCase() + stage.slice(1) : 'Status';
+    const stageLabel = stageButtonLabel(stage);
     return `
     <div class="shipment${locked ? ' is-locked is-collapsed' : ''}${s.notes && s.notes.trim() ? ' notes-open' : ''}" data-id="${block.id}" data-kind="shipment" data-autoship-link="${esc(s.autoshipLink || '').replace(/"/g, '&quot;')}" data-autoship-next="${s.autoshipNextDate || ''}">
       <div class="ship-head">
@@ -620,7 +631,7 @@
         </div>
         <button class="add-btn ship-add" data-act="add-card-ship">${ICON.plus} Item</button>
         <div class="ship-stage">${stageBtns}</div>
-        <button class="ship-stage-select" data-act="open-stage-menu" aria-label="Status" aria-haspopup="true">${stageLabel}</button>
+        <button class="ship-stage-select${stage === 'entered' ? ' is-receive' : ''}" data-act="open-stage-menu" aria-label="${stage === 'entered' ? 'Receive this order' : 'Status'}" aria-haspopup="true"${stage === 'entered' ? ' title="Click to receive this order (hover, or hold on a phone, for the Status menu)"' : ''}>${stageLabel}</button>
         <span class="ship-ynab" style="display:none" role="img" aria-label="Matched to a YNAB transaction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.7-1.7"/></svg></span>
         <span class="ship-autoship-date" data-act="open-autoship-link" style="display:none"></span>
         <span class="ship-names" data-act="toggle-ship-collapse" title="Show the items"></span>
@@ -731,6 +742,15 @@
   // Inventory's own fields, which have the room to spare and keep it.
   // Board-tab only, so this never touches Inventory's formatting.
   function fmtCompact(n) { return String(n).replace(/^(-?)0\./, '$1.'); }
+  // How a Price reads in its field: dollars and cents when there are cents (32.8 -> 32.80), a whole number when there are none
+  // (32.0 -> 32). Blank stays blank (that is a state of its own, see the Price commit).
+  function fmtPriceField(v) {
+    if (v === '' || v == null) return '';
+    const n = Number(v);
+    if (!isFinite(n)) return String(v);
+    const r = Math.round(n * 100) / 100;
+    return Number.isInteger(r) ? String(r) : r.toFixed(2);
+  }
 
   // Calendar-month arithmetic (not +30*n days) -- used to project a ghost's
   // Autoship date forward from its root's, the same N-month cadence "ev N
@@ -4079,7 +4099,7 @@
       const c = STATE.cardData[id];
       const newVal = -(c.price || 0);
       c.price = newVal;
-      inp.value = newVal === 0 ? '' : String(newVal);
+      inp.value = newVal === 0 ? '' : fmtPriceField(newVal);
       if (!c.ghostOf && c.recur) propagateFieldToGhosts(id, 'price', newVal);
       recalcAll();
       persistSoon();
@@ -5789,6 +5809,13 @@
     }
     if (a === 'open-stage-menu') {
       e.stopPropagation();
+      // An Entered order's button reads "Receive": a click goes straight to Received, which opens the Confirm Receive dialog (the
+      // same path as picking Received from the menu; the status only flips once that is approved). The menu stays on hover / hold.
+      if (act.classList.contains('is-receive')) {
+        closeCtxMenu();
+        act.closest('.shipment')?.querySelector('.stage-btn[data-stage="received"]')?.click();
+        return;
+      }
       if (activeCtxMenu && activeCtxMenu._forBtn === act) { closeCtxMenu(); return; }
       openStageMenu(act);
       return;
@@ -7072,7 +7099,7 @@
         val = Math.round(val * 100) / 100;
       }
       c[field] = val;
-      t.value = field === 'qty' ? fmtCompact(val) : String(val);
+      t.value = field === 'qty' ? fmtCompact(val) : fmtPriceField(val);
       if (!c.ghostOf && c.recur) propagateFieldToGhosts(id, field, val);
       recalcAll();
       persist();
@@ -7335,23 +7362,30 @@
   (function initTapFix() {
     if (!window.matchMedia('(pointer: coarse)').matches) return;
     const SEL = '.notes-toggle, .incl-toggle, .add-btn, .ship-stage-select, .card-name[data-act="search-item"], .proj .pv[data-act="open-inv-item"], .autoship-date, .autoship-date-badge, .ship-autoship-date';
-    const MOVE_TOLERANCE = 10;
-    let startX = 0, startY = 0, target = null, moved = false;
+    const MOVE_TOLERANCE = 10, HOLD_MS = 450;
+    let startX = 0, startY = 0, target = null, moved = false, holdTimer = 0, held = false;
     board.addEventListener('touchstart', (e) => {
+      clearTimeout(holdTimer); held = false;
       target = e.target.closest(SEL) || null;
       moved = false;
       if (target) { const t = e.touches[0]; startX = t.clientX; startY = t.clientY; }
+      // Holding an Entered order's "Receive" button opens the Status menu (to step back); a tap is the shortcut to Received
+      if (target && target.classList.contains('is-receive')) {
+        const mine = target;
+        holdTimer = setTimeout(() => { if (target === mine && !moved) { held = true; openStageMenu(mine); } }, HOLD_MS);
+      }
     }, { passive: true });
     board.addEventListener('touchmove', (e) => {
       if (!target) return;
       const t = e.touches[0];
-      if (Math.abs(t.clientX - startX) > MOVE_TOLERANCE || Math.abs(t.clientY - startY) > MOVE_TOLERANCE) moved = true;
+      if (Math.abs(t.clientX - startX) > MOVE_TOLERANCE || Math.abs(t.clientY - startY) > MOVE_TOLERANCE) { moved = true; clearTimeout(holdTimer); }
     }, { passive: true });
     board.addEventListener('touchend', (e) => {
-      const el = target;
-      target = null;
+      const el = target, wasHeld = held;
+      target = null; held = false; clearTimeout(holdTimer);
       if (!el || moved) return;
       e.preventDefault();
+      if (wasHeld) return; // (the hold already opened the menu: letting go is not a tap)
       el.click();
     }, { passive: false });
   })();

@@ -389,7 +389,7 @@
       </div>
       <div class="recv-confirm-warn" id="recv-confirm-warn" style="display:none"></div>
       <table class="recv-confirm-table">
-        <thead><tr><th>Item</th><th colspan="3">On Hand</th></tr></thead>
+        <thead><tr><th>Item</th><th colspan="3">Bottles</th></tr></thead>
         <tbody id="recv-confirm-body"></tbody>
       </table>
       <div class="recv-confirm-footer">
@@ -515,8 +515,13 @@
           // instead of assuming every card is a new bottle being received.
           const add = willWrite ? receiveDelta(c) : 0;
           const after = before + add;
-          const deltaTxt = willWrite ? '(' + (add >= 0 ? '+' : '') + Math.round(add) + ')' : null;
-          body.appendChild(rcRow(c.name, Math.round(before), Math.round(after), deltaTxt));
+          // In BOTTLES (4.8 -> 5.8 (+1)), not capsules (853 -> 1030 (+177)): On Hand is kept in capsules, so divide by the bottle size.
+          // An item counted in plain units (quantity mode: no Dose/Day) has no capsules to convert and keeps its own numbers.
+          const bs = Number(c.bottleSize) || Number((itemMap[key] || {}).bottleSize) || 0;
+          const perBottle = dose > 0 && bs > 0 ? bs : 1;
+          const fmtB = (n) => String(Math.round((n / perBottle) * 10) / 10);
+          const deltaTxt = willWrite ? '(' + (add >= 0 ? '+' : '') + fmtB(add) + ')' : null;
+          body.appendChild(rcRow(c.name, fmtB(before), fmtB(after), deltaTxt));
         });
 
         if (alreadyReceived) {

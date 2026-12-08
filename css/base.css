@@ -790,6 +790,9 @@
       border-radius: 4px; font-size: 13px; font-family: inherit;
       font-variant-numeric: tabular-nums; outline: none;
     }
+    /* In the table the column is a % share (On Hand is ~4% wide), narrower than the 72px above: the editor takes the cell's width instead of
+       spilling over the next column. (The phone cards keep the fixed size.) */
+    #inv-table .inv-edit-input { width: 100%; max-width: 72px; min-width: 0; box-sizing: border-box; padding: 3px 4px; }
 
     /* ── Barcode scanner ── */
     .inv-scan-btn {
