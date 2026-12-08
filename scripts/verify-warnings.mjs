@@ -220,6 +220,7 @@ const SEG_SECONDS = {
   'clicking-a-month-s-title': 6,
   'settings-clear-empty-orders-on': 9,
   'two-cards-of-one-supplement': 1,
+  'approving-an-order-s-autoship-approves': 3,
   'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
   'black-friday-prime-day-spent': 4,
@@ -2215,6 +2216,83 @@ try {
     });
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
+    await rc.close();
+  }
+
+  // ── Approving an order's Autoship date approves the items inside it too (and revoking it revokes them) ──
+  if (mine('approving-an-order-s-autoship-approves')) {
+    const rc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const rp = await rc.newPage();
+    const errs = [];
+    rp.on('pageerror', (e) => errs.push(String(e)));
+    const link = 'https://shop.example.com/p/1';
+    const aBody = {
+      months: [{ month: M1.month, year: M1.year, position: 1 }],
+      orders: [
+        { order_id: 'o_ap', month: M1.month, year: M1.year, merchant: 'Approve Co', position: 1, status: 'Staged', notes: null, autoship_next_date: D_NEXT_MID },
+        { order_id: 'o_ap_locked', month: M1.month, year: M1.year, merchant: 'Placed Co', position: 2, status: 'Ordered', notes: null, autoship_next_date: D_NEXT_MID },
+      ],
+      items: [
+        card('oi_ap_a', 'o_ap', M1, 1, 1, 'Ap Alpha', { autoship_link: link, autoship_next_date: D_NEXT_MID }),
+        card('oi_ap_b', 'o_ap', M1, 1, 2, 'Ap Beta', { autoship_link: link, autoship_next_date: D_NEXT_MID }),
+        card('oi_ap_c', 'o_ap', M1, 1, 3, 'Ap Gamma (no autoship details)', {}),
+        card('oi_ap_l', 'o_ap_locked', M1, 2, 1, 'Ap Locked', { autoship_link: link, autoship_next_date: D_NEXT_MID }),
+      ],
+    };
+    const saved = [];
+    await rp.route('**/api/orders', (r) => {
+      if (r.request().method() === 'GET') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(aBody) });
+      try { saved.push(JSON.parse(r.request().postData() || '{}')); } catch { /* ignore */ }
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, updated_at: '2026-01-01T00:00:00Z' }) });
+    });
+    await rp.goto(base, { waitUntil: 'load' });
+    await rp.waitForSelector('.card[data-id="oi_ap_a"]', { timeout: 15000 });
+    await rp.waitForTimeout(600);
+    const st = () => rp.evaluate(() => {
+      const ap = (id) => { const c = document.querySelector('.card[data-id="' + id + '"] .autoship-date'); return c ? c.classList.contains('is-approved') : null; };
+      const sh = document.querySelector('.shipment[data-id="o_ap"]');
+      return { a: ap('oi_ap_a'), b: ap('oi_ap_b'), c: ap('oi_ap_c'), locked: ap('oi_ap_l'), orderDate: sh.querySelector('.ship-autoship-date')?.classList.contains('is-approved'), orderApproved: sh.classList.contains('is-approved') };
+    });
+    let s = await st();
+    check('Order approval: to begin with nothing is approved (the order\'s own date, and the items that carry the date)', s.orderDate === false && s.a === false && s.b === false && s.orderApproved === false, JSON.stringify(s));
+    await rp.evaluate(() => window.SupplementBoard.setAutoshipApproved('ship', 'o_ap', true));
+    await rp.waitForTimeout(300);
+    s = await st();
+    check('Approving the ORDER\'s Autoship date approves every item inside that carries it', s.orderDate === true && s.a === true && s.b === true, JSON.stringify(s));
+    check('...so the whole order reads Approved (it did not before: each item was still pending)', s.orderApproved === true, JSON.stringify(s));
+    check('...an item with no Autoship details is covered by the order\'s own approval (nothing of its own to approve)', s.c === null || s.c === false);
+    await rp.waitForTimeout(900);
+    const lastSave = JSON.stringify(saved[saved.length - 1] || {});
+    check('...and it is saved: both items carry the approved date in the save', (lastSave.match(new RegExp('"autoship_approved":"' + D_NEXT_MID + '"', 'g')) || []).length >= 3, lastSave.slice(0, 300));
+    check('A placed (Ordered) order is left alone', (await rp.evaluate(() => window.SupplementBoard.setAutoshipApproved('ship', 'o_ap_locked', true)), (await st()).locked !== true));
+    await rp.evaluate(() => window.SupplementBoard.setAutoshipApproved('ship', 'o_ap', false));
+    await rp.waitForTimeout(300);
+    s = await st();
+    check('Revoking the order\'s approval revokes its items\' too (one switch for the whole order)', s.orderDate === false && s.a === false && s.b === false && s.orderApproved === false, JSON.stringify(s));
+    // the Autoship window's own "Approved" box on an order does the same
+    await rp.evaluate(([d, l]) => window.SupplementBoard.saveShipAutoship('o_ap', l, d, true, 1), [D_NEXT_MID, link]);
+    await rp.waitForTimeout(300);
+    s = await st();
+    check('Ticking Approved in the order\'s Autoship window approves its items as well', s.orderDate === true && s.a === true && s.b === true && s.orderApproved === true, JSON.stringify(s));
+    await rp.evaluate(([d, l]) => window.SupplementBoard.saveShipAutoship('o_ap', l, d, undefined, 1), [D_NEXT_MID, link]);
+    await rp.waitForTimeout(200);
+    check('Saving the window without touching the box leaves the approvals as they were', (await st()).a === true && (await st()).orderDate === true);
+    // an item approved on its own is still its own business
+    await rp.evaluate(() => { window.SupplementBoard.setAutoshipApproved('ship', 'o_ap', false); window.SupplementBoard.setAutoshipApproved('card', 'oi_ap_a', true); });
+    await rp.waitForTimeout(300);
+    s = await st();
+    check('Approving one item alone does not approve the order or its other items', s.a === true && s.b === false && s.orderDate === false, JSON.stringify(s));
+    // the order badge: items toggled on / quantity of every item (like Planned / Max)
+    await rp.evaluate(() => window.SupplementBoard.setAutoshipApproved('ship', 'o_ap', false));
+    const badge = () => rp.evaluate(() => document.querySelector('.shipment[data-id="o_ap"] .scount').textContent.replace(/\s+/g, ' ').trim());
+    check('Order badge: 3 items of 1 each, all toggled on, read "3 / 3"', (await badge()) === '3 / 3', await badge());
+    await rp.evaluate(() => document.querySelector('.card[data-id="oi_ap_c"] [data-act="toggle-include"]').click());
+    await rp.waitForTimeout(300);
+    check('Order badge: toggling an item OFF lowers the item count but the 2nd figure still includes it ("2 / 3", not "2 / 2")', (await badge()) === '2 / 3', await badge());
+    await rp.evaluate(() => { document.querySelector('.card[data-id="oi_ap_a"] [data-act="toggle-include"]').click(); });
+    await rp.waitForTimeout(300);
+    check('...and with two toggled off it reads "1 / 3"', (await badge()) === '1 / 3', await badge());
+    check('Approval: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
   }
 

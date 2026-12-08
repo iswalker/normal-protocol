@@ -1461,6 +1461,7 @@
             const c = STATE.cardData[cardEl.dataset.id];
             const inc = c && c.includeInMonthTotal;
             const plan = countsTowardPlanned(c); // (not for a Separate Budget item -- it still counts in Max)
+            if (c && c.name !== '__divider__') sQty += Number(c.qty) || 0; // (the badge's 2nd figure: every item, toggled off or not -- like Max; the 1st counts the ones toggled on)
             const hiddenBySearch = cardEl.classList.contains('search-hide');
             if (!hiddenBySearch) sMax += cost;
             if (!shipLocked) {
@@ -1469,10 +1470,10 @@
                 maxItems += cost;
                 if (plan) plannedItems += cost;
               }
-              if (inc) { sCount++; sQty += Number(c.qty) || 0; }
+              if (inc) sCount++;
               if (plan) sTot += cost;
             } else {
-              if (inc) { sCount++; sQty += Number(c.qty) || 0; }
+              if (inc) sCount++;
               if (plan) sTot += cost;
             }
             // track min new run-out across all ordered cards (needs Inventory data)
@@ -1486,7 +1487,7 @@
           node.querySelector('.ship-total .amt').textContent = SB.fmtMoney(sTot);
           node.querySelector('.ship-total .ship-max').textContent = ' / ' + SB.fmtMoney(sMax);
           node._planned = sTot; node._max = sMax; // read by the section headers' totals (renderSectionTotals)
-          // "items / total quantity" -- e.g. 3 items of 2 each reads "3 / 6" (the same split the $ total has: Planned / Max)
+          // "items / total quantity" -- e.g. 3 items of 2 each reads "3 / 6": the items toggled ON, over the quantity of ALL of them (the same split the $ total has: Planned / Max)
           { const sc = node.querySelector('.scount'), q = String(Math.round(sQty * 100) / 100); const html = sCount + '<span class="scount-q"> / ' + q + '</span>'; if (sc.dataset.h !== html) { sc.dataset.h = html; sc.innerHTML = html; } }
           updateShipNames(node);
           updateShipYnab(node);
@@ -2836,6 +2837,21 @@
     return out;
   }
 
+  // Approving (or revoking) an ORDER's Autoship date does the same for every item inside it that has a date of its own. An item with
+  // Autoship details takes its order's date (syncItemDatesFromShip) but is approved separately (see shipAllApproved), so approving the
+  // order alone used to leave each of them pending. An item without a date is covered by the order's own approval; a projected copy
+  // (a ghost) never carries one; a placed (locked) order is not approved at all.
+  function approveItemsOfShip(shipId, on) {
+    const s = STATE.shipmentData[shipId];
+    if (!s || s.stage) return;
+    const shipEl = board.querySelector(`.shipment[data-id="${shipId}"]`);
+    if (!shipEl) return;
+    shipEl.querySelectorAll(':scope > .ship-body > .card[data-id]').forEach((cardEl) => {
+      const c = STATE.cardData[cardEl.dataset.id];
+      if (!c || c.name === '__divider__' || c.ghostOf || !c.autoshipNextDate) return;
+      c.autoshipApproved = on ? c.autoshipNextDate : '';
+    });
+  }
   function setAutoshipApprovedMany(targets, on) {
     targets = withAutoshipTwins(targets);
     let any = false;
@@ -2843,6 +2859,7 @@
       const d = kind === 'ship' ? STATE.shipmentData[id] : STATE.cardData[id];
       if (!d || !d.autoshipNextDate) return;
       d.autoshipApproved = on ? d.autoshipNextDate : '';
+      if (kind === 'ship') approveItemsOfShip(id, on);
       any = true;
     });
     if (!any) return false;
@@ -8359,6 +8376,7 @@
         shipEl.dataset.autoshipNext = nextDate || '';
         propagateShipmentAutoship(shipEl, link, nextDate, s.autoshipEvery || 0);
         syncItemDatesFromShip(shipEl);
+        if (approved !== undefined && nextDate) approveItemsOfShip(id, !!approved); // (after the items took the order's date: the approval is stored per date)
       }
       recalcAll();
       persist();
