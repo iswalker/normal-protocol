@@ -3392,7 +3392,7 @@
       clearStripSelection();
     }, true);
     document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !stripSel.size) return;
+      if (e.key !== 'Escape' || !stripSel.size || e.__escBlurred) return; // (a press that only let go of a field is spent: see the Esc handler by the search box)
       const ae = document.activeElement;
       if (ae && ae.matches && ae.matches('input, textarea, [contenteditable]')) return;
       clearStripSelection();
@@ -6556,13 +6556,21 @@
       applyToAllMonths('', wasFiltered);
       input.blur();
     });
-    // Esc with nothing being typed in is the ×: every filter off. It is the LAST thing Esc does -- it first belongs to whatever is open
-    // (a menu, a dialog, a picker, the Inventory window, the settings panel) and to a selection (items / months picked in the strip), which
-    // their own handlers close or clear on the same key. This runs in the capture phase, so it sees that state as it was before they ran.
+    // Esc, in order:
+    //  1. on the board, whatever is being edited (a name, a note, a price, a quantity ...) lets go of the focus -- and that is ALL this press
+    //     does (the same press must not also clear a selection or the filters: see __escBlurred below);
+    //  2. with nothing being typed in, it is the ×: every filter off. That is the LAST thing Esc does -- it first belongs to whatever is open
+    //     (a menu, a dialog, a picker, the Inventory window, the settings panel) and to a selection (items / months picked in the strip), which
+    //     their own handlers close or clear on the same key.
+    // This runs in the capture phase, so it sees that state as it was before they ran. (The search box in the header has its own Esc: it
+    // empties itself and lets go. Fields in dialogs and the Inventory window belong to those, which close on Esc.)
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       const ae = document.activeElement;
-      if (ae && ae.matches && ae.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return; // (typing: Esc belongs to the field)
+      if (ae && ae.matches && ae.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) {
+        if (ae.closest('#tab-board')) { e.__escBlurred = true; ae.blur(); } // (blurring commits the edit, as Enter does)
+        return; // (typing: this press is the field's)
+      }
       if (!anyFilterOn() || clearBtn.disabled) return;
       if (activeCtxMenu || activePicker || selected.size || stripSel.size) return;
       if (document.getElementById('inv-modal-ov')?.classList.contains('open') || document.getElementById('settings-panel')?.classList.contains('open')) return;
@@ -7746,7 +7754,7 @@
       if (card) toggleSelected(card); else clearSelection();
     });
 
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected.size) { const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('input, textarea, [contenteditable]'))) clearSelection(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected.size && !e.__escBlurred) { const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('input, textarea, [contenteditable]'))) clearSelection(); } });
     document.getElementById('sel-chip-clear')?.addEventListener('click', clearSelection);
   })();
 

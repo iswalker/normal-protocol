@@ -2275,6 +2275,27 @@ try {
     check('...with a text field focused Esc does NOT clear the filters', await filtered() && (await ep.locator('#global-search-input').inputValue()) === 'Aone');
     await idle(); await esc();
     check('...once nothing is focused, it does', !(await filtered()));
+    // 4b. editing a name: Esc lets go of it (the first job of Esc), and only that
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400); await idle();
+    const nameSel = '.shipment[data-id="o_e1"] .ship-name';
+    await ep.locator(nameSel).click({ button: 'right' });
+    check('Esc: right-clicking an order name starts editing it (contenteditable, focused)', await ep.evaluate((s) => { const n = document.querySelector(s); return n.getAttribute('contenteditable') === 'true' && document.activeElement === n; }, nameSel));
+    await esc();
+    check('Esc while editing an order name removes the focus (and the editing)...', await ep.evaluate((s) => { const n = document.querySelector(s); return document.activeElement !== n && !n.matches(':focus') && n.getAttribute('contenteditable') !== 'true'; }, nameSel), '');
+    check('...and that press did nothing else: the filter is still on, the name is as it was', (await filtered()) && (await ep.locator(nameSel).textContent()).trim() === 'Alpha Co');
+    await esc();
+    check('...the next Esc then clears the filters', !(await filtered()));
+    // 4c. the same for a quantity and an item's notes
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400);
+    await ep.locator('.card[data-id="oi_e1"] input[data-field="qty"]').click();
+    await esc();
+    check('Esc while editing a quantity removes the focus and leaves the filters', (await noneFocused()) && (await ep.evaluate(() => { const a = document.activeElement; return !a || !a.matches('input'); })) && await filtered());
+    await ep.evaluate(() => { const n = document.querySelector('.card[data-id="oi_e1"] .card-notes'); n.closest('.card').classList.add('notes-open'); n.focus(); });
+    check('Esc: an item\'s notes are focused', await ep.evaluate(() => document.activeElement && document.activeElement.classList.contains('card-notes')));
+    await esc();
+    check('...Esc removes the focus from the notes too, filters untouched', (await ep.evaluate(() => !(document.activeElement && document.activeElement.classList.contains('card-notes')))) && await filtered());
+    await idle(); await esc();
+    check('...and with nothing focused the next Esc clears the filters', !(await filtered()));
     // 5. a menu is open: Esc closes the menu first
     await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400); await idle();
     await ep.evaluate(() => document.querySelector('.card[data-id="oi_e1"] [data-act="open-card-menu"]').click());
