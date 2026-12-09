@@ -223,6 +223,7 @@ const SEG_SECONDS = {
   'an-entered-order-s-status-button': 4,
   'dollar-figures-round-properly': 2,
   'month-strip-click-with-unfiltered-totals': 3,
+  'a-pinned-merchant-is-a-search-term': 3,
   'approving-an-order-s-autoship-approves': 3,
   'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
@@ -2221,6 +2222,44 @@ try {
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
+  }
+
+  // ── A pinned merchant is a search TERM: every order whose name CONTAINS it (not only an exact match) ──
+  if (mine('a-pinned-merchant-is-a-search-term')) {
+    const pc = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+    const pp = await pc.newPage();
+    const errs = [];
+    pp.on('pageerror', (e) => errs.push(String(e)));
+    const mkOrder = (id, name, pos) => ({ order_id: id, month: M0.month, year: M0.year, merchant: name, position: pos, status: 'Staged', notes: null, autoship_next_date: D_APPROVED });
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [mkOrder('o_p1', 'Blue Sky Vitamin', 1), mkOrder('o_p2', 'Blue Sky Extra', 2), mkOrder('o_p3', 'Other Co', 3), mkOrder('o_p4', 'Sky High', 4)],
+      items: [card('oi_p1', 'o_p1', M0, 1, 1, 'Pone', {}), card('oi_p2', 'o_p2', M0, 2, 1, 'Ptwo', {}), card('oi_p3', 'o_p3', M0, 3, 1, 'Pthree', {}), card('oi_p4', 'o_p4', M0, 4, 1, 'Pfour', {})],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await pp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'st', prev_updated_at: 'st' })));
+    await pp.route('**/api/board-settings', (r) => jf(r, r.request().method() === 'GET' ? { pinnedMerchants: ['Blue Sky', 'sky EXT'], dismissedWarnings: [], merchantShorthand: [], notes: '', ynabCategories: { bf: '', pd: '' } } : { ok: true }));
+    await pp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await pp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await pp.goto(base, { waitUntil: 'load' });
+    await pp.waitForSelector('.shipment[data-id="o_p1"]', { state: 'attached', timeout: 15000 });
+    await pp.waitForSelector('#pinned-merchants-desktop .pin-chip', { timeout: 10000 });
+    await pp.waitForTimeout(800);
+    const shown = () => pp.evaluate(() => ['o_p1', 'o_p2', 'o_p3', 'o_p4'].filter((id) => { const s = document.querySelector('.shipment[data-id="' + id + '"]'); return s && !s.classList.contains('search-hide') && s.getClientRects().length > 0; }));
+    const rows = () => pp.locator('.warn-row .warn-name').allTextContents().then((a) => a.map((x) => x.trim()).sort());
+    const chip = (term) => pp.locator('#pinned-merchants-desktop .pin-chip', { hasText: term });
+    check('Pinned merchants: to begin with every order shows, and every order has a Needs Attention row', (await shown()).length === 4 && (await rows()).length === 4, JSON.stringify([await shown(), await rows()]));
+    await chip('Blue Sky').click(); await pp.waitForTimeout(500);
+    check('Pinning the term "Blue Sky" keeps every order whose name CONTAINS it (Blue Sky Vitamin AND Blue Sky Extra) and hides the rest', JSON.stringify(await shown()) === '["o_p1","o_p2"]', JSON.stringify(await shown()));
+    check('...Needs Attention follows: only the rows of orders containing the term', JSON.stringify(await rows()) === '["Blue Sky Extra","Blue Sky Vitamin"]', JSON.stringify(await rows()));
+    check('...the chip is the active one, and its tooltip says "containing"', await chip('Blue Sky').evaluate((e) => e.classList.contains('active') && /containing/.test(e.title)));
+    await chip('Blue Sky').click(); await pp.waitForTimeout(400);
+    check('Clicking the active chip again turns it off: every order is back', (await shown()).length === 4);
+    await chip('sky EXT').click(); await pp.waitForTimeout(500);
+    check('A term from the MIDDLE of a name, in other capitals ("sky EXT"), matches "Blue Sky Extra" and nothing else', JSON.stringify(await shown()) === '["o_p2"]' && JSON.stringify(await rows()) === '["Blue Sky Extra"]', JSON.stringify([await shown(), await rows()]));
+    check('...and only that chip is active', (await chip('sky EXT').evaluate((e) => e.classList.contains('active'))) && !(await chip('Blue Sky').evaluate((e) => e.classList.contains('active'))));
+    check('Pinned-term match: no page errors', errs.length === 0, JSON.stringify(errs));
+    await pc.close();
   }
 
   // ── The month strip showing UNFILTERED totals: a month click clears the filters and goes there; with filtered totals it only navigates ──

@@ -1937,8 +1937,8 @@
     const merchant = (kind === 'ship' ? name : where) || '';
     if (globalReceiveOnly) return false;
     if (globalAutoshipOnly) return !isRunout && !!link;
-    const pm = globalPinnedMerchant.toLowerCase();
-    if (pm && (isRunout || merchant.toLowerCase() !== pm)) return false;
+    const pm = globalPinnedMerchant.trim().toLowerCase();
+    if (pm && (isRunout || !merchant.toLowerCase().includes(pm))) return false; // (a pinned merchant is a search term: any order CONTAINING it)
     const lq = globalSearchQuery.trim().toLowerCase();
     if (lq && !(String(name || '').toLowerCase().includes(lq) || (where || '').toLowerCase().includes(lq))) return false;
     return true;
@@ -6111,7 +6111,7 @@
   function renderPinnedMerchants() {
     const html = pinnedMerchants.map((name) => {
       const active = globalPinnedMerchant.toLowerCase() === name.toLowerCase();
-      return `<button type="button" class="inv-scan-btn pin-chip${active ? ' active' : ''}${shortOf(name) ? ' has-short' : ''}" data-merchant="${esc(name).replace(/"/g, '&quot;')}" title="Filter to &quot;${esc(name)}&quot; shipments — right-click/hold to unpin"><span class="pc-full">${esc(name)}</span>${shortOf(name) ? `<span class="pc-short">${esc(shortOf(name))}</span>` : ''}</button>`;
+      return `<button type="button" class="inv-scan-btn pin-chip${active ? ' active' : ''}${shortOf(name) ? ' has-short' : ''}" data-merchant="${esc(name).replace(/"/g, '&quot;')}" title="Filter to shipments containing &quot;${esc(name)}&quot; — right-click/hold to unpin"><span class="pc-full">${esc(name)}</span>${shortOf(name) ? `<span class="pc-short">${esc(shortOf(name))}</span>` : ''}</button>`;
     }).join('');
     ['pinned-merchants-desktop', 'pinned-merchants-mobile'].forEach((id) => {
       const cont = document.getElementById(id);
@@ -6426,10 +6426,11 @@
     const lq = q.trim().toLowerCase();
     // A pinned merchant stacks with the text query (AND), not an alternate
     // mode like globalAutoshipOnly is -- "Shipment name = Amazon (pinned)
-    // AND find text NMN anywhere". It only ever narrows to a shipment's own
-    // exact name (case-insensitive), matching what was actually pinned.
+    // AND find text NMN anywhere". It narrows to the orders whose own name
+    // CONTAINS the pinned term (case-insensitive) -- a term, like the search box's,
+    // not an exact name: pinning "Amazon" keeps "Amazon" and "Amazon Fresh".
     const merchantActive = !!globalPinnedMerchant;
-    const lpm = globalPinnedMerchant.toLowerCase();
+    const lpm = globalPinnedMerchant.trim().toLowerCase();
     const filterActive = globalAutoshipOnly || globalAttentionOnly || globalReceiveOnly || !!lq || merchantActive;
     const list = monthEl.querySelector('.month-list');
     if (!list) return;
@@ -6452,7 +6453,7 @@
         // A pinned merchant is shipment-scoped -- a mismatch hides this
         // shipment and every item in it outright, regardless of any item's
         // own text match, before the usual text/autoship matching even runs.
-        if (merchantActive && shipName !== lpm) {
+        if (merchantActive && !shipName.includes(lpm)) {
           node.querySelectorAll(':scope .ship-body > .card').forEach((cardEl) => {
             cardEl.classList.add('search-hide');
           });
