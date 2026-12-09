@@ -2265,11 +2265,13 @@ try {
         { order_id: 'o_en1', month: M0.month, year: M0.year, merchant: 'Enter One', position: 1, status: 'Entered', notes: null },
         { order_id: 'o_en2', month: M0.month, year: M0.year, merchant: 'Enter Two', position: 2, status: 'Entered', notes: null },
         { order_id: 'o_ord', month: M0.month, year: M0.year, merchant: 'Just Ordered', position: 3, status: 'Ordered', notes: null },
+        { order_id: 'o_stg', month: M0.month, year: M0.year, merchant: 'Still Open', position: 4, status: 'Staged', notes: null },
       ],
       items: [
         card('oi_en1', 'o_en1', M0, 1, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 2 }),
         card('oi_en2', 'o_en2', M0, 2, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 1 }),
         card('oi_ord', 'o_ord', M0, 3, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 1 }),
+        card('oi_stg', 'o_stg', M0, 4, 1, 'Recv Probe', { price_per_bottle: 10, order_qty_bottles: 1 }),
       ],
     });
     const open = async (ctxOpts) => {
@@ -2303,6 +2305,19 @@ try {
       const o = await info(rp, 'o_ord');
       check('...an Ordered order keeps its "Ordered" label and its caret', o.label === 'Ordered' && !o.receive && /▾/.test(o.caret), JSON.stringify(o));
       const btn = rp.locator('.shipment[data-id="o_en1"] > .ship-head > .ship-stage-select');
+      const look = (sel) => rp.evaluate((sel) => { const b = document.querySelector(sel); const s = getComputedStyle(b); return { color: s.color, border: s.borderTopColor, bg: s.backgroundColor }; }, sel);
+      const rest = await look('.shipment[data-id="o_en1"] > .ship-head > .ship-stage-select');
+      const plain = await look('.shipment[data-id="o_ord"] > .ship-head > .ship-stage-select');
+      const addItem = await look('.shipment[data-id="o_stg"] > .ship-head .add-btn');
+      check('Receive at rest is monochrome like "+ Item" and the other Status buttons (grey text and border, not teal)', JSON.stringify(rest) === JSON.stringify(plain) && rest.color === addItem.color && rest.border === addItem.border, JSON.stringify({ rest, plain, addItem }));
+      await btn.hover(); await rp.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
+      const hot = await look('.shipment[data-id="o_en1"] > .ship-head > .ship-stage-select');
+      await rp.mouse.move(5, 5); await rp.waitForTimeout(450); // (the Status menu closes)
+      await rp.locator('.shipment[data-id="o_stg"] > .ship-head .add-btn').hover();
+      await rp.waitForTimeout(300); // ("+ Item" fades its colours over 0.12s)
+      const addHot = await look('.shipment[data-id="o_stg"] > .ship-head .add-btn');
+      await rp.mouse.move(5, 5); await rp.waitForTimeout(450);
+      check('...and turns teal on hover, exactly as "+ Item" does', hot.color !== rest.color && hot.border !== rest.border && hot.color === addHot.color && hot.border === addHot.border, JSON.stringify({ hot, addHot }));
       await btn.hover(); await rp.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
       const items = await rp.locator('.ship-ctx-menu .ship-ctx-item').allTextContents();
       check('Hovering it still shows the whole Status menu (Entered marked), so you can step back', items.join('|') === 'Status (clear)|Approved|Ordered|Entered|Received' && await rp.locator('.ship-ctx-menu .ctx-active').textContent() === 'Entered', items.join('|'));

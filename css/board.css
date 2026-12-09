@@ -995,8 +995,8 @@
     #tab-board .ship-stage-select::after {
       content: '▾'; font-size: 17px; color: var(--ink-3); margin: 0px -3px -2px -4px;
     }
-    /* an Entered order: the button reads "Receive" and is a one-click shortcut (no caret; the Status menu is on hover / hold) */
-    #tab-board .ship-stage-select.is-receive { color: var(--accent-deep); border-color: var(--accent); font-weight: 600; }
+    /* an Entered order: the button reads "Receive" and is a one-click shortcut (no caret; the Status menu is on hover / hold). It looks like
+       "+ Item" beside it: grey at rest, teal on hover -- the plain .ship-stage-select colours above, nothing extra. */
     #tab-board .ship-stage-select.is-receive::after { content: none; }
     /* Shipment-level Autoship date -- same look/interactivity as a card's
        own .autoship-date-badge (click follows the link, hover/hold edits
