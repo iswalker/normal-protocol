@@ -2996,9 +2996,12 @@
       if (!name || !amt) return;
       const isCur = (name + '_' + year) === curKey;
       const isZero = parseFloat(amt.replace(/[^0-9.\-]/g, '')) === 0;
-      const noCol = monthEl.classList.contains('search-hide'); // (no column on the board right now: nothing to jump to)
+      // While the strip shows the UNFILTERED totals (the button pinned), a month in it is "show me this month as it really is": clicking
+      // clears the filters and goes there (see the strip's click handler), so even a month the filter hides has something to go to.
+      const clearGo = filtered && stripAllPinned;
+      const noCol = monthEl.classList.contains('search-hide') && !clearGo; // (no column on the board right now: nothing to jump to)
       cells.push(
-        `<div class="month-strip-cell${isCur ? ' is-current' : ''}${isZero ? ' is-zero' : ''}${noCol ? ' is-nocol' : ''}" data-month-id="${esc(monthEl.dataset.id)}"${noCol ? '' : ` title="Jump to ${esc(name)}"`}>` +
+        `<div class="month-strip-cell${isCur ? ' is-current' : ''}${isZero ? ' is-zero' : ''}${noCol ? ' is-nocol' : ''}" data-month-id="${esc(monthEl.dataset.id)}"${noCol ? '' : ` title="${clearGo ? 'Clear the filters and go to ' : 'Jump to '}${esc(name)}"`}>` +
         `<span class="month-strip-amt">${amt}</span>` +
         `<span class="month-strip-mon">${name}</span></div>`
       );
@@ -3331,8 +3334,17 @@
       setStripRange(stripAnchor || cell.dataset.monthId, cell.dataset.monthId, null); return;
     }
     clearStripSelection();
-    if (!cell || cell.classList.contains('is-nocol')) return;
+    if (!cell) return;
     const monthEl = board.querySelector(`.month[data-id="${cell.dataset.monthId}"]`);
+    // The strip is showing the UNFILTERED totals (button pinned): a month click comes off the filters and goes to that month -- the same as
+    // clicking its title while filtered (filters off with the month held where it is, then the board glides to it).
+    if (monthEl && stripAllPinned && anyFilterOn()) {
+      window.SupplementBoard.clearFilters(monthEl.dataset.id);
+      scrollElementIntoBoardView(monthEl);
+      return;
+    }
+    // Showing the FILTERED totals: just navigate, the filters stay (a month with no column on the board has nothing to go to)
+    if (cell.classList.contains('is-nocol')) return;
     if (!monthEl || monthEl.classList.contains('search-hide')) return;
     scrollElementIntoBoardView(monthEl);
   });

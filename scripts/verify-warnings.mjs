@@ -222,6 +222,7 @@ const SEG_SECONDS = {
   'two-cards-of-one-supplement': 1,
   'an-entered-order-s-status-button': 4,
   'dollar-figures-round-properly': 2,
+  'month-strip-click-with-unfiltered-totals': 3,
   'approving-an-order-s-autoship-approves': 3,
   'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
@@ -2220,6 +2221,62 @@ try {
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
+  }
+
+  // ── The month strip showing UNFILTERED totals: a month click clears the filters and goes there; with filtered totals it only navigates ──
+  if (mine('month-strip-click-with-unfiltered-totals')) {
+    const sc = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const sp = await sc.newPage();
+    const errs = [];
+    sp.on('pageerror', (e) => errs.push(String(e)));
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }, { month: M1.month, year: M1.year, position: 2 }, { month: M2.month, year: M2.year, position: 3 }],
+      orders: [
+        { order_id: 'o_u0', month: M0.month, year: M0.year, merchant: 'Alpha Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_u1', month: M1.month, year: M1.year, merchant: 'Beta Co', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_u2', month: M2.month, year: M2.year, merchant: 'Gamma Co', position: 1, status: 'Staged', notes: null },
+      ],
+      items: [card('oi_u0', 'o_u0', M0, 1, 1, 'Aone', { price_per_bottle: 10 }), card('oi_u1', 'o_u1', M1, 1, 1, 'Bone', { price_per_bottle: 20 }), card('oi_u2', 'o_u2', M2, 1, 1, 'Cone', { price_per_bottle: 30 })],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await sp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'st', prev_updated_at: 'st' })));
+    await sp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await sp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await sp.goto(base, { waitUntil: 'load' });
+    await sp.waitForSelector('.card[data-id="oi_u0"]', { state: 'attached', timeout: 15000 });
+    await sp.waitForTimeout(1500);
+    const id0 = M0.month + '_' + M0.year, id1 = M1.month + '_' + M1.year, id2 = M2.month + '_' + M2.year;
+    const cell = (id) => sp.locator('.month-strip-cell[data-month-id="' + id + '"]');
+    const info = (id) => sp.evaluate((id) => { const c = document.querySelector('.month-strip-cell[data-month-id="' + id + '"]'); return { nocol: c.classList.contains('is-nocol'), title: c.title, cur: c.classList.contains('is-current') }; }, id);
+    const q = () => sp.locator('#global-search-input').inputValue();
+    const filtered = () => sp.evaluate(() => document.getElementById('tab-board').classList.contains('is-filtered'));
+    const visible = (card) => sp.evaluate((id) => { const c = document.querySelector('.card[data-id="' + id + '"]'); return !!c && !c.classList.contains('search-hide') && !c.closest('.search-hide'); }, card);
+    // 1. filtered totals, a month that HAS a column: it navigates and the filters stay
+    await sp.locator('#global-search-input').fill('one'); // matches all three: every month has a column
+    await sp.locator('#global-search-input').fill('Aone');
+    await sp.waitForTimeout(700);
+    check('Strip, filtered totals: the filter hides the other months (no column there)', (await info(id1)).nocol && !(await info(id0)).nocol, JSON.stringify([await info(id0), await info(id1)]));
+    await cell(id0).click(); await sp.waitForTimeout(700);
+    check('Strip, filtered totals: clicking a month that has a column just navigates (the filter stays on)', (await q()) === 'Aone' && (await filtered()) && (await info(id0)).cur, JSON.stringify([await q(), await info(id0)]));
+    // 2. unfiltered totals pinned: a month the filter hides can be clicked -- the filters come off and the board goes there
+    await sp.locator('#unfiltered-btn').click();
+    await sp.mouse.move(700, 600); await sp.waitForTimeout(300);
+    const pinned = await info(id1);
+    check('Strip, unfiltered totals pinned: the hidden month is now clickable, and its tip says the filters will clear', !pinned.nocol && /^Clear the filters and go to /.test(pinned.title), JSON.stringify(pinned));
+    await cell(id1).click(); await sp.waitForTimeout(1100);
+    check('...clicking it clears the search and every other filter, and the strip returns to its normal totals', (await q()) === '' && !(await filtered()) && (await sp.evaluate(() => getComputedStyle(document.getElementById('unfiltered-btn')).display === 'none')), JSON.stringify([await q(), await filtered()]));
+    check('...the month is on the board again (its order is back) and it is where the board went (the current month in the strip)', (await visible('oi_u1')) && (await info(id1)).cur && (await visible('oi_u2')) && (await visible('oi_u0')), JSON.stringify([await visible('oi_u1'), await info(id1)]));
+    // 3. same with a month that does have a column: pinned means "unfilter and go"
+    await sp.locator('#global-search-input').fill('Aone'); await sp.waitForTimeout(600);
+    await sp.locator('#unfiltered-btn').click(); await sp.mouse.move(700, 600); await sp.waitForTimeout(300);
+    await cell(id2).click(); await sp.waitForTimeout(1100);
+    check('Strip, unfiltered totals pinned: any month click unfilters and goes there (Month 3 here)', (await q()) === '' && !(await filtered()) && (await visible('oi_u2')) && (await info(id2)).cur, JSON.stringify([await q(), await filtered(), await info(id2)]));
+    // 4. only peeking (hovering the button) leaves the hidden month non-clickable
+    await sp.locator('#global-search-input').fill('Aone'); await sp.waitForTimeout(600);
+    await sp.locator('#unfiltered-btn').hover(); await sp.waitForTimeout(300);
+    check('Hovering the button only peeks: a hidden month stays non-clickable there', (await info(id1)).nocol);
+    check('Month strip click: no page errors', errs.length === 0, JSON.stringify(errs));
+    await sc.close();
   }
 
   // ── Dollar figures round (32.80 -> $33, not $32); a Price reads 32.80 when it has cents and 32 when it has none ──
