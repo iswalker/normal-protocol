@@ -6556,6 +6556,21 @@
       applyToAllMonths('', wasFiltered);
       input.blur();
     });
+    // Esc with nothing being typed in is the ×: every filter off. It is the LAST thing Esc does -- it first belongs to whatever is open
+    // (a menu, a dialog, a picker, the Inventory window, the settings panel) and to a selection (items / months picked in the strip), which
+    // their own handlers close or clear on the same key. This runs in the capture phase, so it sees that state as it was before they ran.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const ae = document.activeElement;
+      if (ae && ae.matches && ae.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return; // (typing: Esc belongs to the field)
+      if (!anyFilterOn() || clearBtn.disabled) return;
+      if (activeCtxMenu || activePicker || selected.size || stripSel.size) return;
+      if (document.getElementById('inv-modal-ov')?.classList.contains('open') || document.getElementById('settings-panel')?.classList.contains('open')) return;
+      const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+      if ([...document.querySelectorAll('.scan-overlay, .autoship-cal, .warn-ign-pop, .inv-picker, .price-tip, .ship-ctx-menu')].some(shown)) return;
+      e.preventDefault();
+      clearBtn.click(); // (the same as clicking it: text, Autoship, Attention, Receive and the pinned merchant all reset)
+    }, true);
     // Header "Autoship" button -- same board-wide filtering path as the
     // search box, just matched on a saved Autoship link instead of text.
     // Toggles: clicking again while already active turns it back off.

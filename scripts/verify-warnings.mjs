@@ -224,6 +224,7 @@ const SEG_SECONDS = {
   'dollar-figures-round-properly': 2,
   'month-strip-click-with-unfiltered-totals': 3,
   'a-pinned-merchant-is-a-search-term': 3,
+  'escape-with-nothing-focused-clears-the': 4,
   'approving-an-order-s-autoship-approves': 3,
   'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
@@ -2222,6 +2223,93 @@ try {
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
+  }
+
+  // ── Esc with nothing being typed in clears every filter (the ×) -- after menus, dialogs, Inventory and selections have had their Esc ──
+  if (mine('escape-with-nothing-focused-clears-the')) {
+    const ec = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+    const ep = await ec.newPage();
+    const errs = [];
+    ep.on('pageerror', (e) => errs.push(String(e)));
+    const mk = (id, name, pos) => ({ order_id: id, month: M0.month, year: M0.year, merchant: name, position: pos, status: 'Staged', notes: null });
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [mk('o_e1', 'Alpha Co', 1), mk('o_e2', 'Beta Co', 2)],
+      items: [card('oi_e1', 'o_e1', M0, 1, 1, 'Aone', { price_per_bottle: 10 }), card('oi_e2', 'o_e2', M0, 2, 1, 'Bone', { price_per_bottle: 20 })],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await ep.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'st', prev_updated_at: 'st' })));
+    await ep.route('**/api/board-settings', (r) => jf(r, r.request().method() === 'GET' ? { pinnedMerchants: ['Alpha Co'], dismissedWarnings: [], merchantShorthand: [], notes: '', ynabCategories: { bf: '', pd: '' } } : { ok: true }));
+    await ep.route('**/api/inventory-items**', (r) => jf(r, []));
+    await ep.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await ep.goto(base, { waitUntil: 'load' });
+    await ep.waitForSelector('.card[data-id="oi_e1"]', { state: 'attached', timeout: 15000 });
+    await ep.waitForSelector('#pinned-merchants-desktop .pin-chip', { timeout: 10000 });
+    await ep.waitForTimeout(800);
+    const filtered = () => ep.evaluate(() => document.getElementById('tab-board').classList.contains('is-filtered') && !document.getElementById('global-search-clear').disabled);
+    const shown = (id) => ep.evaluate((id) => { const c = document.querySelector('.card[data-id="' + id + '"]'); return !!c && !c.classList.contains('search-hide') && !c.closest('.search-hide'); }, id);
+    const esc = async () => { await ep.keyboard.press('Escape'); await ep.waitForTimeout(450); };
+    const idle = async () => { await ep.mouse.click(4, 450); await ep.waitForTimeout(150); }; // (a click on empty page: nothing is focused any more)
+    const noneFocused = () => ep.evaluate(() => { const a = document.activeElement; return !a || a === document.body || !a.matches('input, textarea, select, [contenteditable]'); });
+    // 1. a text search
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(500);
+    await idle();
+    check('Esc: with a search on and nothing being typed in, Esc clears it (like the ×): text empty, every item back', (await filtered()) && (await noneFocused()) && !(await shown('oi_e2')), '');
+    await esc();
+    check('...search box empty, the filter off, the other order is visible again, the × disabled', (await ep.locator('#global-search-input').inputValue()) === '' && !(await filtered()) && (await shown('oi_e2')) && (await shown('oi_e1')));
+    // 2. a pinned merchant
+    await ep.locator('#pinned-merchants-desktop .pin-chip').click(); await ep.waitForTimeout(400);
+    check('Esc: (a pinned merchant on) the other order is hidden', (await filtered()) && !(await shown('oi_e2')));
+    await esc();
+    check('...Esc turns the pinned merchant off too (chip deselected, everything shown)', !(await filtered()) && (await shown('oi_e2')) && !(await ep.locator('#pinned-merchants-desktop .pin-chip').evaluate((e) => e.classList.contains('active'))));
+    // 3. the Autoship button
+    await ep.locator('#inv-autoship-btn').click(); await ep.waitForTimeout(400);
+    check('Esc: (the Autoship filter on) the board is filtered', await filtered());
+    await esc();
+    check('...Esc turns the Autoship filter off', !(await filtered()) && (await shown('oi_e2')));
+    // 4. typing somewhere: Esc belongs to the field, not the filters
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400);
+    await ep.locator('.card[data-id="oi_e1"] input[data-field="price"]').click();
+    check('Esc: a price field is focused', !(await noneFocused()));
+    await esc();
+    check('...with a text field focused Esc does NOT clear the filters', await filtered() && (await ep.locator('#global-search-input').inputValue()) === 'Aone');
+    await idle(); await esc();
+    check('...once nothing is focused, it does', !(await filtered()));
+    // 5. a menu is open: Esc closes the menu first
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400); await idle();
+    await ep.evaluate(() => document.querySelector('.card[data-id="oi_e1"] [data-act="open-card-menu"]').click());
+    await ep.waitForSelector('.ship-ctx-menu', { timeout: 3000 });
+    await esc();
+    check('Esc with a menu open closes the menu and leaves the filters', (await ep.locator('.ship-ctx-menu').count()) === 0 && await filtered());
+    await esc();
+    check('...and the next Esc clears them', !(await filtered()));
+    // 6. the Inventory window is open: Esc closes it first
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400);
+    await ep.locator('#inv-search-link').click(); await ep.waitForSelector('#inv-modal-ov.open', { timeout: 5000 });
+    await ep.mouse.click(760, 20); await ep.waitForTimeout(100); // (focus off the Inventory filter box)
+    if (!(await noneFocused())) await ep.evaluate(() => document.activeElement.blur());
+    await esc();
+    check('Esc with the Inventory window open closes it and leaves the filters', !(await ep.evaluate(() => document.getElementById('inv-modal-ov').classList.contains('open'))) && await filtered());
+    await esc();
+    check('...and the next Esc clears them', !(await filtered()));
+    // 7. a selection: Esc clears it first
+    await ep.locator('#global-search-input').fill('Aone'); await ep.waitForTimeout(400); await idle();
+    const cb = await ep.locator('.card[data-id="oi_e1"]').boundingBox();
+    await ep.mouse.move(8, cb.y + cb.height / 2); await ep.mouse.down(); await ep.mouse.move(cb.x + 40, cb.y + cb.height / 2 + 3, { steps: 5 }); await ep.mouse.up();
+    await ep.waitForTimeout(200);
+    const picked = await ep.evaluate(() => document.querySelectorAll('.card.is-selected').length);
+    if (picked === 1) {
+      await esc();
+      check('Esc with items selected clears the selection and leaves the filters', (await ep.evaluate(() => document.querySelectorAll('.card.is-selected').length)) === 0 && await filtered());
+      await esc();
+      check('...and the next Esc clears the filters', !(await filtered()));
+    } else {
+      check('Esc with items selected (the drag-select did not pick the card here: layering not exercised)', false, 'picked ' + picked);
+    }
+    // 8. nothing to clear: Esc is harmless
+    await esc();
+    check('Esc with no filter on does nothing (and no errors)', !(await filtered()) && errs.length === 0, JSON.stringify(errs));
+    await ec.close();
   }
 
   // ── A pinned merchant is a search TERM: every order whose name CONTAINS it (not only an exact match) ──
