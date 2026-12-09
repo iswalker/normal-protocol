@@ -225,6 +225,7 @@ const SEG_SECONDS = {
   'month-strip-click-with-unfiltered-totals': 3,
   'a-pinned-merchant-is-a-search-term': 3,
   'escape-with-nothing-focused-clears-the': 4,
+  'clicking-an-order-s-name-filters': 3,
   'approving-an-order-s-autoship-approves': 3,
   'the-board-boots-in-one-pass': 4,
   'punt-on-one-recurring-item': 2,
@@ -2073,7 +2074,7 @@ try {
     const l1 = await leftOf('o_k1');
     await kp.evaluate(() => document.querySelector('.shipment[data-id="o_k1"] .ship-name').click()); // (a script click: Playwright's own would scroll the order into view)
     await kp.waitForTimeout(300);
-    check('Order title (unfiltered): clicking it does nothing (no editing, no move)', (await nameOf('o_k1').getAttribute('contenteditable')) === null && (await leftOf('o_k1')) === l1);
+    check('Order title (unfiltered): clicking it filters to that name (typed into Search, as an item name does) and does not start editing', (await nameOf('o_k1').getAttribute('contenteditable')) === null && (await kp.locator('#global-search-input').inputValue()) === (await nameOf('o_k1').textContent()).trim() && (await kp.evaluate(() => document.getElementById('tab-board').classList.contains('is-filtered'))));
     await kp.locator('#global-search-input').fill('one');
     await kp.waitForTimeout(800);
     const g0 = await leftOf('o_k2');
@@ -2223,6 +2224,56 @@ try {
     check('Run-out chain: toggling the lower one ON (it now sorts above, being the bigger order): right away it is the one that starts first and the other runs on from it', d.oi_b_off.order !== d.oi_b_on.order && (() => { const hi = d.oi_b_on.order < d.oi_b_off.order ? d.oi_b_on : d.oi_b_off, lo = hi === d.oi_b_on ? d.oi_b_off : d.oi_b_on; return lo.d[0] === hi.d[hi.d.length - 1]; })(), JSON.stringify(d));
     check('Run-out chain: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
+  }
+
+  // ── Clicking an order's name, board NOT filtered: filter to every order with that name (like an item's name); while filtered: unfilter and go there ──
+  if (mine('clicking-an-order-s-name-filters')) {
+    const nc = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+    const np = await nc.newPage();
+    const errs = [];
+    np.on('pageerror', (e) => errs.push(String(e)));
+    const mk = (id, name, m, pos) => ({ order_id: id, month: m.month, year: m.year, merchant: name, position: pos, status: 'Staged', notes: null });
+    const model = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }, { month: M1.month, year: M1.year, position: 2 }],
+      orders: [mk('o_n1', 'Alpha Co', M0, 1), mk('o_n2', 'Beta Co', M0, 2), mk('o_n3', 'Alpha Co', M1, 1), mk('o_n4', 'Gamma Co', M1, 2)],
+      items: [card('oi_n1', 'o_n1', M0, 1, 1, 'Xone', {}), card('oi_n2', 'o_n2', M0, 2, 1, 'Xtwo', {}), card('oi_n3', 'o_n3', M1, 1, 1, 'Xthree', {}), card('oi_n4', 'o_n4', M1, 2, 1, 'Xfour', {})],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await np.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, model) : jf(r, { ok: true, updated_at: 'st', prev_updated_at: 'st' })));
+    await np.route('**/api/inventory-items**', (r) => jf(r, []));
+    await np.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await np.goto(base, { waitUntil: 'load' });
+    await np.waitForSelector('.shipment[data-id="o_n1"]', { state: 'attached', timeout: 15000 });
+    await np.waitForTimeout(800);
+    const shown = () => np.evaluate(() => ['o_n1', 'o_n2', 'o_n3', 'o_n4'].filter((id) => { const s = document.querySelector('.shipment[data-id="' + id + '"]'); return s && !s.classList.contains('search-hide') && s.getClientRects().length > 0; }));
+    const q = () => np.locator('#global-search-input').inputValue();
+    const filtered = () => np.evaluate(() => document.getElementById('tab-board').classList.contains('is-filtered'));
+    const nameOf = (id) => np.locator('.shipment[data-id="' + id + '"] .ship-name');
+    check('Order name click: to begin with nothing is filtered and every order shows', !(await filtered()) && (await shown()).length === 4);
+    await nameOf('o_n1').hover();
+    check('...hovering an order\'s name hints that a click filters to that name', /Filter to every order named "Alpha Co"/.test(await nameOf('o_n1').getAttribute('title') || ''), await nameOf('o_n1').getAttribute('title'));
+    await np.locator('.month[data-id="' + M0.month + '_' + M0.year + '"] .month-title .mname').click(); await np.waitForTimeout(400);
+    check('A month title click with nothing filtered still does nothing to the filters', !(await filtered()) && (await q()) === '');
+    await nameOf('o_n1').click(); await np.waitForTimeout(600);
+    check('Clicking an order name (not filtered) types it into Search and filters to every order with that name (both Alpha Co orders, in two months)', (await q()) === 'Alpha Co' && (await filtered()) && JSON.stringify(await shown()) === '["o_n1","o_n3"]', JSON.stringify([await q(), await shown()]));
+    check('...and the × is lit, like after clicking an item\'s name', await np.evaluate(() => !document.getElementById('global-search-clear').disabled));
+    await np.evaluate(() => { document.getElementById('global-search-clear').click(); });
+    await np.waitForTimeout(500);
+    // while filtered: unfilter and go to that order (as before)
+    await np.locator('#global-search-input').fill('Gamma'); await np.waitForTimeout(500);
+    check('Order name click: (filtered to "Gamma") only Gamma Co shows', JSON.stringify(await shown()) === '["o_n4"]', JSON.stringify(await shown()));
+    await nameOf('o_n4').hover();
+    check('...and now the hint says the click clears the filters and goes to the order', /Clear the filters and go to this order/.test(await nameOf('o_n4').getAttribute('title') || ''));
+    await nameOf('o_n4').click(); await np.waitForTimeout(1000);
+    check('Clicking an order name WHILE filtered is unchanged: the filters come off (search empty), every order is back', !(await filtered()) && (await q()) === '' && (await shown()).length === 4, JSON.stringify([await q(), await shown()]));
+    // renaming is not a filter click
+    await nameOf('o_n2').click({ button: 'right' });
+    check('Right-click still renames (editing starts, nothing is filtered)', (await nameOf('o_n2').getAttribute('contenteditable')) === 'true' && !(await filtered()));
+    await nameOf('o_n2').click(); await np.waitForTimeout(300);
+    check('...and clicking inside a name that is being edited does not filter either', !(await filtered()) && (await q()) === '');
+    await np.keyboard.press('Escape');
+    check('Order name click: no page errors', errs.length === 0, JSON.stringify(errs));
+    await nc.close();
   }
 
   // ── Esc with nothing being typed in clears every filter (the ×) -- after menus, dialogs, Inventory and selections have had their Esc ──

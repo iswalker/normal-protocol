@@ -3351,14 +3351,31 @@
   // Clicking a month's title while a filter is on clears every filter AND goes to that month: the filters come off with
   // the month held exactly where it is (the months around it appear without anything sliding), then the board glides
   // to put it at the leading edge -- and it becomes the "current" month in the strip.
+  // NOT filtered: clicking an order's name filters the board to every order with that name, exactly as if it had been typed into the
+  // header Search box (the same thing clicking an item's name does). Month titles do nothing here.
   board.addEventListener('click', (e) => {
     const t = e.target.closest('.month-title .mname, .month-title .msub, .ship-name:not([contenteditable])');
-    if (!t || !anyFilterOn()) return;
+    if (!t) return;
+    if (!anyFilterOn()) {
+      if (!t.matches('.ship-name')) return;
+      const name = (t.textContent || '').trim();
+      const input = document.getElementById('global-search-input');
+      if (!name || !input) return;
+      input.value = name;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     const monthEl = t.closest('.month');
     if (!monthEl) return;
     window.SupplementBoard.clearFilters(monthEl.dataset.id);
     // (an order's title goes to THAT order, not just its month)
     scrollElementIntoBoardView(t.matches('.ship-name') ? (t.closest('.shipment') || monthEl) : monthEl);
+  });
+  board.addEventListener('mouseover', (e) => {
+    const n = e.target.closest && e.target.closest('.ship-name:not([contenteditable])');
+    if (!n) return;
+    const tip = anyFilterOn() ? 'Clear the filters and go to this order' : 'Filter to every order named "' + (n.textContent || '').trim() + '" \u2014 right-click to rename';
+    if (n.title !== tip) n.title = tip;
   });
   (function initStripSelect() {
     const strip = stripEl();
