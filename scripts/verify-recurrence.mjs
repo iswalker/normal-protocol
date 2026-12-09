@@ -363,6 +363,112 @@ try {
     check('End Date: with one set the item menu reads "Edit End Date"', (await page.evaluate(() => [...document.querySelectorAll('.ship-ctx-menu .ship-ctx-item')].map((e) => e.textContent.trim()))).includes('Edit End Date'));
     await ctx.close();
   }
+  {
+    // "End After": a number of times in all (the item itself is the first), either / or with "Continue Through"
+    const { ctx, page } = await fresh();
+    let s = await series(page);
+    const total = s.length;
+    const openEnd = async () => {
+      await page.evaluate(() => document.querySelector('.card[data-id="oi_root"] [data-act="open-card-menu"]').click());
+      await page.waitForSelector('.ship-ctx-menu');
+      await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /End Date/ }).click();
+      await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    };
+    const dlg = () => page.evaluate(() => ({ count: document.getElementById('series-end-count').value, month: document.querySelector('#series-end-month .snm-dd-val').textContent, clear: document.getElementById('series-end-clear').style.display !== 'none', msg: document.getElementById('series-end-msg').textContent, open: getComputedStyle(document.getElementById('series-end-overlay')).display !== 'none' }));
+    const saveCount = async (v) => { await page.fill('#series-end-count', String(v)); await page.click('#series-end-save'); await settle(page); };
+    await openEnd();
+    const labels = await page.evaluate(() => [...document.querySelectorAll('#series-end-overlay label')].map((l) => l.textContent));
+    let d = await dlg();
+    check('End After: the End Date dialog has "Continue Through" and "End After", both empty to begin with (no Clear yet)', labels.join('|') === 'Continue Through|End After' && d.count === '' && d.month === 'Month' && !d.clear, JSON.stringify({ labels, d }));
+    await saveCount(3);
+    s = await series(page);
+    check('End After 3: the item itself and 2 more at the interval, then no more', s.length === 3 && gaps(s).every((g) => g === 1) && !s[0].ghost && s[1].ghost && s[2].ghost, JSON.stringify(s.map((c) => c.mi)));
+    check('...written to the note ("Ends after 3 times"), carried by the projections and saved', (await rootNotes(page)) === 'Ends after 3 times' && s.every((c) => c.notes === 'Ends after 3 times') && dbItems().some((i) => i.notes === 'Ends after 3 times'), JSON.stringify({ n: await rootNotes(page), db: dbItems().map((i) => i.notes) }));
+    const star = await page.evaluate(() => { const b = document.querySelector('.card[data-id="oi_root"] .recur-end'); return { shown: getComputedStyle(b).display !== 'none', title: b.title }; });
+    check('...a * appears after "ev N mo", and hovering it says how many times', star.shown && /3 times/.test(star.title), JSON.stringify(star));
+    await page.click('.card[data-id="oi_root"] .recur-end');
+    await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    d = await dlg();
+    check('End After: reopening shows the count (3) in its field, no month chosen, and Clear End Date', d.count === '3' && d.month === 'Month' && d.clear, JSON.stringify(d));
+    // either / or
+    await pickEnd(page, 2);
+    d = await dlg();
+    check('Either/or: choosing a month empties the count', d.count === '' && d.month !== 'Month', JSON.stringify(d));
+    await page.fill('#series-end-count', '4');
+    d = await dlg();
+    check('...and typing a count empties the month', d.count === '4' && d.month === 'Month', JSON.stringify(d));
+    await page.fill('#series-end-count', '4x5');
+    check('...the count takes digits only', (await dlg()).count === '45');
+    await page.fill('#series-end-count', '0'); await page.click('#series-end-save');
+    d = await dlg();
+    check('Validation: 0 is refused with a message, and nothing changes (dialog stays open, note as it was)', d.open && /whole number/.test(d.msg) && (await rootNotes(page)) === 'Ends after 3 times', JSON.stringify(d));
+    await page.fill('#series-end-count', '99'); await page.click('#series-end-save');
+    d = await dlg();
+    check('...and so is a number over 60', d.open && /1 to 60/.test(d.msg) && (await rootNotes(page)) === 'Ends after 3 times', JSON.stringify(d));
+    await page.fill('#series-end-count', '4'); await page.click('#series-end-save'); await settle(page);
+    s = await series(page);
+    check('Changing 3 to 4 replaces the prefix (no stacking) and adds one more occurrence', (await rootNotes(page)) === 'Ends after 4 times' && s.length === 4, JSON.stringify({ n: await rootNotes(page), len: s.length }));
+    // switching to a date replaces the count form
+    await openEnd();
+    await pickEnd(page, 1);
+    check('Either/or: the count field is empty once a month is chosen, so Save writes the month', (await dlg()).count === '');
+    await page.click('#series-end-save'); await settle(page);
+    s = await series(page);
+    check('Switching to "Continue Through" replaces "Ends after 4 times" with the month (root + 1 more)', (await rootNotes(page)) === 'Ends after ' + lab(1) && !/times/.test(await rootNotes(page)) && s.length === 2, JSON.stringify({ n: await rootNotes(page), len: s.length }));
+    await openEnd();
+    check('...and the dialog then shows that month with the count field empty', await (async () => { const x = await dlg(); return x.count === '' && x.month.startsWith(lab(1)); })());
+    await saveCount(1);
+    s = await series(page);
+    check('End After 1: just the item itself, no projections', s.length === 1 && (await rootNotes(page)) === 'Ends after 1 time', JSON.stringify({ n: await rootNotes(page), len: s.length }));
+    await openEnd(); await page.click('#series-end-clear'); await settle(page);
+    s = await series(page);
+    check('Clear End Date from a count end: back to indefinite, note and * gone', s.length === total && (await rootNotes(page)) === '', JSON.stringify({ n: await rootNotes(page), len: s.length, total }));
+    await ctx.close();
+  }
+  {
+    // the count is of OCCURRENCES at the interval: 2 with ev 3 = the item and one more 3 months on; changing the interval keeps the count
+    const { ctx, page } = await fresh();
+    await setEv(page, 'oi_root', 3);
+    await page.evaluate(() => document.querySelector('.card[data-id="oi_root"] [data-act="open-card-menu"]').click());
+    await page.waitForSelector('.ship-ctx-menu');
+    await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /End Date/ }).click();
+    await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    await page.fill('#series-end-count', '2'); await page.click('#series-end-save'); await settle(page);
+    let s = await series(page);
+    check('End After 2 every 3 months: placed once at the root and once 3 months later, then no more', s.length === 2 && s[1].mi - s[0].mi === 3 && s[1].ghost, JSON.stringify(s.map((c) => c.mi)));
+    await setEv(page, 'oi_root', 2);
+    s = await series(page);
+    check('...changing the interval to 2 keeps "2 times": the item and one more, now 2 months on', s.length === 2 && s[1].mi - s[0].mi === 2 && (await rootNotes(page)) === 'Ends after 2 times', JSON.stringify({ g: s.map((c) => c.mi), n: await rootNotes(page) }));
+    await setEv(page, 'oi_root', '');
+    check('...clearing "ev N mo" ends the recurrence altogether and takes the end with it', (await series(page)).length === 1 && (await rootNotes(page)) === '', JSON.stringify({ n: await rootNotes(page), len: (await series(page)).length }));
+    await ctx.close();
+  }
+  {
+    // ordering the item uses up one: the next copy becomes the root with one fewer left
+    const { ctx, page } = await fresh();
+    await page.evaluate(() => document.querySelector('.card[data-id="oi_root"] [data-act="open-card-menu"]').click());
+    await page.waitForSelector('.ship-ctx-menu');
+    await page.locator('.ship-ctx-menu .ship-ctx-item', { hasText: /End Date/ }).click();
+    await page.waitForSelector('#series-end-overlay', { state: 'visible' });
+    await page.fill('#series-end-count', '3'); await page.click('#series-end-save'); await settle(page);
+    let s = await series(page);
+    check('End After 3 (ordering): to begin with the root and 2 projections', s.length === 3 && s.every((c) => c.notes === 'Ends after 3 times'), JSON.stringify(s.map((c) => c.notes)));
+    await page.evaluate(() => document.querySelector('.shipment[data-id="o_root"] [data-act="set-stage"][data-stage="ordered"]').click());
+    await settle(page);
+    s = await series(page);
+    check('Ordering the root: the next copy takes over with ONE FEWER left ("Ends after 2 times") and the series is that copy plus one more', s.length === 3 && !s[1].ghost && s[1].notes === 'Ends after 2 times' && s[2].ghost && s[2].notes === 'Ends after 2 times', JSON.stringify(s.map((c) => [c.ghost, c.notes])));
+    check('...the order just placed keeps its own count (3), so un-ordering it hands the role back unchanged', s[0].notes === 'Ends after 3 times', JSON.stringify(s.map((c) => c.notes)));
+    // un-order it: the role goes back to the first card, with its count, and every copy carries it again
+    await page.evaluate(() => document.querySelector('.shipment[data-id="o_root"] [data-act="set-stage"][data-stage="ordered"]').click());
+    await settle(page);
+    s = await series(page);
+    check('Un-ordering hands the root role back with the full count: all copies read "Ends after 3 times" again', s.length === 3 && !s[0].ghost && s.every((c) => c.notes === 'Ends after 3 times'), JSON.stringify(s.map((c) => [c.ghost, c.notes])));
+    await page.evaluate(() => document.querySelector('.shipment[data-id="o_root"] [data-act="set-stage"][data-stage="ordered"]').click());
+    await settle(page);
+    check('...and ordering it again counts down the same way (2 left on the next copy)', (await series(page))[1].notes === 'Ends after 2 times');
+    check('...and it is saved (no 4th occurrence appears: the series still ends after the same last month)', dbItems().filter((i) => !String(i.order_item_id).startsWith('oi_root')).length === 2, JSON.stringify(dbItems().map((i) => [i.order_item_id, i.notes])));
+    await ctx.close();
+  }
 
   {
     // an every-2-months series: the label is the last occurrence, not the deleted month

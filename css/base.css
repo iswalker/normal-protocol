@@ -696,6 +696,8 @@
     .mr-modal .mr-notes { width: 100%; box-sizing: border-box; resize: vertical; min-height: 90px; font: inherit; font-size: 13px; line-height: 1.4; }
     .mr-modal .mr-lead.is-bad { border-color: #d9534f; background: rgba(217,83,79,.08); }
     .mr-modal .mr-use-warn { color: #b3261e; font-weight: 600; }
+    /* the End Date dialog: "Continue Through" or "End After", one of the two */
+    .se-or { text-align: center; font-size: 11px; color: var(--ink-60); margin: -4px 0 6px; letter-spacing: .04em; text-transform: uppercase; }
     /* a stack being saved: the Monthly Cost of the items using it shows the same spinner as a board Run-Out after a Dose / Day edit */
     #inv-table td.inv-monthly.is-calc { position: relative; color: transparent; }
     #inv-table td.inv-monthly.is-calc::after, .inv-card-val.inv-monthly.is-calc::after {

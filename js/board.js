@@ -857,9 +857,10 @@
       const endBtn = cardEl.querySelector('.recur-end');
       if (endBtn) {
         const m = c.recur ? SERIES_END_RE.exec(c.notes || '') : null;
-        const label = m ? m[1].slice(0, 1).toUpperCase() + m[1].slice(1).toLowerCase() + (m[2] ? ' ' + m[2] : '') : '';
+        const cnt = m && m[3] ? seriesEndCount(c) : null;
+        const label = m && m[1] ? m[1].slice(0, 1).toUpperCase() + m[1].slice(1).toLowerCase() + (m[2] ? ' ' + m[2] : '') : '';
         endBtn.classList.toggle('is-on', !!m);
-        const title = m ? 'Continues through ' + label + (c.ghostOf ? '' : ' \u2014 click to change or clear') : '';
+        const title = m ? (cnt != null ? 'Placed ' + countLabel(cnt) + ' in all' : 'Continues through ' + label) + (c.ghostOf ? '' : ' \u2014 click to change or clear') : '';
         if (endBtn.title !== title) endBtn.title = title;
       }
     }
@@ -3787,7 +3788,16 @@
   // series back to recurring indefinitely, and the user can keep typing after it
   // ("Ends after Dec.  Need to figure this one out").
   const MONTH_RE = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
-  const SERIES_END_RE = new RegExp('^\\s*Ends after ' + MONTH_RE + '(?: (\\d{4}))?(?![A-Za-z])\\.?[\\s\\u00a0]*', 'i');
+  // Two forms of the same prefix: "Ends after Dec" (the last month it recurs in) or "Ends after 3 times" (how many times it is placed in all:
+  // the item itself counts as the first, so 2 = this one and one more, at the interval, then no more). Groups: 1 month, 2 year, 3 count.
+  const SERIES_END_RE = new RegExp('^\\s*Ends after (?:' + MONTH_RE + '(?: (\\d{4}))?|(\\d+) times?)(?![A-Za-z])\\.?[\\s\\u00a0]*', 'i');
+  // The count form's number, or null (no end, or a date end)
+  function seriesEndCount(src) {
+    const m = SERIES_END_RE.exec((src && src.notes) || '');
+    const n = m && m[3] ? Math.round(Number(m[3])) : NaN;
+    return n >= 1 ? n : null;
+  }
+  const countLabel = (n) => n + (n === 1 ? ' time' : ' times');
   // Month index in the board's own timeline as year*12 + month, or null if unknown.
   // A pseudo-month counts as the real month it stands in for (Black Friday = Dec, Prime Day = Jun).
   function monthOrd(mi) {
@@ -3831,10 +3841,14 @@
     return isPseudoName(src.name) && pseudo >= 0 ? pseudo : normal;
   }
   // Where the root's note says the series stops (a monthOrd), or null for "no end".
-  // With no year ("Ends after Dec") it's the first such month on or after the root's.
+  // With no year ("Ends after Dec") it's the first such month on or after the root's; "Ends after N times" is the Nth occurrence.
   function seriesEndOrd(src, srcOrd) {
     const m = SERIES_END_RE.exec(src.notes || '');
     if (!m) return null;
+    if (m[3]) { // "Ends after N times": the root, then N-1 more at the interval (the interval may change later: the count stays)
+      const n = seriesEndCount(src);
+      return n == null ? null : srcOrd + (n - 1) * Math.max(1, Math.min(MAX_RECUR_MONTHS, Math.round(Number(src.recur)) || 1));
+    }
     const mon = MONTH_NAMES.findIndex((n) => n.toLowerCase() === m[1].toLowerCase());
     if (mon < 0) return null;
     return m[2] ? Number(m[2]) * 12 + mon : srcOrd + ((mon - (srcOrd % 12) + 12) % 12);
@@ -3885,7 +3899,12 @@
                 <div class="snm-dd-list" role="listbox"></div>
               </div>
             </div>
+            <div class="se-or">or</div>
+            <div class="snm-field full"><label for="series-end-count">End After</label>
+              <input id="series-end-count" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="# of times" title="How many times in all it is placed: this item counts as the first, so 2 = this one and one more, at its interval, then no more">
+            </div>
           </div>
+          <div class="pr-note" id="series-end-hint">Either a last month or a number of times, not both. The item itself counts as the first time (2 = this one and one more).</div>
           <div class="scan-status-msg" id="series-end-msg"></div>
           <div class="snm-footer">
             <button class="autoship-clear-btn" id="series-end-clear" style="display:none">Clear End Date</button>
@@ -3896,7 +3915,10 @@
       document.body.appendChild(endOv);
     }
     const dd = endOv.querySelector('#series-end-dd'), btn = endOv.querySelector('#series-end-month'), list = dd.querySelector('.snm-dd-list');
-    const cur = seriesEndOrd(root, rootOrd);
+    const curCount = seriesEndCount(root);
+    const cur = curCount == null ? seriesEndOrd(root, rootOrd) : null; // (a date end: the count form fills the other field)
+    const countInp = endOv.querySelector('#series-end-count');
+    countInp.value = curCount != null ? String(curCount) : '';
     // Every month from the item's own one on, with Black Friday / Prime Day right after the month they follow. A pseudo-month
     // ends the series at the real month it stands in for (Black Friday = Dec), so picking it stores that month.
     const rootPseudo = findCardLocation(rootId).monthIdx >= 0 ? structure[rootMi].name : '';
@@ -3933,7 +3955,14 @@
       paint();
       const a = optEls()[active]; if (a) list.scrollTop = Math.max(0, a.offsetTop - list.clientHeight / 2 + a.offsetHeight / 2);
     };
-    const choose = (i) => { chosen = opts[i] || null; active = i; closeList(); paint(); btn.focus(); };
+    const choose = (i) => { chosen = opts[i] || null; active = i; if (chosen) countInp.value = ''; closeList(); paint(); btn.focus(); }; // (either / or: a month clears the count)
+    // ...and a number clears the month. Digits only.
+    countInp.oninput = () => {
+      const d = countInp.value.replace(/\D/g, '').slice(0, 2);
+      if (d !== countInp.value) countInp.value = d;
+      if (d) { chosen = null; paint(); }
+      endOv.querySelector('#series-end-msg').textContent = '';
+    };
     btn.onclick = () => { if (isOpen()) closeList(); else openList(); };
     list.onmousedown = (e) => e.preventDefault(); // (keeps the focus on the button)
     list.onclick = (e) => { const o = e.target.closest('.snm-dd-opt'); if (o) choose(Number(o.dataset.i)); };
@@ -3949,7 +3978,7 @@
     };
     closeList(); paint();
     endOv.querySelector('#series-end-name').textContent = root.name || 'Item';
-    endOv.querySelector('#series-end-clear').style.display = cur != null ? '' : 'none';
+    endOv.querySelector('#series-end-clear').style.display = cur != null || curCount != null ? '' : 'none';
     endOv.querySelector('#series-end-msg').textContent = '';
     endOv.style.display = 'flex';
     const close = () => { endOv.style.display = 'none'; document.removeEventListener('keydown', onKey); };
@@ -3964,7 +3993,14 @@
       close();
     };
     const onSave = () => {
-      if (!chosen) { endOv.querySelector('#series-end-msg').textContent = 'Pick the last month this item should recur in.'; return; }
+      const msg = endOv.querySelector('#series-end-msg');
+      if (countInp.value.trim() !== '') {
+        const n = Number(countInp.value.trim());
+        if (!Number.isInteger(n) || n < 1 || n > MAX_RECUR_MONTHS) { msg.textContent = 'Enter a whole number of times, 1 to ' + MAX_RECUR_MONTHS + '.'; return; }
+        apply(countLabel(n)); // ("Ends after 3 times")
+        return;
+      }
+      if (!chosen) { msg.textContent = 'Pick the last month this item should recur in, or how many times.'; return; }
       const o = chosen.ord;
       apply(MONTH_NAMES[o % 12] + (o - rootOrd >= 12 ? ' ' + Math.floor(o / 12) : '')); // (a year only when "Dec" alone would be ambiguous)
     };
@@ -3976,7 +4012,7 @@
     bind('#series-end-close', close); bind('#series-end-cancel', close); bind('#series-end-save', onSave); bind('#series-end-clear', () => apply(''));
     endOv.onclick = (e) => { if (e.target === endOv) close(); };
     document.addEventListener('keydown', onKey);
-    setTimeout(() => btn.focus(), 50);
+    setTimeout(() => (curCount != null ? countInp : btn).focus(), 50);
   }
 
   // What deleting this projection would do, or null when it isn't a pure
@@ -4559,7 +4595,11 @@
     // It becomes the series' driver, so it must carry the series' interval and
     // (if the root's note says the series ends) that end too.
     STATE.cardData[firstId].recur = src.recur;
-    if (SERIES_END_RE.test(src.notes || '') && !SERIES_END_RE.test(STATE.cardData[firstId].notes || '')) {
+    // "Ends after N times": the outgoing root has used one up, so the new root has N-1 left (whatever it carried as a projection is
+    // replaced). The outgoing root keeps its own N, so handing the root role back (an un-ordered order) restores the count.
+    const srcCount = seriesEndCount(src);
+    if (srcCount != null) STATE.cardData[firstId].notes = withSeriesEnd(STATE.cardData[firstId].notes, countLabel(Math.max(1, srcCount - 1)));
+    else if (SERIES_END_RE.test(src.notes || '') && !SERIES_END_RE.test(STATE.cardData[firstId].notes || '')) {
       STATE.cardData[firstId].notes = (src.notes.match(SERIES_END_RE)[0].replace(/[.\s\u00a0]+$/, '')) + (STATE.cardData[firstId].notes ? '.  ' + STATE.cardData[firstId].notes : '');
     }
     STATE.cardData[firstId].autoshipEvery = src.autoshipEvery || null;
@@ -4593,6 +4633,7 @@
       const gEl = cardElById(id);
       if (gEl) gEl.dataset.ghostOf = firstId;
     });
+    if (srcCount != null) propagateFieldToGhosts(firstId, 'notes', STATE.cardData[firstId].notes); // (the projections carry the new count too)
     syncGhosts(firstId);
   }
 
@@ -4632,6 +4673,8 @@
         const gEl = cardElById(otherId);
         if (gEl) gEl.dataset.ghostOf = id;
       });
+      // an "Ends after N times" series: this card has its own full count back, and the projections (the former root among them) carry it
+      if (seriesEndCount(c) != null) propagateFieldToGhosts(id, 'notes', c.notes);
       syncGhosts(id);
     });
   }
