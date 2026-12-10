@@ -131,3 +131,42 @@
     });
   })();
 })();
+
+// ── window.npConfirm({ title, message, confirmLabel }) -> Promise<boolean> ──
+// The app's own confirmation modal (the .scan-overlay / .scan-modal chrome, not the OS confirm()): Cancel is focused, so a stray
+// Enter or tap does nothing; Esc, the x and a tap on the backdrop all cancel. Resolves true only for the confirm button.
+(function () {
+  window.npConfirm = function npConfirm({ title, message, confirmLabel }) {
+    return new Promise((resolve) => {
+      const ov = document.createElement('div');
+      ov.className = 'scan-overlay np-confirm-overlay';
+      ov.style.zIndex = '500'; // (above any dialog or popover the question came from)
+      ov.innerHTML = '<div class="scan-modal" role="alertdialog" aria-modal="true">' +
+        '<div class="scan-modal-head"><span class="npc-title"></span><button type="button" class="scan-close-btn npc-x" aria-label="Cancel">\u00d7</button></div>' +
+        '<div class="scan-status-msg npc-msg" style="margin-top:0"></div>' +
+        '<div class="snm-footer"><button type="button" class="snm-cancel npc-cancel">Cancel</button><button type="button" class="snm-danger npc-ok"></button></div></div>';
+      ov.querySelector('.npc-title').textContent = title || 'Are you sure?';
+      ov.querySelector('.npc-msg').textContent = message || '';
+      ov.querySelector('.npc-ok').textContent = confirmLabel || 'Confirm';
+      let done = false;
+      const finish = (v) => {
+        if (done) return; done = true;
+        document.removeEventListener('keydown', onKey, true);
+        ov.remove();
+        resolve(v);
+      };
+      const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); // (this Esc closes only the question)
+        finish(false);
+      };
+      document.addEventListener('keydown', onKey, true);
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov || e.target.closest('.npc-x, .npc-cancel')) finish(false);
+        else if (e.target.closest('.npc-ok')) finish(true);
+      });
+      document.body.appendChild(ov);
+      ov.querySelector('.npc-cancel').focus();
+    });
+  };
+})();

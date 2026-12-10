@@ -689,9 +689,12 @@
     if (ok === false) { statusEl.textContent = `Save failed — ${_autoshipKind === 'ship' ? 'shipment' : 'card'} not found, try refreshing.`; return; }
     closeAutoshipModal();
   });
-  document.getElementById('autoship-clear-btn').addEventListener('click', () => {
+  document.getElementById('autoship-clear-btn').addEventListener('click', async () => {
     if (!_autoshipCardId) return;
     const statusEl = document.getElementById('autoship-status-msg');
+    // asked first: a stray tap on this button must not wipe the Autoship
+    if (!(await window.npConfirm({ title: 'Clear Autoship?', message: 'This removes the Autoship link and date.', confirmLabel: 'Clear Autoship' }))) return;
+    if (!_autoshipCardId) return; // (the window was closed while the question was open)
     const ok = saveAutoship(_autoshipCardId, '', '');
     if (ok === false) { statusEl.textContent = `Clear failed — ${_autoshipKind === 'ship' ? 'shipment' : 'card'} not found, try refreshing.`; return; }
     closeAutoshipModal();

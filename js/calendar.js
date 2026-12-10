@@ -112,8 +112,10 @@
     // it never passes onClear and never gets this button.
     popEl.querySelector('.autoship-cal-clear-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.onClear();
+      const clear = state.onClear;
       closeDatePicker();
+      // asked first: a stray tap on this button must not wipe the Autoship
+      window.npConfirm({ title: 'Clear Autoship?', message: 'This removes the Autoship link and date.', confirmLabel: 'Clear Autoship' }).then((ok) => { if (ok) clear(); });
     });
   }
 

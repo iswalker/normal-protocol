@@ -244,6 +244,7 @@ const SEG_SECONDS = {
   'settings-configure-merchants-shorthand-abbreviations': 4,
   'settings-use-merchants-shorthand-on-mobile': 3,
   'month-header-yearly-average': 5,
+  'clear-autoship-confirmation': 4,
   'a-big-board-1-000': 5,
   'touch-screens-taps-leave-nothing': 7,
   'phone-inventory-stays-pinned-to': 2,
@@ -2346,6 +2347,72 @@ try {
     check('November 2026 (Black Friday 2026 not there yet): the year starts at Prime Day 2026, so the columns that exist in it are Nov 2026 .. Jun 2027 = 8577 / 9 = $953.00', r.v === '$953.00' && /Prime Day 2026/.test(r.tip), JSON.stringify(r));
     check('Strip Yr Avg: no page errors', errs.length === 0, JSON.stringify(errs));
     await yc.close();
+  }
+
+  // ── "Clear Autoship" (the date popover's button and the Autoship window's) asks first: Cancel / Esc / x / backdrop keep it, only the confirm clears ──
+  if (mine('clear-autoship-confirmation')) {
+    const cc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const cp = await cc.newPage();
+    const errs = [];
+    cp.on('pageerror', (e) => errs.push(String(e)));
+    const dA = iso(plusDays(5));
+    const cBody = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [
+        { order_id: 'o_ca1', month: M0.month, year: M0.year, merchant: 'Auto One', position: 1, status: 'Staged', notes: null, autoship_next_date: dA, autoship_link: 'https://example.com/a' },
+        { order_id: 'o_ca2', month: M0.month, year: M0.year, merchant: 'Auto Two', position: 2, status: 'Staged', notes: null, autoship_next_date: dA, autoship_link: 'https://example.com/b' },
+      ],
+      items: [card('ci_1', 'o_ca1', M0, 1, 1, 'Thing A', {}), card('ci_2', 'o_ca2', M0, 2, 1, 'Thing B', {})],
+    };
+    const jc = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await cp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jc(r, cBody) : jc(r, { ok: true })));
+    await cp.route('**/api/inventory-items**', (r) => jc(r, []));
+    await cp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jc(r, []));
+    await cp.goto(base, { waitUntil: 'load' });
+    await cp.waitForSelector('.shipment[data-id="o_ca1"]', { state: 'attached', timeout: 15000 });
+    await cp.waitForTimeout(600);
+    const dateOf = (id) => cp.evaluate((i) => { const e = document.querySelector('.shipment[data-id="' + i + '"] .ship-autoship-date'); return e && getComputedStyle(e).display !== 'none' ? e.textContent.trim() : ''; }, id); // ('' = hidden: no date)
+    const before = await dateOf('o_ca1');
+    check('fixture: the order shows its Autoship date', before !== '', before);
+    const modal = () => cp.locator('.np-confirm-overlay');
+    const openPop = async () => { await cp.locator('.shipment[data-id="o_ca1"] .ship-autoship-date').hover(); await cp.waitForSelector('.autoship-cal .autoship-cal-clear-btn'); };
+    // popover button -> modal; each way of backing out keeps the date
+    await openPop();
+    await cp.locator('.autoship-cal-clear-btn').click();
+    await cp.waitForSelector('.np-confirm-overlay');
+    const txt = await modal().innerText();
+    check('Clear Autoship (date popover) opens a confirmation first, nothing cleared yet', /Clear Autoship\?/.test(txt) && (await dateOf('o_ca1')) === before, txt);
+    check('...Cancel is the focused button (a stray Enter does not clear)', await cp.evaluate(() => document.activeElement?.classList.contains('npc-cancel')));
+    await cp.locator('.npc-cancel').click();
+    check('Cancel closes the question and keeps the Autoship', (await modal().count()) === 0 && (await dateOf('o_ca1')) === before);
+    await cp.mouse.move(5, 5); await cp.waitForTimeout(400);
+    await openPop(); await cp.locator('.autoship-cal-clear-btn').click(); await cp.waitForSelector('.np-confirm-overlay');
+    await cp.keyboard.press('Escape');
+    const escOk = (await modal().count()) === 0 && (await dateOf('o_ca1')) === before;
+    await cp.mouse.move(5, 5); await cp.waitForTimeout(400);
+    await openPop(); await cp.locator('.autoship-cal-clear-btn').click(); await cp.waitForSelector('.np-confirm-overlay');
+    await cp.mouse.click(8, 8); // the dimmed backdrop
+    const bdOk = (await modal().count()) === 0 && (await dateOf('o_ca1')) === before;
+    check('Esc and a tap on the backdrop also keep the Autoship', escOk && bdOk, JSON.stringify({ escOk, bdOk }));
+    await cp.mouse.move(5, 5); await cp.waitForTimeout(400);
+    await openPop(); await cp.locator('.autoship-cal-clear-btn').click(); await cp.waitForSelector('.np-confirm-overlay');
+    await cp.locator('.npc-ok').click();
+    await cp.waitForTimeout(400);
+    const afterPop = await dateOf('o_ca1');
+    check('Confirming clears the date (popover)', (await modal().count()) === 0 && afterPop === '', afterPop);
+    // the Autoship window's own Clear Autoship button
+    await cp.evaluate(({ d }) => window.InventoryWriter.openAutoshipModal({ id: 'o_ca2', kind: 'ship', name: 'Auto Two', link: 'https://example.com/b', nextDate: d, approved: false }), { d: dA });
+    await cp.locator('#autoship-clear-btn').click();
+    await cp.waitForSelector('.np-confirm-overlay');
+    await cp.locator('.npc-x').click();
+    check('Autoship window: Clear Autoship asks first; the x keeps it (window still open, date kept)', (await cp.locator('#autoship-overlay').isVisible().catch(() => true)) && (await dateOf('o_ca2')) !== '');
+    await cp.locator('#autoship-clear-btn').click();
+    await cp.waitForSelector('.np-confirm-overlay');
+    await cp.locator('.npc-ok').click();
+    await cp.waitForTimeout(400);
+    check('Autoship window: confirming clears it', (await modal().count()) === 0 && (await dateOf('o_ca2')) === '', await dateOf('o_ca2'));
+    check('Clear Autoship confirmation: no page errors', errs.length === 0, JSON.stringify(errs));
+    await cc.close();
   }
 
   // ── Clicking an order's name, board NOT filtered: filter to every order with that name (like an item's name); while filtered: unfilter and go there ──
