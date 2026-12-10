@@ -98,7 +98,6 @@
     }
     #tab-board .metric.is-total .mv { color: var(--ink-2); font-weight: 600; transition: color .15s; }
     #tab-board .metric.is-max .mv { color: var(--ink-2); }
-    #tab-board .metric.is-yavg .mv { color: var(--ink-3); }
     #tab-board .metric.spent .mv { color: var(--b-ink); transition: color .15s; }
     /* Spent and Planned both jump-navigate (see jumpToMonthSection) and
        share one teal "you are here" indicator between them, mutually
@@ -686,14 +685,9 @@
          auto-width override (see below) -- specificity there already
          ties with a plain override here, and these need to win regardless
          of cents state. */
-      /* YR AVG: the yearly average, first of the metrics -- sits between "+ Order" and SPENT (a 66px box ending 8px short of SPENT's own). */
-      #tab-board .metric.is-yavg {
-        position: absolute !important; top: 50%; transform: translateY(-50%);
-        left: 288px; width: 66px !important; text-align: right; border-left: 0 !important;
-      }
       #tab-board .metric.spent {
         position: absolute !important; top: 50%; transform: translateY(-50%);
-        left: 362px; width: 66px !important; text-align: right; border-left: 1px solid #d7dedf !important; padding-left: 8px !important;
+        left: 362px; width: 66px !important; text-align: right; border-left: 0 !important;
       }
       #tab-board .metric.is-total {
         position: absolute !important; top: 50%; transform: translateY(-50%);

@@ -48,7 +48,7 @@ Line numbers are approximate (they drift); the **anchors (function / `@@tag` nam
 ### `js/board.js` — key anchors
 - State/structure: `STATE.cardData / shipmentData`, `structure`; `render`, `load`/`fromApi`, **`toApi`, `diffBoard`, `persist`** (delta PATCH), `persistSoon`.
 - Calc: **`recalcAllImpl`** (totals, run-outs; calls `applyEffectiveMap`, `autoSortShipItems`, `renderWarnings`), `updateCard`, `updateMonthStrip`.
-- Month header metrics: **Yr Avg** (first), Spent, Planned, Max. `updateYearAvg` / `yearAvgStart`: average Planned per column over the year that starts at the MOST RECENT pseudo-month whose `timing` month has arrived (Black Friday = Dec, Prime Day = Jun), up to (not incl.) the next one of the same name -- 14 columns with both pseudo-months; averaged over the columns that exist on the board; every header shows the same figure (tooltip names the window).
+- **Yr Avg** = the FIRST cell of the top month strip (`.month-strip-yavg`, drawn by `updateMonthStrip`, not a month cell: not picked/summed/clicked). `updateYearAvg` / `yearAvgStart`: average Planned per column over the year that starts at the MOST RECENT pseudo-month whose `timing` month has arrived (Black Friday = Dec, Prime Day = Jun), up to (not incl.) the next one of the same name -- 14 columns with both pseudo-months; averaged over the columns that exist on the board; the tooltip names the window.
 - Needs Attention: `warnMonthWindows`, `computeWarnings`, `renderWarnings`, `updateMonthVisibility`.
 - Recurrence: `syncGhosts`, `promoteFirstGhost`, `openSeriesEndDialog`, `puntCard`; pseudo-months (Black Friday/Prime Day) `PSEUDO_MONTHS`.
 - Markup: `cardHTML`, `shipmentHTML`, `monthHTML`; stages `applyShipmentStage`.

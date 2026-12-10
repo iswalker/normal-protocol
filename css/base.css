@@ -212,6 +212,16 @@
     .month-strip-mon {
       font-size: 10.5px; font-style: italic; color: var(--ink-60);
     }
+    /* Yr Avg: the first cell of the strip -- the average Planned per column over the year from the most recent pseudo-month. Plain
+       text (no hover, not picked or jumped to), divided from the months by the same line the cells use. */
+    .month-strip-yavg {
+      position: relative; display: flex; flex-direction: column; align-items: center; flex: 0 0 auto;
+      padding: 0px 8px; line-height: 1.15; white-space: nowrap; cursor: default;
+    }
+    .month-strip-yavg .month-strip-amt { color: var(--ink-60); }
+    .month-strip-yavg + .month-strip-cell::before {
+      content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--ink-12);
+    }
     .month-strip-cell.is-current .month-strip-amt { color: #3f8f87; }
     /* a month at $0 reads greyed out; one with no column on the board (hidden by a filter) cannot be jumped to */
     .month-strip-cell.is-zero .month-strip-amt, .month-strip-cell.is-current.is-zero .month-strip-amt { color: var(--ink-60); }
@@ -1238,6 +1248,7 @@
          curved line instead of straight. Square them off here specifically
          rather than removing the radius everywhere. */
       .month-strip-cell { padding: 2px 3px; flex: 0 0 auto; border-radius: 0; }
+      .month-strip-yavg { padding: 2px 3px; }
       .month-strip-amt { font-size: 12.5px; }
       .month-strip-mon { font-size: 9.5px; }
       /* Cents-off amounts are shorter ("$712" vs "$712.00") -- a bit more
@@ -1246,6 +1257,7 @@
          which toggles body.cents-off. */
       .cents-off .month-strip-amt { font-size: 14px; }
       .cents-off .month-strip-cell { padding: 2px 8px; }
+      .cents-off .month-strip-yavg { padding: 2px 8px; }
       /* Hide action buttons from header — they move to the mobile FAB */
       .inv-controls { display: none !important; }
       .board-controls { display: flex !important; min-width: 0; }

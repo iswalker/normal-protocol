@@ -665,10 +665,6 @@
         <span class="month-notes month-notes--desktop" contenteditable="true" spellcheck="false" placeholder="notes...">${esc(m.notes || '')}</span>
         <button class="notes-toggle month-notes-toggle" data-act="toggle-notes" title="Notes" aria-label="Toggle notes">${ICON.notes}</button>
         <div class="month-metrics">
-          <div class="metric is-yavg">
-            <span class="mk">Yr Avg</span>
-            <span class="mv yavgv">$0.00</span>
-          </div>
           <div class="metric spent" data-act="jump-spent" title="Jump to completed orders">
             <span class="mk">Spent</span>
             <span class="mv spentv">$0.00</span>
@@ -2968,12 +2964,13 @@
     for (let i = a; i <= b; i++) stripSel.add(ids[i]);
     applyStripSelection();
   }
-  // ── "Yr Avg": the first metric of every month header ──
+  // ── "Yr Avg": the first cell of the month strip in the top bar ──
   // The average Planned figure per column over a 12-month "year" that starts at the MOST RECENT pseudo-month (Black Friday /
   // Prime Day -- the one whose timing month has arrived, see PSEUDO_MONTHS) and runs up to, not including, the next one of the
   // same name. With both pseudo-months that is 14 columns: from Black Friday 2026 -- BF, Dec, Jan..Jun, Prime Day, Jul..Nov 2027 --
   // and it stays so until Prime Day 2027 arrives (then: Prime Day 2027 .. June 2028). It follows the same figures the header
   // shows (Planned, so filters apply) and averages over the columns of the window that exist on the board.
+  let yearAvg = null; // { text, tip }: drawn as the first cell of the strip by updateMonthStrip
   function yearAvgStart() {
     const now = SB.today(), ty = now.getFullYear(), ord = ty * 12 + now.getMonth();
     let best = null;
@@ -2990,21 +2987,15 @@
     const st = yearAvgStart();
     if (!st) return;
     let sum = 0, n = 0;
-    const months = board.querySelectorAll('.month');
-    months.forEach((monthEl) => {
+    board.querySelectorAll('.month').forEach((monthEl) => {
       const key = monthSortKey(monthEl.querySelector('.mname')?.textContent.trim() || '', monthEl.querySelector('.msub')?.textContent.trim());
       if (key < st.key || key >= st.key + 12) return;
       sum += monthEl._planned || 0; n++;
     });
-    const text = SB.fmtMoney(n ? sum / n : 0);
-    const tip = 'Average Planned per column over the year starting at ' + st.name + ' ' + st.year + ' (up to the next ' + st.name + ', ' + n + ' column' + (n === 1 ? '' : 's') + ' on the board)';
-    months.forEach((monthEl) => {
-      const v = monthEl.querySelector('.yavgv');
-      if (!v) return;
-      if (v.textContent !== text) v.textContent = text;
-      const m = v.parentElement;
-      if (m.title !== tip) m.title = tip;
-    });
+    yearAvg = {
+      text: SB.fmtMoney(n ? sum / n : 0),
+      tip: 'Average Planned per column over the year starting at ' + st.name + ' ' + st.year + ' (up to the next ' + st.name + '; ' + n + ' column' + (n === 1 ? '' : 's') + ' on the board)',
+    };
   }
   const anyFilterOn = () => !!(globalSearchQuery.trim() || globalAutoshipOnly || globalAttentionOnly || globalReceiveOnly || globalPinnedMerchant);
   function updateMonthStrip() {
@@ -3050,7 +3041,9 @@
         `<span class="month-strip-mon">${name}</span></div>`
       );
     });
-    strip.innerHTML = cells.join('');
+    // Yr Avg leads the row (not a month cell: it is not picked, summed or jumped to)
+    const yaCell = yearAvg ? `<div class="month-strip-yavg" title="${esc(yearAvg.tip)}"><span class="month-strip-amt">${yearAvg.text}</span><span class="month-strip-mon">Yr Avg</span></div>` : '';
+    strip.innerHTML = yaCell + cells.join('');
     updateStripOverflow();
     updateCurrentMonthFromScroll();
     applyStripSelection();

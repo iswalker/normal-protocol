@@ -2301,7 +2301,7 @@ try {
     await hc.close();
   }
 
-  // ── Month header: the first metric is "Yr Avg" -- the average Planned per column over the year that starts at the MOST RECENT pseudo-month ──
+  // ── Top bar month strip: the first cell is "Yr Avg" -- the average Planned per column over the year that starts at the MOST RECENT pseudo-month ──
   if (mine('month-header-yearly-average')) {
     const yc = await browser.newContext({ viewport: { width: 1400, height: 900 }, realClock: true });
     await yc.addInitScript(() => { try { localStorage.setItem('np_show_cents', '1'); } catch {} });
@@ -2328,23 +2328,23 @@ try {
     const at = async (when) => {
       await yc.clock.setFixedTime(new Date(when));
       await yp.goto(base, { waitUntil: 'load' });
-      await yp.waitForSelector('.month[data-id="Prime Day_2028"] .yavgv, .month .yavgv', { state: 'attached', timeout: 15000 });
+      await yp.waitForSelector('#month-strip .month-strip-yavg', { state: 'attached', timeout: 15000 });
       await yp.waitForTimeout(500);
       return yp.evaluate(() => {
-        const heads = [...document.querySelectorAll('.month')].map((m) => ({ first: m.querySelector('.month-metrics > .metric')?.classList.contains('is-yavg'), label: m.querySelector('.is-yavg .mk')?.textContent.trim(), v: m.querySelector('.yavgv')?.textContent, tip: m.querySelector('.is-yavg')?.title }));
-        return { n: heads.length, allFirst: heads.every((h) => h.first), labels: [...new Set(heads.map((h) => h.label))], values: [...new Set(heads.map((h) => h.v))], tip: heads[0]?.tip };
+        const y = document.querySelector('#month-strip > :first-child');
+        return { first: !!y && y.classList.contains('month-strip-yavg'), label: y?.querySelector('.month-strip-mon')?.textContent.trim(), v: y?.querySelector('.month-strip-amt')?.textContent, tip: y?.title, perMonth: document.querySelectorAll('.month .yavgv, .month .is-yavg').length, cells: document.querySelectorAll('#month-strip .month-strip-cell').length, yavgs: document.querySelectorAll('#month-strip .month-strip-yavg').length };
       });
     };
     let r = await at('2026-12-10T12:00:00');
-    check('Yr Avg is the FIRST metric of every month header (labelled "Yr Avg"), and every column shows the same figure', r.n === TL.length && r.allFirst && r.labels.length === 1 && r.labels[0] === 'Yr Avg' && r.values.length === 1, JSON.stringify(r));
-    check('December 2026: the year starts at Black Friday 2026 and covers 14 columns (BF, Dec, Jan-Jun, Prime Day, Jul-Nov 2027) = $100.00 (Nov 2026 before it, Black Friday 2027 after it are left out)', r.values[0] === '$100.00' && /Black Friday 2026/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
+    check('Yr Avg is the FIRST cell of the top month strip (labelled "Yr Avg", one only), the month cells follow it, and the month headers do not carry one', r.first && r.label === 'Yr Avg' && r.yavgs === 1 && r.cells >= TL.length && r.perMonth === 0, JSON.stringify(r));
+    check('December 2026: the year starts at Black Friday 2026 and covers 14 columns (BF, Dec, Jan-Jun, Prime Day, Jul-Nov 2027) = $100.00 (Nov 2026 before it, Black Friday 2027 after it are left out)', r.v === '$100.00' && /Black Friday 2026/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
     r = await at('2027-05-10T12:00:00');
-    check('May 2027: still Black Friday 2026 (the start only moves when Prime Day 2027 arrives)', r.values[0] === '$100.00' && /Black Friday 2026/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
+    check('May 2027: still Black Friday 2026 (the start only moves when Prime Day 2027 arrives)', r.v === '$100.00' && /Black Friday 2026/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
     r = await at('2027-06-10T12:00:00');
-    check('June 2027, Prime Day 2027 has arrived: the year now runs Prime Day 2027 .. June 2028 (14 columns) = 3000 / 14 = $214.29', r.values[0] === '$214.29' && /Prime Day 2027/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
+    check('June 2027, Prime Day 2027 has arrived: the year now runs Prime Day 2027 .. June 2028 (14 columns) = 3000 / 14 = $214.29', r.v === '$214.29' && /Prime Day 2027/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
     r = await at('2026-11-10T12:00:00');
-    check('November 2026 (Black Friday 2026 not there yet): the year starts at Prime Day 2026, so the columns that exist in it are Nov 2026 .. Jun 2027 = 8577 / 9 = $953.00', r.values[0] === '$953.00' && /Prime Day 2026/.test(r.tip), JSON.stringify(r));
-    check('Month header Yr Avg: no page errors', errs.length === 0, JSON.stringify(errs));
+    check('November 2026 (Black Friday 2026 not there yet): the year starts at Prime Day 2026, so the columns that exist in it are Nov 2026 .. Jun 2027 = 8577 / 9 = $953.00', r.v === '$953.00' && /Prime Day 2026/.test(r.tip), JSON.stringify(r));
+    check('Strip Yr Avg: no page errors', errs.length === 0, JSON.stringify(errs));
     await yc.close();
   }
 
