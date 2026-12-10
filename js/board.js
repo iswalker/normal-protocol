@@ -468,6 +468,17 @@
     try { return Number(Function('"use strict"; return (' + clean + ')')()); } catch { return NaN; }
   }
 
+  // A Price the app works out for you -- an expression typed into the field ("43*.82"), or the default taken from a price record --
+  // is a whole number of dollars while Settings > Show Cents is OFF (43*.82 = 35.26 reads and is kept as 35); with it on it is kept
+  // to the cent. A plain number typed by hand ("32.80") is never altered. Quantities keep their decimals.
+  function calcPrice(v) {
+    const n = Number(v);
+    if (!isFinite(n)) return n;
+    if (window.SB && window.SB.getShowCents && window.SB.getShowCents()) return Math.round(n * 100) / 100;
+    return (n < 0 ? -1 : 1) * Math.round(Math.abs(n));
+  }
+  const isPlainNumber = (raw) => /^-?\d*\.?\d*$/.test(String(raw).replace(/[$,\s]/g, ''));
+
   // The Status button's text. An Entered order reads "Receive": one click is the shortcut to Received (see 'open-stage-menu'),
   // and the full Status menu is still there on hover (mouse) / hold (touch).
   function stageButtonLabel(stage) {
@@ -3689,7 +3700,7 @@
     c.priceRecordId = null;
     const monthName = monthEl?.querySelector('.mname')?.textContent.trim() || '';
     const d = window.InventoryWriter?.defaultItemRecord?.(c.name, (shipName || '').trim(), monthName);
-    if (d && d.price > 0) { c.price = d.price; c.priceRecordId = Number(d.rec.id); }
+    if (d && d.price > 0) { c.price = calcPrice(d.price); c.priceRecordId = Number(d.rec.id); }
     else if (wasLinked) c.price = '';
   }
   // withItems (the Move to / Copy to order pickers): "Name (qty) | $price | First, Second, Third..." -- the first three items, so
@@ -5907,7 +5918,7 @@
         // (and only from a record usable in this month: one whose Payment Stack is limited to other months is passed over)
         const monthName = act.closest('.month')?.querySelector('.mname')?.textContent.trim() || '';
         const d = window.InventoryWriter?.defaultItemRecord?.(STATE.cardData[id]?.name, shipName, monthName);
-        if (d && d.price > 0 && STATE.cardData[id]) { STATE.cardData[id].price = d.price; STATE.cardData[id].priceRecordId = Number(d.rec.id); } // (locked until clicked: see unlink-price)
+        if (d && d.price > 0 && STATE.cardData[id]) { STATE.cardData[id].price = calcPrice(d.price); STATE.cardData[id].priceRecordId = Number(d.rec.id); } // (locked until clicked: see unlink-price)
         const c = el(cardHTML(id)); body.prepend(c); finishAdd(c);
       }, shipName || null);
       return;
@@ -7249,6 +7260,7 @@
         // 12.5*2 -> 25.000000000000004) -- not to a whole number. Qty is
         // legitimately fractional (half a bottle, .5), same as Price.
         val = Math.round(val * 100) / 100;
+        if (field === 'price' && !isPlainNumber(raw)) val = calcPrice(val); // (a worked-out amount: whole dollars when Show Cents is off)
       }
       c[field] = val;
       t.value = field === 'qty' ? fmtCompact(val) : fmtPriceField(val);

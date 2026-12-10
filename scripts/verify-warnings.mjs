@@ -250,6 +250,7 @@ const SEG_SECONDS = {
   'phone-inventory-stays-pinned-to': 2,
   'mobile-panel-renders-and-approve': 2,
   'phone-a-card-with-no-run-out': 2,
+  'a-worked-out-price-is-whole': 3,
   'a-lapsed-cloudflare-access-sign': 4,
 };
 const SEG_PLAN = (() => {
@@ -2696,7 +2697,7 @@ try {
     check('Typing "32.8" re-formats to 32.80 once you leave the field', (await type('oi_rd1', '32.8')) === '32.80');
     check('...typing "32.0" or "32" shows 32 (no decimals when there are none)', (await type('oi_rd1', '32.0')) === '32' && (await type('oi_rd1', '32')) === '32' && (await tot('oi_rd1')) === '$32');
     check('...".5" and "0.5" read 0.50; a third decimal is rounded to cents (32.456 -> 32.46)', (await type('oi_rd1', '.5')) === '0.50' && (await type('oi_rd1', '0.5')) === '0.50' && (await type('oi_rd1', '32.456')) === '32.46');
-    check('...an expression is worked out and formatted the same way (7.5*2 -> 15; 10.25*2 -> 20.50)', (await type('oi_rd1', '7.5*2')) === '15' && (await type('oi_rd1', '10.25*2')) === '20.50');
+    check('...an expression is worked out and, with Show Cents off, rounded to whole dollars (7.5*2 -> 15; 10.25*2 = 20.50 -> 21; 43*.82 = 35.26 -> 35)', (await type('oi_rd1', '7.5*2')) === '15' && (await type('oi_rd1', '10.25*2')) === '21' && (await type('oi_rd1', '43*.82')) === '35');
     check('...a negative keeps its sign (-32.8 -> -32.80) and a blank Price stays blank', (await type('oi_rd1', '-32.8')) === '-32.80' && (await type('oi_rd1', '')) === '');
     check('Rounding/price format: no page errors', errs.length === 0, JSON.stringify(errs));
     await rc.close();
@@ -3434,6 +3435,40 @@ try {
     check('…and the removal is saved', !gModel.items.some((i) => i.order_item_id === 'g_stray') && gModel.items.some((i) => i.order_item_id === 'g_legit'), JSON.stringify(gModel.items.filter((i) => i.order_id === 'g_nov').map((i) => i.order_item_id)));
     check('…while the real Black Friday item is untouched', await gp.evaluate(() => !!document.querySelector('.month[data-id="Black Friday_2026"] .card[data-id="c_boron"]')));
     await gc.close();
+  }
+
+  // ── a Price worked out from an expression ("43*.82") is whole dollars while Show Cents is OFF; with it on, to the cent ──
+  if (mine('a-worked-out-price-is-whole')) {
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    for (const cents of [false, true]) {
+      const wc = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+      await wc.addInitScript((on) => { try { localStorage.setItem('np_show_cents', on ? '1' : '0'); } catch {} }, cents);
+      const wp = await wc.newPage();
+      wp.on('pageerror', (e) => errors.push('worked-out price: ' + String(e)));
+      const mdl = {
+        months: [{ month: M0.month, year: M0.year, position: 1 }],
+        orders: [{ order_id: 'wp_o', month: M0.month, year: M0.year, merchant: 'Amazon', position: 1, status: 'Staged' }],
+        items: [{ order_item_id: 'wp_a', order_id: 'wp_o', month: M0.month, year: M0.year, block_position: 1, item_position: 1, supplement: 'Alpha', price_per_bottle: 10, order_qty_bottles: 1, include_in_total: 1, untracked: 1 }],
+      };
+      await wp.route('**/api/orders', (r) => jf(r, r.request().method() === 'GET' ? mdl : { ok: true, updated_at: 'x' }));
+      await wp.route('**/api/meta', (r) => jf(r, { updated_at: 'x' }));
+      await wp.route('**/api/board-settings', (r) => jf(r, { pinnedMerchants: [], dismissedWarnings: [] }));
+      await wp.route('**/api/inventory-items**', (r) => jf(r, []));
+      await wp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+      await wp.goto(base, { waitUntil: 'load' });
+      await wp.waitForSelector('.card[data-id="wp_a"] input[data-field="price"]', { state: 'attached', timeout: 15000 });
+      const price = wp.locator('.card[data-id="wp_a"] input[data-field="price"]'), qty = wp.locator('.card[data-id="wp_a"] input[data-field="qty"]');
+      const typeIn = async (loc, text) => { await loc.fill(text); await loc.blur(); await wp.waitForTimeout(150); return loc.inputValue(); };
+      const worked = await typeIn(price, '43*.82');
+      check('Show Cents ' + (cents ? 'on' : 'off') + ': "43*.82" in Price reads ' + (cents ? '35.26' : '35'), worked === (cents ? '35.26' : '35'), worked);
+      const plain = await typeIn(price, '32.80');
+      check('Show Cents ' + (cents ? 'on' : 'off') + ': a plain number typed by hand is kept as typed (32.80)', plain === '32.80', plain);
+      const half = await typeIn(price, '12.5*2.5');
+      check('Show Cents ' + (cents ? 'on' : 'off') + ': "12.5*2.5" = 31.25 reads ' + (cents ? '31.25' : '31'), half === (cents ? '31.25' : '31'), half);
+      const q = await typeIn(qty, '.5*3');
+      check('Show Cents ' + (cents ? 'on' : 'off') + ': Qty keeps its decimals ("1.5" reads 1.5)', q === '1.5', q);
+      await wc.close();
+    }
   }
 
   // ── phone: a card with no run-out line (no Inventory link) gives its name the row, with its Autoship date at the right end ──
