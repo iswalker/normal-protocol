@@ -665,6 +665,10 @@
         <span class="month-notes month-notes--desktop" contenteditable="true" spellcheck="false" placeholder="notes...">${esc(m.notes || '')}</span>
         <button class="notes-toggle month-notes-toggle" data-act="toggle-notes" title="Notes" aria-label="Toggle notes">${ICON.notes}</button>
         <div class="month-metrics">
+          <div class="metric is-yavg">
+            <span class="mk">Yr Avg</span>
+            <span class="mv yavgv">$0.00</span>
+          </div>
           <div class="metric spent" data-act="jump-spent" title="Jump to completed orders">
             <span class="mk">Spent</span>
             <span class="mv spentv">$0.00</span>
@@ -1538,6 +1542,7 @@
       const spentEl = monthEl.querySelector('.spentv');
       if (spentEl) spentEl.textContent = SB.fmtMoney(spent);
       monthEl.querySelector('.plannedv').textContent = SB.fmtMoney(spent + plannedItems);
+      monthEl._planned = spent + plannedItems; // (read by updateYearAvg)
       monthEl.querySelector('.maxv').textContent = SB.fmtMoney(spent + maxItems);
       monthEl.querySelector('.mcount').textContent = `${itemCount}`;
       monthEl._plannedAll = (searchActive ? monthSpent(monthEl, false) : spent) + plannedAll;
@@ -1550,6 +1555,7 @@
     renderWarnings();
     renderMonthSections();
     updateMonthVisibility();
+    updateYearAvg();
     updateMonthStrip();
   }
 
@@ -2961,6 +2967,44 @@
     if (base) base.forEach((id) => stripSel.add(id));
     for (let i = a; i <= b; i++) stripSel.add(ids[i]);
     applyStripSelection();
+  }
+  // ── "Yr Avg": the first metric of every month header ──
+  // The average Planned figure per column over a 12-month "year" that starts at the MOST RECENT pseudo-month (Black Friday /
+  // Prime Day -- the one whose timing month has arrived, see PSEUDO_MONTHS) and runs up to, not including, the next one of the
+  // same name. With both pseudo-months that is 14 columns: from Black Friday 2026 -- BF, Dec, Jan..Jun, Prime Day, Jul..Nov 2027 --
+  // and it stays so until Prime Day 2027 arrives (then: Prime Day 2027 .. June 2028). It follows the same figures the header
+  // shows (Planned, so filters apply) and averages over the columns of the window that exist on the board.
+  function yearAvgStart() {
+    const now = SB.today(), ty = now.getFullYear(), ord = ty * 12 + now.getMonth();
+    let best = null;
+    for (let y = ty - 1; y <= ty; y++) {
+      Object.keys(PSEUDO_MONTHS).forEach((name) => {
+        if (monthTimingOrd(name, y) > ord) return;
+        const key = monthSortKey(name, y);
+        if (!best || key > best.key) best = { name, year: y, key };
+      });
+    }
+    return best;
+  }
+  function updateYearAvg() {
+    const st = yearAvgStart();
+    if (!st) return;
+    let sum = 0, n = 0;
+    const months = board.querySelectorAll('.month');
+    months.forEach((monthEl) => {
+      const key = monthSortKey(monthEl.querySelector('.mname')?.textContent.trim() || '', monthEl.querySelector('.msub')?.textContent.trim());
+      if (key < st.key || key >= st.key + 12) return;
+      sum += monthEl._planned || 0; n++;
+    });
+    const text = SB.fmtMoney(n ? sum / n : 0);
+    const tip = 'Average Planned per column over the year starting at ' + st.name + ' ' + st.year + ' (up to the next ' + st.name + ', ' + n + ' column' + (n === 1 ? '' : 's') + ' on the board)';
+    months.forEach((monthEl) => {
+      const v = monthEl.querySelector('.yavgv');
+      if (!v) return;
+      if (v.textContent !== text) v.textContent = text;
+      const m = v.parentElement;
+      if (m.title !== tip) m.title = tip;
+    });
   }
   const anyFilterOn = () => !!(globalSearchQuery.trim() || globalAutoshipOnly || globalAttentionOnly || globalReceiveOnly || globalPinnedMerchant);
   function updateMonthStrip() {
@@ -5632,7 +5676,9 @@
     const spentEl = monthEl.querySelector('.spentv');
     if (spentEl) spentEl.textContent = SB.fmtMoney(spent);
     monthEl.querySelector('.plannedv').textContent = SB.fmtMoney(spent + plannedItems);
+    monthEl._planned = spent + plannedItems;
     monthEl.querySelector('.maxv').textContent = SB.fmtMoney(spent + maxItems);
+    updateYearAvg();
     updateMonthStrip();
   }
 

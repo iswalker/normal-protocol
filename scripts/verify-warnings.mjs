@@ -243,6 +243,7 @@ const SEG_SECONDS = {
   'placing-an-order-ordered-entered': 1,
   'settings-configure-merchants-shorthand-abbreviations': 4,
   'settings-use-merchants-shorthand-on-mobile': 3,
+  'month-header-yearly-average': 5,
   'a-big-board-1-000': 5,
   'touch-screens-taps-leave-nothing': 7,
   'phone-inventory-stays-pinned-to': 2,
@@ -2298,6 +2299,53 @@ try {
     check('...including the long one that wraps onto a second line: both lines start at the same left edge (not centered)', !!long && long.lines >= 2 && long.spread < 1, JSON.stringify(long));
     check('Shorthand setting: no page errors', errs.length === 0, JSON.stringify(errs));
     await hc.close();
+  }
+
+  // ── Month header: the first metric is "Yr Avg" -- the average Planned per column over the year that starts at the MOST RECENT pseudo-month ──
+  if (mine('month-header-yearly-average')) {
+    const yc = await browser.newContext({ viewport: { width: 1400, height: 900 }, realClock: true });
+    await yc.addInitScript(() => { try { localStorage.setItem('np_show_cents', '1'); } catch {} });
+    const yp = await yc.newPage();
+    const errs = [];
+    yp.on('pageerror', (e) => errs.push(String(e)));
+    // the whole timeline, in board order: Nov 2026 (before the window), Black Friday 2026 ... Nov 2027 (14 columns), then the next year's
+    const TL = [['Nov', 2026, 7777], ['Black Friday', 2026, 100], ['Dec', 2026, 100]];
+    ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'].forEach((n) => TL.push([n, 2027, 100]));
+    TL.push(['Prime Day', 2027, 100]);
+    ['Jul', 'Aug', 'Sep', 'Oct', 'Nov'].forEach((n) => TL.push([n, 2027, 100]));
+    TL.push(['Black Friday', 2027, 300], ['Dec', 2027, 300]);
+    ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'].forEach((n) => TL.push([n, 2028, 300]));
+    TL.push(['Prime Day', 2028, 5000]);
+    const yBody = {
+      months: TL.map(([month, year], i) => ({ month, year, position: i + 1 })),
+      orders: TL.map(([month, year], i) => ({ order_id: 'y_o' + i, month, year, merchant: 'Acme', position: 1, status: 'Staged', notes: null })),
+      items: TL.map(([month, year, amt], i) => card('y_c' + i, 'y_o' + i, { month, year }, 1, 1, 'Thing ' + i, { price_per_bottle: amt })),
+    };
+    const jy = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await yp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jy(r, yBody) : jy(r, { ok: true })));
+    await yp.route('**/api/inventory-items**', (r) => jy(r, []));
+    await yp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jy(r, []));
+    const at = async (when) => {
+      await yc.clock.setFixedTime(new Date(when));
+      await yp.goto(base, { waitUntil: 'load' });
+      await yp.waitForSelector('.month[data-id="Prime Day_2028"] .yavgv, .month .yavgv', { state: 'attached', timeout: 15000 });
+      await yp.waitForTimeout(500);
+      return yp.evaluate(() => {
+        const heads = [...document.querySelectorAll('.month')].map((m) => ({ first: m.querySelector('.month-metrics > .metric')?.classList.contains('is-yavg'), label: m.querySelector('.is-yavg .mk')?.textContent.trim(), v: m.querySelector('.yavgv')?.textContent, tip: m.querySelector('.is-yavg')?.title }));
+        return { n: heads.length, allFirst: heads.every((h) => h.first), labels: [...new Set(heads.map((h) => h.label))], values: [...new Set(heads.map((h) => h.v))], tip: heads[0]?.tip };
+      });
+    };
+    let r = await at('2026-12-10T12:00:00');
+    check('Yr Avg is the FIRST metric of every month header (labelled "Yr Avg"), and every column shows the same figure', r.n === TL.length && r.allFirst && r.labels.length === 1 && r.labels[0] === 'Yr Avg' && r.values.length === 1, JSON.stringify(r));
+    check('December 2026: the year starts at Black Friday 2026 and covers 14 columns (BF, Dec, Jan-Jun, Prime Day, Jul-Nov 2027) = $100.00 (Nov 2026 before it, Black Friday 2027 after it are left out)', r.values[0] === '$100.00' && /Black Friday 2026/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
+    r = await at('2027-05-10T12:00:00');
+    check('May 2027: still Black Friday 2026 (the start only moves when Prime Day 2027 arrives)', r.values[0] === '$100.00' && /Black Friday 2026/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
+    r = await at('2027-06-10T12:00:00');
+    check('June 2027, Prime Day 2027 has arrived: the year now runs Prime Day 2027 .. June 2028 (14 columns) = 3000 / 14 = $214.29', r.values[0] === '$214.29' && /Prime Day 2027/.test(r.tip) && /14 columns/.test(r.tip), JSON.stringify(r));
+    r = await at('2026-11-10T12:00:00');
+    check('November 2026 (Black Friday 2026 not there yet): the year starts at Prime Day 2026, so the columns that exist in it are Nov 2026 .. Jun 2027 = 8577 / 9 = $953.00', r.values[0] === '$953.00' && /Prime Day 2026/.test(r.tip), JSON.stringify(r));
+    check('Month header Yr Avg: no page errors', errs.length === 0, JSON.stringify(errs));
+    await yc.close();
   }
 
   // ── Clicking an order's name, board NOT filtered: filter to every order with that name (like an item's name); while filtered: unfilter and go there ──
