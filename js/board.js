@@ -6101,6 +6101,23 @@
       persist(); // (on: the empty orders already saved are removed now; off: the ones on the page are saved)
     });
   })();
+  // Settings > "Use Merchants Shorthand on Mobile Only" (default OFF, kept per device like the other toggles). ON = the abbreviations show only on
+  // narrow screens (below 1250px, the CSS media rule). OFF = the pinned merchants in the top bar show theirs at every width: body.sh-top-bar.
+  (function initShorthandMobileToggle() {
+    const KEY = 'np_shorthand_mobile_only';
+    let mobileOnly = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
+    const apply = () => document.body.classList.toggle('sh-top-bar', !mobileOnly);
+    apply();
+    const toggle = document.getElementById('shorthand-mobile-toggle');
+    if (!toggle) return;
+    toggle.setAttribute('aria-pressed', String(mobileOnly));
+    toggle.addEventListener('click', () => {
+      mobileOnly = !mobileOnly;
+      try { localStorage.setItem(KEY, mobileOnly ? '1' : '0'); } catch {}
+      toggle.setAttribute('aria-pressed', String(mobileOnly));
+      apply();
+    });
+  })();
   (function initSortManualToggle() {
     const toggle = document.getElementById('sort-manual-toggle');
     if (!toggle) return;

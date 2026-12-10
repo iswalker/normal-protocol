@@ -71,8 +71,7 @@
   const MONEY_FMT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const MONEY_FMT0 = new Intl.NumberFormat('en-US');
   const SHOW_CENTS_KEY = 'np_show_cents';
-  // Settings > "Show cents" toggle, defaulted OFF. Off truncates (never
-  // rounds up) so $129.89 reads as $129, not a misleadingly-rounded $130.
+  // Settings > "Show Cents" toggle, defaulted OFF. Off shows whole dollars, rounded ($129.89 reads $130).
   let showCents = (() => { try { return localStorage.getItem(SHOW_CENTS_KEY) === '1'; } catch { return false; } })();
   function getShowCents() { return showCents; }
   function applyCentsBodyClass() { document.body.classList.toggle('cents-off', !showCents); }

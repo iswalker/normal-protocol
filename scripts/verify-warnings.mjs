@@ -242,6 +242,7 @@ const SEG_SECONDS = {
   'saving-writes-only-what-changed': 18,
   'placing-an-order-ordered-entered': 1,
   'settings-configure-merchants-shorthand-abbreviations': 4,
+  'settings-use-merchants-shorthand-on-mobile': 3,
   'a-big-board-1-000': 5,
   'touch-screens-taps-leave-nothing': 7,
   'phone-inventory-stays-pinned-to': 2,
@@ -2226,6 +2227,79 @@ try {
     await rc.close();
   }
 
+  // ── Settings > "Use Merchants Shorthand on Mobile Only": OFF (default) = the top bar's pinned merchants show their abbreviation at every width ──
+  if (mine('settings-use-merchants-shorthand-on-mobile')) {
+    const hc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const hp = await hc.newPage();
+    const errs = [];
+    hp.on('pageerror', (e) => errs.push(String(e)));
+    const hBody = {
+      months: [{ month: M0.month, year: M0.year, position: 1 }],
+      orders: [
+        { order_id: 'o_h1', month: M0.month, year: M0.year, merchant: 'Blue Sky Vitamin', position: 1, status: 'Staged', notes: null },
+        { order_id: 'o_h2', month: M0.month, year: M0.year, merchant: 'Other Co', position: 2, status: 'Staged', notes: null },
+      ],
+      items: [card('hi_1', 'o_h1', M0, 1, 1, 'Thing A', {}), card('hi_2', 'o_h2', M0, 2, 1, 'Thing B', {})],
+    };
+    const jf = (r, obj) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(obj) });
+    await hp.route('**/api/orders', (r) => (r.request().method() === 'GET' ? jf(r, hBody) : jf(r, { ok: true })));
+    await hp.route('**/api/board-settings', (r) => jf(r, r.request().method() === 'GET' ? { pinnedMerchants: ['Blue Sky Vitamin', 'Other Co'], dismissedWarnings: [], merchantShorthand: [{ name: 'Blue Sky Vitamin', short: 'BSV' }], notes: '', ynabCategories: { bf: '', pd: '' } } : { ok: true }));
+    await hp.route('**/api/inventory-items**', (r) => jf(r, []));
+    await hp.route((u) => new URL(u).pathname === '/api/inventory', (r) => jf(r, []));
+    await hp.goto(base, { waitUntil: 'load' });
+    await hp.waitForSelector('.shipment[data-id="o_h1"]', { state: 'attached', timeout: 15000 });
+    await hp.waitForSelector('#pinned-merchants-desktop .pin-chip', { timeout: 10000 });
+    await hp.waitForTimeout(600);
+    const probe = () => hp.evaluate(() => {
+      const vis = (e) => !!e && getComputedStyle(e).display !== 'none';
+      const chip = (n) => [...document.querySelectorAll('#pinned-merchants-desktop .pin-chip')].find((c) => c.dataset.merchant === n);
+      const bs = chip('Blue Sky Vitamin'), ot = chip('Other Co'), nm = document.querySelector('.shipment[data-id="o_h1"] .ship-name');
+      return { bsShort: vis(bs.querySelector('.pc-short')), bsFull: vis(bs.querySelector('.pc-full')), otFull: vis(ot.querySelector('.pc-full')), otShort: vis(ot.querySelector('.pc-short')), nameAfter: getComputedStyle(nm, '::after').content, mobileOnly: localStorage.getItem('np_shorthand_mobile_only'), aria: document.getElementById('shorthand-mobile-toggle').getAttribute('aria-pressed') };
+    });
+    const labels = await hp.evaluate(() => [...document.querySelectorAll('.settings-toggle-row > span:first-child')].map((s) => s.textContent.trim()));
+    check('Settings: "Use Merchants Shorthand on Mobile Only" is a toggle in the Settings panel, and "Show cents" now reads "Show Cents"', labels.includes('Use Merchants Shorthand on Mobile Only') && labels.includes('Show Cents') && !labels.includes('Show cents'), JSON.stringify(labels));
+    let p = await probe();
+    check('The toggle is OFF by default', p.aria === 'false' && p.mobileOnly === null, JSON.stringify(p));
+    check('OFF: at 1400px the top bar shows the abbreviation for a merchant that has one (BSV), the full name for one that does not', p.bsShort && !p.bsFull && p.otFull && !p.otShort, JSON.stringify(p));
+    check('...while the shipment name on the board keeps its full name at that width (the narrow-screen rule is unchanged)', p.nameAfter === 'none', JSON.stringify(p));
+    await hp.setViewportSize({ width: 1249, height: 900 }); await hp.waitForTimeout(250);
+    p = await probe();
+    check('OFF: below 1250px the chip is still abbreviated and now the shipment name is too', p.bsShort && !p.bsFull && p.nameAfter === '"BSV"', JSON.stringify(p));
+    await hp.setViewportSize({ width: 1400, height: 900 }); await hp.waitForTimeout(250);
+    await hp.locator('#settings-btn').click();
+    await hp.locator('#shorthand-mobile-toggle').click();
+    p = await probe();
+    check('Switching it ON: the toggle lights, it is remembered (per device), and at 1400px the chip shows the full name again', p.aria === 'true' && p.mobileOnly === '1' && p.bsFull && !p.bsShort && p.nameAfter === 'none', JSON.stringify(p));
+    await hp.setViewportSize({ width: 1249, height: 900 }); await hp.waitForTimeout(250);
+    p = await probe();
+    check('ON: below 1250px (a narrow screen) the abbreviations show, as before', p.bsShort && !p.bsFull && p.nameAfter === '"BSV"', JSON.stringify(p));
+    await hp.setViewportSize({ width: 1400, height: 900 });
+    await hp.reload({ waitUntil: 'load' });
+    await hp.waitForSelector('#pinned-merchants-desktop .pin-chip', { timeout: 10000 });
+    await hp.waitForTimeout(400);
+    p = await probe();
+    check('ON survives a reload (toggle still on, chip full at 1400px)', p.aria === 'true' && p.bsFull && !p.bsShort, JSON.stringify(p));
+    await hp.locator('#settings-btn').click();
+    await hp.locator('#shorthand-mobile-toggle').click();
+    p = await probe();
+    check('Switching it OFF again: the abbreviation is back in the top bar at 1400px', p.aria === 'false' && p.bsShort && !p.bsFull && p.mobileOnly === '0', JSON.stringify(p));
+    // the settings labels are left-aligned (a button centers its text by default: it showed once a label wrapped)
+    await hp.setViewportSize({ width: 320, height: 800 }); await hp.waitForTimeout(250);
+    if (!(await hp.locator('#settings-panel').evaluate((e) => e.classList.contains('open')))) await hp.locator('#settings-btn').click();
+    await hp.waitForSelector('#settings-panel.open');
+    const al = await hp.evaluate(() => [...document.querySelectorAll('.settings-toggle-row')].map((b) => {
+      const s = b.querySelector('span:first-child'), r = document.createRange(); r.selectNodeContents(s);
+      const lines = [...r.getClientRects()].filter((x) => x.width > 1);
+      const lefts = lines.map((x) => Math.round(x.left * 10) / 10);
+      return { label: s.textContent.trim(), align: getComputedStyle(b).textAlign, spanAlign: getComputedStyle(s).textAlign, lines: lines.length, spread: lefts.length ? Math.max(...lefts) - Math.min(...lefts) : 0 };
+    }));
+    check('Settings (phone width): every toggle label is left-aligned', al.length >= 4 && al.every((x) => x.align === 'left' && x.spanAlign === 'left'), JSON.stringify(al));
+    const long = al.find((x) => /Mobile Only/.test(x.label));
+    check('...including the long one that wraps onto a second line: both lines start at the same left edge (not centered)', !!long && long.lines >= 2 && long.spread < 1, JSON.stringify(long));
+    check('Shorthand setting: no page errors', errs.length === 0, JSON.stringify(errs));
+    await hc.close();
+  }
+
   // ── Clicking an order's name, board NOT filtered: filter to every order with that name (like an item's name); while filtered: unfilter and go there ──
   if (mine('clicking-an-order-s-name-filters')) {
     const nc = await browser.newContext({ viewport: { width: 1500, height: 900 } });
@@ -3776,6 +3850,7 @@ try {
   // ── Settings > Configure Merchants Shorthand: abbreviations below 1250px, full names kept underneath ──
   if (mine('settings-configure-merchants-shorthand-abbreviations')) {
     const sc = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await sc.addInitScript(() => { try { localStorage.setItem('np_shorthand_mobile_only', '1'); } catch {} }); // ("Use Merchants Shorthand on Mobile Only" ON: the narrow-screen rule this block is about)
     const sp = await sc.newPage();
     let shList = [];
     const shPosts = [];

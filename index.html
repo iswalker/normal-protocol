@@ -52,7 +52,7 @@
   <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-500-latin.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="fonts/plex-mono-600-latin.woff2" crossorigin>
   <link rel="stylesheet" href="css/fonts.css?v=e210072d11">
-  <link rel="stylesheet" href="css/base.css?v=8f8acbfbed">
+  <link rel="stylesheet" href="css/base.css?v=d4315372d7">
 
   <!-- ── Next Orders styles (compact layout, scoped to #tab-board) ── -->
   <link rel="stylesheet" href="css/board.css?v=d6831cf7ef">
@@ -100,8 +100,12 @@
           <button class="settings-action-btn" id="update-ynab">Update YNAB API Key</button>
           <button class="settings-action-btn" id="config-ynab">Configure YNAB Matching</button>
           <button class="settings-action-btn" id="config-shorthand">Configure Merchants Shorthand</button>
+          <button class="settings-toggle-row" id="shorthand-mobile-toggle" type="button" aria-pressed="false" title="On: the abbreviations from Configure Merchants Shorthand show only on narrow screens (phones). Off: the pinned merchants in the top bar always show their abbreviation.">
+            <span>Use Merchants Shorthand on Mobile Only</span>
+            <span class="settings-toggle"><i></i></span>
+          </button>
           <button class="settings-toggle-row" id="show-cents-toggle" type="button" aria-pressed="false">
-            <span>Show cents</span>
+            <span>Show Cents</span>
             <span class="settings-toggle"><i></i></span>
           </button>
           <button class="settings-toggle-row" id="sort-manual-toggle" type="button" aria-pressed="false" title="Off: items inside an order sort themselves. On: they stay where you put them.">
@@ -229,7 +233,7 @@
 <script src="vendor/Sortable.min.js?v=6d0a831fc1"></script>
 
 <!-- ── Next Orders: domain logic (ported verbatim from prototype/data.js) ── -->
-<script src="js/domain.js?v=fac763ef95"></script>
+<script src="js/domain.js?v=309db0886c"></script>
 
 <!-- ── Shared calendar popover (window.openDatePicker/closeDatePicker) --
      used by the Autoship modal's date field and the board's inline
@@ -238,7 +242,7 @@
 <script src="js/calendar.js?v=b18fee8f97"></script>
 
 <!-- ── Next Orders: render / nested drag-and-drop / inline edit / totals / persistence ── -->
-<script src="js/board.js?v=04071d30b4"></script>
+<script src="js/board.js?v=ae31683cc0"></script>
 
 <!-- ── YNAB: Personal Access Token + category-group sum for "Spent" ──
      The user pastes their YNAB PAT once; it's cached in localStorage.
